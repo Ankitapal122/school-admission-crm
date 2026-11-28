@@ -48,7 +48,6 @@ export default function LeadReportModal({
   const [copiedSuccess, setCopiedSuccess] = useState(false);
   const [lastWaLogUuid, setLastWaLogUuid] = useState<string | null>(null);
   const [isSendingWa, setIsSendingWa] = useState(false);
-  const [isEditingWaMessage, setIsEditingWaMessage] = useState(false);
   const [isEditingTranslated, setIsEditingTranslated] = useState(false);
 
   // School Detailed Dossier & Prospectus Modal State
@@ -384,10 +383,14 @@ export default function LeadReportModal({
     return generateEnglishMessage(getActiveSchoolsForWhatsApp());
   };
 
-  // Get active text to send based on selected options - ALWAYS in clean English, NO translation link
+  // Get active text to send based on selected options
   const getFinalMessageToSend = () => {
     const schoolsList = getActiveSchoolsForWhatsApp();
-    return customWaMessage || generateEnglishMessage(schoolsList);
+    const eng = customWaMessage || generateEnglishMessage(schoolsList);
+    const trans = translatedWaMessage || generateTranslatedMessage(selectedLanguage, schoolsList);
+    if (activeSendVersion === 'translated') return trans;
+    if (activeSendVersion === 'both') return `${eng}\n\n---\n\n${trans}`;
+    return selectedLanguage === 'en' && translatedWaMessage ? translatedWaMessage : eng;
   };
 
   // Open WhatsApp Preview Modal (Image 2)
@@ -397,7 +400,6 @@ export default function LeadReportModal({
     const trans = generateTranslatedMessage(selectedLanguage, listToUse);
     setCustomWaMessage(eng);
     setTranslatedWaMessage(trans);
-    setIsEditingWaMessage(false);
     setIsEditingTranslated(false);
     setShowWhatsAppModal(true);
   };
@@ -979,7 +981,6 @@ export default function LeadReportModal({
                         const trans = generateTranslatedMessage(selectedLanguage, recSchools);
                         setCustomWaMessage(eng);
                         setTranslatedWaMessage(trans);
-                        setIsEditingWaMessage(false);
                         setIsEditingTranslated(false);
                         setShowWhatsAppModal(true);
                       }}
@@ -1797,7 +1798,7 @@ export default function LeadReportModal({
             <div
               className="modal-content"
               style={{
-                maxWidth: '1060px',
+                maxWidth: '680px',
                 width: '95vw',
                 maxHeight: '94vh',
                 overflowY: 'auto',
@@ -1870,7 +1871,7 @@ export default function LeadReportModal({
                       <CrmIcon name="check" size={14} color="#16A34A" />
                     </span>
                     <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
-                      WhatsApp Preview &amp; Translation
+                      Send WhatsApp Message
                     </h3>
                   </div>
                   <div style={{ fontSize: '11.5px', color: '#16A34A', fontWeight: 600, marginTop: '2px' }}>
@@ -1903,297 +1904,13 @@ export default function LeadReportModal({
                 </button>
               </div>
 
-              {/* Two Column Layout Body */}
+              {/* Single Column Layout Body */}
               <div
-                className="lead-submodal-split"
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'minmax(330px, 410px) 1fr',
-                  gap: '24px',
-                  padding: '24px',
+                  padding: '20px',
                 }}
               >
-                {/* LEFT COLUMN: Realistic WhatsApp Phone Mockup (Matching Image 2) */}
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                  <div
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      color: '#475569',
-                      marginBottom: '8px',
-                      textTransform: 'uppercase',
-                      letterSpacing: '0.05em',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                    }}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                      <CrmIcon name="smartphone" size={14} color="#16A34A" /> Realistic WhatsApp Screen
-                    </span>
-                    <span style={{ fontSize: '10px', color: '#16A34A' }}>● Live Preview</span>
-                  </div>
-
-                  {/* Phone Casing */}
-                  <div
-                    style={{
-                      width: '100%',
-                      maxWidth: '390px',
-                      backgroundColor: '#1E293B',
-                      borderRadius: '38px',
-                      padding: '10px',
-                      boxShadow: '0 20px 40px -10px rgba(0,0,0,0.4), inset 0 0 0 2px #334155',
-                      position: 'relative',
-                    }}
-                  >
-                    {/* Inner Screen */}
-                    <div
-                      style={{
-                        backgroundColor: '#EFEAE2',
-                        borderRadius: '30px',
-                        overflow: 'hidden',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        minHeight: '540px',
-                        maxHeight: '620px',
-                        border: '1px solid #0F172A',
-                      }}
-                    >
-                      {/* Status Bar */}
-                      <div
-                        style={{
-                          backgroundColor: '#008069',
-                          color: '#FFFFFF',
-                          padding: '6px 16px 2px 16px',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                        }}
-                      >
-                        <span>9:41</span>
-                        {/* Notch */}
-                        <div
-                          style={{
-                            width: '70px',
-                            height: '14px',
-                            backgroundColor: '#0F172A',
-                            borderRadius: '0 0 8px 8px',
-                          }}
-                        />
-                        <div style={{ display: 'flex', gap: '4px', alignItems: 'center', fontSize: '10px' }}>
-                          <span>📶</span>
-                          <span>🔋</span>
-                        </div>
-                      </div>
-
-                      {/* WhatsApp Green App Bar */}
-                      <div
-                        style={{
-                          backgroundColor: '#008069',
-                          color: '#FFFFFF',
-                          padding: '8px 12px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          boxShadow: '0 1px 3px rgba(0,0,0,0.1)',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: '16px', cursor: 'pointer' }}>←</span>
-                          <div
-                            style={{
-                              width: '32px',
-                              height: '32px',
-                              borderRadius: '50%',
-                              backgroundColor: '#E2E8F0',
-                              color: '#0F172A',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontWeight: 800,
-                              fontSize: '13px',
-                              border: '1.5px solid #FFFFFF',
-                            }}
-                          >
-                            {(lead.fatherName || lead.studentName || 'P')[0]?.toUpperCase()}
-                          </div>
-                          <div style={{ lineHeight: 1.2 }}>
-                            <div style={{ fontSize: '13px', fontWeight: 700, color: '#FFFFFF' }}>
-                              {lead.fatherName || lead.motherName || lead.parentName || 'Suresh Kumar'}
-                            </div>
-                            <div style={{ fontSize: '10px', color: '#A7F3D0', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#22C55E' }} />
-                              online
-                            </div>
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', fontSize: '15px' }}>
-                          <span title="Video Call">📹</span>
-                          <span title="Voice Call"><CrmIcon name="phone" size={13} color="#2563EB" /></span>
-                          <span title="Options">⋮</span>
-                        </div>
-                      </div>
-
-                      {/* WhatsApp Chat Area */}
-                      <div
-                        style={{
-                          flex: 1,
-                          padding: '12px 10px',
-                          overflowY: 'auto',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          backgroundColor: '#EFEAE2',
-                          backgroundImage: 'radial-gradient(#CBD5E1 0.75px, transparent 0.75px)',
-                          backgroundSize: '16px 16px',
-                        }}
-                      >
-                        {/* Date Pill */}
-                        <div style={{ textAlign: 'center', margin: '4px 0 10px 0' }}>
-                          <span
-                            style={{
-                              backgroundColor: 'rgba(255, 255, 255, 0.9)',
-                              color: '#64748B',
-                              fontSize: '10px',
-                              fontWeight: 700,
-                              padding: '3px 10px',
-                              borderRadius: '8px',
-                              boxShadow: '0 1px 2px rgba(0,0,0,0.06)',
-                            }}
-                          >
-                            Today
-                          </span>
-                        </div>
-
-                        {/* WhatsApp Chat Bubble (White card with subtle shadow) */}
-                        <div
-                          style={{
-                            backgroundColor: '#FFFFFF',
-                            borderRadius: '12px 12px 12px 3px',
-                            padding: '12px 14px',
-                            maxWidth: '92%',
-                            boxShadow: '0 1px 3px rgba(0,0,0,0.12)',
-                            alignSelf: 'flex-start',
-                            position: 'relative',
-                            border: '1px solid rgba(0,0,0,0.04)',
-                          }}
-                        >
-                          {/* Toggle Edit for English */}
-                          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '4px' }}>
-                            <button
-                              type="button"
-                              onClick={() => setIsEditingWaMessage(!isEditingWaMessage)}
-                              style={{
-                                background: 'none',
-                                border: 'none',
-                                color: '#0284C7',
-                                fontSize: '10px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                                padding: 0,
-                              }}
-                            >
-                              <CrmIcon name={isEditingWaMessage ? 'eye' : 'edit'} size={13} /> {isEditingWaMessage ? 'Preview' : 'Edit English'}
-                            </button>
-                          </div>
-
-                          {isEditingWaMessage ? (
-                            <textarea
-                              rows={11}
-                              className="form-control"
-                              style={{
-                                fontSize: '11px',
-                                lineHeight: '1.5',
-                                borderRadius: '8px',
-                                padding: '8px',
-                                border: '1px solid #38BDF8',
-                              }}
-                              value={customWaMessage}
-                              onChange={(e) => setCustomWaMessage(e.target.value)}
-                            />
-                          ) : (
-                            <div
-                              style={{
-                                fontSize: '11.5px',
-                                lineHeight: '1.55',
-                                color: '#111827',
-                                whiteSpace: 'pre-line',
-                                wordBreak: 'break-word',
-                                fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
-                              }}
-                            >
-                              {customWaMessage || generateEnglishMessage(getActiveSchoolsForWhatsApp())}
-                            </div>
-                          )}
-
-                          {/* Bubble Timestamp & Double Blue Tick */}
-                          <div
-                            style={{
-                              display: 'flex',
-                              justifyContent: 'flex-end',
-                              alignItems: 'center',
-                              gap: '4px',
-                              marginTop: '6px',
-                              fontSize: '10px',
-                              color: '#64748B',
-                            }}
-                          >
-                            <span>10:45 AM</span>
-                            <span style={{ color: '#53BDEB', fontWeight: 800, fontSize: '12px' }}>✓✓</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* WhatsApp Bottom Input Mockup */}
-                      <div
-                        style={{
-                          backgroundColor: '#F0F2F5',
-                          padding: '6px 10px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          borderTop: '1px solid #E2E8F0',
-                        }}
-                      >
-                        <span style={{ fontSize: '15px', color: '#64748B', cursor: 'pointer' }}>😊</span>
-                        <div
-                          style={{
-                            flex: 1,
-                            backgroundColor: '#FFFFFF',
-                            borderRadius: '20px',
-                            padding: '6px 12px',
-                            fontSize: '11px',
-                            color: '#94A3B8',
-                            border: '1px solid #E2E8F0',
-                          }}
-                        >
-                          Type a message...
-                        </div>
-                        <span style={{ fontSize: '13px', color: '#64748B', cursor: 'pointer' }}>📎</span>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}><CrmIcon name="camera" size={15} color="#64748B" /></span>
-                        <div
-                          style={{
-                            width: '28px',
-                            height: '28px',
-                            borderRadius: '50%',
-                            backgroundColor: '#008069',
-                            color: '#FFFFFF',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: '12px',
-                          }}
-                        >
-                          🎤
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* RIGHT COLUMN: Translate Message & Send Panel (Matching Image 2) */}
+                {/* Message & Send Panel */}
                 <div
                   style={{
                     backgroundColor: '#FFFFFF',
