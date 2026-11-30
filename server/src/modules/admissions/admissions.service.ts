@@ -161,7 +161,7 @@ export class AdmissionsService {
 
     const admissions = await this.prisma.admission.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
       include: {
         school: true,
         lead: true,
@@ -1810,7 +1810,7 @@ export class AdmissionsService {
           },
         },
       },
-      orderBy: { scheduledAt: 'asc' },
+      orderBy: [{ createdAt: 'desc' }, { scheduledAt: 'desc' }],
     });
   }
 

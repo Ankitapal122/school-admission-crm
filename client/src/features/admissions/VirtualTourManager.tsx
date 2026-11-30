@@ -244,13 +244,19 @@ export function VirtualTourManager({
     }
   };
 
-  const filteredTours = tours.filter((t) => {
-    if (filterType === 'ALL') return true;
-    if (filterType === 'VISIT_PHYSICAL') {
-      return t.tourType === 'VISIT_PHYSICAL' || t.tourType === 'OFFLINE_CAMPUS';
-    }
-    return t.tourType === filterType;
-  });
+  const filteredTours = tours
+    .filter((t) => {
+      if (filterType === 'ALL') return true;
+      if (filterType === 'VISIT_PHYSICAL') {
+        return t.tourType === 'VISIT_PHYSICAL' || t.tourType === 'OFFLINE_CAMPUS';
+      }
+      return t.tourType === filterType;
+    })
+    .sort((a: any, b: any) => {
+      const tA = new Date(a.createdAt || a.updatedAt || a.scheduledAt || 0).getTime();
+      const tB = new Date(b.createdAt || b.updatedAt || b.scheduledAt || 0).getTime();
+      return tB - tA;
+    });
 
   return (
     <div>
@@ -670,10 +676,16 @@ export function VirtualTourManager({
         <div className="modal-overlay" onClick={() => setShowScheduleModal(false)}>
           <div
             className="modal-content"
-            style={{ maxWidth: '520px' }}
+            style={{
+              maxWidth: '520px',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="modal-header">
+            <div className="modal-header" style={{ flexShrink: 0 }}>
               <div>
                 <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
                   <CrmIcon name="calendar" size={16} /> Schedule Virtual Tour or Campus Visit
@@ -687,8 +699,21 @@ export function VirtualTourManager({
               </button>
             </div>
 
-            <form onSubmit={handleScheduleSubmit}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <form
+              onSubmit={handleScheduleSubmit}
+              style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}
+            >
+              <div
+                className="modal-body"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '14px',
+                  overflowY: 'auto',
+                  flex: 1,
+                  minHeight: 0,
+                }}
+              >
                 <div className="form-group">
                   <label className="form-label">Select Student Lead *</label>
                   <select
@@ -794,10 +819,16 @@ export function VirtualTourManager({
         <div className="modal-overlay" onClick={() => setCompletingTour(null)}>
           <div
             className="modal-content"
-            style={{ maxWidth: '520px' }}
+            style={{
+              maxWidth: '540px',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="modal-header">
+            <div className="modal-header" style={{ flexShrink: 0 }}>
               <div>
                 <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
                   <CrmIcon name="check-circle" size={16} /> Post-Tour Feedback &amp; Admission Decision
@@ -811,8 +842,21 @@ export function VirtualTourManager({
               </button>
             </div>
 
-            <form onSubmit={handleCompleteSubmit}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <form
+              onSubmit={handleCompleteSubmit}
+              style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}
+            >
+              <div
+                className="modal-body"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '14px',
+                  overflowY: 'auto',
+                  flex: 1,
+                  minHeight: 0,
+                }}
+              >
                 <div
                   style={{
                     background: '#F8FAFC',
@@ -1028,7 +1072,15 @@ export function VirtualTourManager({
                 </div>
               </div>
 
-              <div className="modal-footer">
+              <div
+                className="modal-footer"
+                style={{
+                  flexShrink: 0,
+                  borderTop: '1px solid #E2E8F0',
+                  background: '#FFFFFF',
+                  padding: '12px 18px',
+                }}
+              >
                 <button
                   type="button"
                   className="btn btn-outline"

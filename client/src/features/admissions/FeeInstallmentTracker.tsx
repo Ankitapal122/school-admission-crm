@@ -78,16 +78,22 @@ export function FeeInstallmentTracker({
   const [searchQuery, setSearchQuery] = useState('');
 
   const filteredAdmissions = useMemo(() => {
-    return admissions.filter((a) => {
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase();
-      const sName = String(a.studentName || a.lead?.studentName || '').toLowerCase();
-      const schName = String(a.schoolName || a.school?.name || '').toLowerCase();
-      const code = String(a.admissionNumber || a.applicationCode || '').toLowerCase();
-      const mgr = String(a.assignedManager?.fullName || a.manager?.fullName || '').toLowerCase();
-      const cou = String(a.assignedCounsellor?.fullName || a.counsellor?.fullName || '').toLowerCase();
-      return sName.includes(q) || schName.includes(q) || code.includes(q) || mgr.includes(q) || cou.includes(q);
-    });
+    return admissions
+      .filter((a) => {
+        if (!searchQuery.trim()) return true;
+        const q = searchQuery.toLowerCase();
+        const sName = String(a.studentName || a.lead?.studentName || '').toLowerCase();
+        const schName = String(a.schoolName || a.school?.name || '').toLowerCase();
+        const code = String(a.admissionNumber || a.applicationCode || '').toLowerCase();
+        const mgr = String(a.assignedManager?.fullName || a.manager?.fullName || '').toLowerCase();
+        const cou = String(a.assignedCounsellor?.fullName || a.counsellor?.fullName || '').toLowerCase();
+        return sName.includes(q) || schName.includes(q) || code.includes(q) || mgr.includes(q) || cou.includes(q);
+      })
+      .sort((a: any, b: any) => {
+        const tA = new Date(a.updatedAt || a.createdAt || 0).getTime();
+        const tB = new Date(b.updatedAt || b.createdAt || 0).getTime();
+        return tB - tA;
+      });
   }, [admissions, searchQuery]);
 
   // Flatten all installment payment records across admissions for Real Payment Ledger

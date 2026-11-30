@@ -53,6 +53,47 @@ export function LeadsView({
   const [expireDecision, setExpireDecision] = useState<'EXPIRE' | 'EXTEND'>('EXPIRE');
   const [busyAction, setBusyAction] = useState(false);
 
+  // Automatic Post-Call Feedback Modal (opens when Counsellor/Manager calls parent from CRM)
+  const [callFeedbackLead, setCallFeedbackLead] = useState<any | null>(null);
+  const [callFbOutcome, setCallFbOutcome] = useState('Connected - Interested');
+  const [callFbNotes, setCallFbNotes] = useState('');
+  const [callFbGenuine, setCallFbGenuine] = useState(true);
+  const [callFbBudget, setCallFbBudget] = useState('');
+  const [savingCallFb, setSavingCallFb] = useState(false);
+
+  const handleSubmitCallFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!callFeedbackLead) return;
+    if (!callFbNotes.trim()) {
+      onShowToast('Please write call feedback notes before submitting.', 'warning');
+      return;
+    }
+    setSavingCallFb(true);
+    try {
+      await apiCall('/calls/log', 'POST', {
+        lead_id: callFeedbackLead.id,
+        outcome: callFbOutcome,
+        isGenuine: callFbGenuine,
+        budgetMax: callFbBudget ? Number(callFbBudget) : undefined,
+        notes: callFbNotes.trim(),
+      });
+      onShowToast(
+        callFbGenuine
+          ? `Call feedback saved & forwarded to Manager for Genuine review (${callFeedbackLead.studentName})!`
+          : `Call feedback logged for ${callFeedbackLead.studentName}.`,
+        'success'
+      );
+      setCallFeedbackLead(null);
+      setCallFbNotes('');
+      setCallFbBudget('');
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to save call feedback.', 'danger');
+    } finally {
+      setSavingCallFb(false);
+    }
+  };
+
   // Open a specific lead directly when clicked from Live Notifications
   useEffect(() => {
     const openLeadByRef = async (ref: { id?: string | null; leadNumber?: string | null; studentName?: string | null }) => {
@@ -492,8 +533,15 @@ export function LeadsView({
                               justifyContent: 'center',
                               borderRadius: '8px',
                             }}
-                            title="Call Parent"
+                            title="Call Parent & Log Feedback"
                             aria-label="Call Parent"
+                            onClick={() => {
+                              setCallFeedbackLead(l);
+                              setCallFbOutcome('Connected - Interested');
+                              setCallFbNotes('');
+                              setCallFbGenuine(true);
+                              setCallFbBudget(l.budgetMax ? String(l.budgetMax) : '');
+                            }}
                           >
                             <CrmIcon name="phone" size={15} />
                           </a>
@@ -963,6 +1011,120 @@ export function LeadsView({
                   disabled={busyAction}
                 >
                   {busyAction ? 'Processing...' : reasonModal.action === 'delete' ? 'Permanently Delete' : 'Confirm'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Post-Call Feedback Modal (Auto-opens on CRM Call -> Sends Feedback to Manager for Genuine Approval) */}
+      {callFeedbackLead && (
+        <div className="modal-overlay" onClick={() => setCallFeedbackLead(null)}>
+          <div
+            className="modal-content"
+            style={{
+              maxWidth: '500px',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header" style={{ flexShrink: 0 }}>
+              <div>
+                <h3 style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
+                  <CrmIcon name="phone" size={16} /> Post-Call Feedback &amp; Manager Review
+                </h3>
+                <span style={{ fontSize: '12px', color: '#64748B' }}>
+                  {callFeedbackLead.studentName} — Parent: {callFeedbackLead.parentName || callFeedbackLead.fatherName || 'Parent'} ({callFeedbackLead.parentPhone || callFeedbackLead.fatherPhone || callFeedbackLead.mobile || 'N/A'})
+                </span>
+              </div>
+              <button className="btn btn-sm btn-outline" onClick={() => setCallFeedbackLead(null)}>
+                <CrmIcon name="x" size={16} />
+              </button>
+            </div>
+            <form
+              onSubmit={handleSubmitCallFeedback}
+              style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}
+            >
+              <div
+                className="modal-body"
+                style={{ display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto', flex: 1, minHeight: 0 }}
+              >
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Call Outcome *</label>
+                  <select
+                    className="form-control"
+                    value={callFbOutcome}
+                    onChange={(e) => setCallFbOutcome(e.target.value)}
+                  >
+                    <option value="Connected - Interested">Connected - Interested</option>
+                    <option value="Connected - Needs Callback">Connected - Needs Callback</option>
+                    <option value="Ringing / No Answer">Ringing / No Answer</option>
+                    <option value="Switched Off / Not Reachable">Switched Off / Not Reachable</option>
+                    <option value="Call Busy">Call Busy</option>
+                    <option value="Not Interested">Not Interested</option>
+                    <option value="Wrong Number">Wrong Number</option>
+                  </select>
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Lead Assessment (For Manager Review) *</label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${callFbGenuine ? 'btn-success' : 'btn-outline'}`}
+                      onClick={() => setCallFbGenuine(true)}
+                    >
+                      ✅ Genuine — Forward to Manager
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${!callFbGenuine ? 'btn-danger' : 'btn-outline'}`}
+                      onClick={() => setCallFbGenuine(false)}
+                    >
+                      ❌ Not Genuine / Follow-up
+                    </button>
+                  </div>
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Updated Budget (₹ Annual — Optional)</label>
+                  <input
+                    type="number"
+                    className="form-control"
+                    placeholder="e.g. 500000"
+                    value={callFbBudget}
+                    onChange={(e) => setCallFbBudget(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Parent Call Feedback &amp; Notes *</label>
+                  <textarea
+                    rows={3}
+                    className="form-control"
+                    required
+                    placeholder="Write what the parent discussed (preferred board, city, budget, visit interest)..."
+                    value={callFbNotes}
+                    onChange={(e) => setCallFbNotes(e.target.value)}
+                  />
+                  <small style={{ color: '#64748B', fontSize: '11px' }}>
+                    Saving this sends an instant notification to the Manager so they can verify Genuine status &amp; proceed with Admission!
+                  </small>
+                </div>
+              </div>
+              <div
+                className="modal-footer"
+                style={{ flexShrink: 0, borderTop: '1px solid #E2E8F0', background: '#FFFFFF', padding: '12px 18px' }}
+              >
+                <button type="button" className="btn btn-outline" onClick={() => setCallFeedbackLead(null)}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={savingCallFb} className="btn btn-primary">
+                  {savingCallFb ? 'Saving...' : 'Save Feedback & Notify Manager'}
                 </button>
               </div>
             </form>
