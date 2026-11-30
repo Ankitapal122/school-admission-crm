@@ -461,7 +461,7 @@ export function LeadsView({
                             title="Send WhatsApp Message"
                             aria-label="Send WhatsApp Message"
                             onClick={async () => {
-                              const tpl = `Hello ${l.fatherName || l.parentName || 'Parent'}! Sharing BoardingEdu admission details for ${l.studentName} (${l.admissionClass || l.applyingForGrade || 'Class 6'}, Budget: ₹${Number(l.budgetMax || 450000).toLocaleString('en-IN')}). Documents upload & school brochure link: https://boardingedu.com/docs/${l.leadNumber || l.id?.slice(0, 6)}`;
+                              const tpl = `Hello ${l.fatherName || l.parentName || 'Parent'}! 👋 Welcome to *BoardingEdu*.\n\nWe have received your admission inquiry for *${l.studentName}* (${l.admissionClass || l.applyingForGrade || 'Class 6'}, Board: ${l.board || l.preferredBoard || 'CBSE'}, Budget: ₹${Number(l.budgetMax || 450000).toLocaleString('en-IN')}).\n\nOur counselling team will share the shortlisted boarding schools, fee structure, and brochures with you right here on WhatsApp. Please reply *YES* to receive the school details! 😊\n\nWarm Regards,\nBoardingEdu – School Admission Counselling Team`;
                               try {
                                 const res = await apiCall('/whatsapp/generate-link', 'POST', {
                                   lead_id: l.id,
@@ -469,7 +469,7 @@ export function LeadsView({
                                 });
                                 const url = res?.whatsappUrl || res?.whatsapp_url || res?.waUrl || res?.url || res?.data?.whatsappUrl || res?.data?.whatsapp_url || res?.data?.waUrl || res?.data?.url;
                                 if (url) window.open(url, '_blank', 'noopener,noreferrer');
-                                onShowToast('WhatsApp template with student details & document link opened!', 'success');
+                                onShowToast('WhatsApp message opened cleanly!', 'success');
                               } catch (err: any) {
                                 const ph = String(l.fatherPhone || l.parentPhone || l.mobile || '').replace(/\D/g, '').slice(-10);
                                 window.open(`https://wa.me/91${ph}?text=${encodeURIComponent(tpl)}`, '_blank');
@@ -1074,7 +1074,7 @@ function LeadDetailModal({
 
   // Communications & Verification
   const [waMessage, setWaMessage] = useState(
-    `Hello ${lead.fatherName || lead.parentName || 'Parent'}! Sharing BoardingEdu admission details for ${lead.studentName} (${lead.admissionClass || lead.applyingForGrade || 'Class 6'}, Budget: ₹${Number(lead.budgetMax || 450000).toLocaleString('en-IN')}). Upload documents & view shortlisted schools here: https://boardingedu.com/docs/${lead.leadNumber || lead.id?.slice(0, 6)}`
+    `Hello ${lead.fatherName || lead.parentName || 'Parent'}! 👋 Welcome to *BoardingEdu*.\n\nWe have received your admission inquiry for *${lead.studentName}* (${lead.admissionClass || lead.applyingForGrade || 'Class 6'}, Board: ${lead.board || lead.preferredBoard || 'CBSE'}, Budget: ₹${Number(lead.budgetMax || 450000).toLocaleString('en-IN')}).\n\nOur counselling team will share the shortlisted boarding schools, fee structure, and brochures with you right here on WhatsApp. Please reply *YES* to receive the school details! 😊\n\nWarm Regards,\nBoardingEdu – School Admission Counselling Team`
   );
   const [callOutcome, setCallOutcome] = useState('Connected - Interested');
   const [callNotes, setCallNotes] = useState('');

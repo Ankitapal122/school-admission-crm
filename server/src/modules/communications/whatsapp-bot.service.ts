@@ -39,6 +39,36 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
   private isPairingInProgress = false;
   private isPairingMode = false;
   private pairingTimer: NodeJS.Timeout | null = null;
+  private conversationStateByJid = new Map<
+    string,
+    {
+      stage:
+        | 'AWAITING_YES_FOR_SCHOOLS'
+        | 'SCHOOLS_SHARED'
+        | 'AWAITING_VISIT_MODE'
+        | 'VISIT_SCHEDULED'
+        | 'AWAITING_PAYMENT_MODE'
+        | 'AWAITING_PAYMENT_CONFIRMATION'
+        | 'ADMITTED';
+      leadId?: string;
+      selectedSchoolId?: string;
+      selectedSchoolName?: string;
+      selectedSchoolCity?: string;
+      selectedSchoolFee?: number;
+      visitMode?: 'ONLINE' | 'OFFLINE';
+      paymentPlan?: 'FULL' | 'INSTALLMENT';
+      totalFee?: number;
+      dueNow?: number;
+      admissionCode?: string;
+      budgetMin?: number;
+      budgetMax?: number;
+      updatedAt: number;
+    }
+  >();
+
+  public isBotConnected(): boolean {
+    return Boolean(this.isConnected && this.sock);
+  }
 
   constructor(private readonly prisma: PrismaService) {
     this.authDir = path.join(process.cwd(), 'data', 'baileys_auth');
@@ -264,8 +294,66 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  // Parse budget ranges like "5 to 6 lakh", "5 se 6 lakh", "5-6L", "between 5 and 6 lakhs", "under 5 lakh"
+  private parseBudgetRangeFromText(text: string): { min: number; max: number; label: string } | null {
+    const lower = text.toLowerCase();
+    // Range match: "5 to 6 lakh", "5 se 6 lakh", "5 - 6 lakhs", "between 5 and 6 lac"
+    const rangeMatch = lower.match(
+      /(?:between\s+)?(\d+(?:\.\d+)?)\s*(?:to|se|-|–|and)\s*(\d+(?:\.\d+)?)\s*(?:l|lac|lacs|lakh|lakhs)\b/i,
+    );
+    if (rangeMatch) {
+      const a = Math.round(parseFloat(rangeMatch[1]) * 100000);
+      const b = Math.round(parseFloat(rangeMatch[2]) * 100000);
+      const min = Math.min(a, b);
+      const max = Math.max(a, b);
+      return {
+        min,
+        max,
+        label: `₹${(min / 100000).toFixed(min % 100000 === 0 ? 0 : 1)}–${(max / 100000).toFixed(max % 100000 === 0 ? 0 : 1)} Lakh`,
+      };
+    }
+    // Under / below / upto match: "under 6 lakh", "below 5L"
+    const underMatch = lower.match(/(?:under|below|upto|up to|within)\s*(\d+(?:\.\d+)?)\s*(?:l|lac|lacs|lakh|lakhs)\b/i);
+    if (underMatch) {
+      const max = Math.round(parseFloat(underMatch[1]) * 100000);
+      return {
+        min: 0,
+        max,
+        label: `Under ₹${(max / 100000).toFixed(max % 100000 === 0 ? 0 : 1)} Lakh`,
+      };
+    }
+    // Single lakh mention with school/budget intent: "5 lakh schools"
+    const singleMatch = lower.match(/(\d+(?:\.\d+)?)\s*(?:l|lac|lacs|lakh|lakhs)\b/i);
+    if (singleMatch && (lower.includes('school') || lower.includes('budget') || lower.includes('fee') || lower.includes('show') || lower.includes('dekho') || lower.includes('dikhao'))) {
+      const target = Math.round(parseFloat(singleMatch[1]) * 100000);
+      const min = Math.max(0, target - 100000);
+      const max = target + 100000;
+      return {
+        min,
+        max,
+        label: `₹${(min / 100000).toFixed(0)}–${(max / 100000).toFixed(0)} Lakh`,
+      };
+    }
+    return null;
+  }
+
+  private formatInr(amount: number): string {
+    return `₹${Math.round(amount).toLocaleString('en-IN')}`;
+  }
+
   // Handle incoming message from parent and auto-respond
-  private async handleIncomingParentMessage(remoteJid: string, text: string) {
+  private async handleIncomingParentMessage(
+    remoteJid: string,
+    text: string,
+    dryRun = false,
+  ): Promise<string | null> {
+    const dispatchReply = async (replyText: string): Promise<string> => {
+      if (!dryRun) {
+        await this.sendAutomatedResponse(remoteJid, replyText);
+      }
+      return replyText;
+    };
+
     // 0. Resolve phone number from remoteJid (handles both @s.whatsapp.net and multi-device @lid)
     let cleanPhone = '';
     const rawId = remoteJid.split('@')[0];
@@ -299,6 +387,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     try {
       lead = await this.prisma.lead.findFirst({
         where: {
+          deletedAt: null,
           OR: [
             { parentPhone: { contains: cleanPhone } },
             { alternateMobile: { contains: cleanPhone } },
@@ -310,6 +399,9 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           shortlists: {
             include: { school: true },
           },
+          assignedCounsellor: {
+            select: { id: true, fullName: true },
+          },
         },
       });
     } catch (err: any) {
@@ -318,14 +410,356 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
 
     const parentName = lead?.fatherName || lead?.parentName || 'Parent';
     const studentName = lead?.studentName || 'Student';
-    const classGrade = lead?.admissionClass || 'Admission';
+    const rawGrade = String(lead?.admissionClass || lead?.applyingForGrade || '2').trim();
+    const classGrade = rawGrade.toLowerCase().startsWith('class') ? rawGrade : `Class ${rawGrade}`;
     const leadBoard = lead?.board || 'CBSE';
+    const counsellorName = lead?.assignedCounsellor?.fullName || 'Ankita';
 
     const sortedShortlists = (lead?.shortlists || []).sort(
       (a: any, b: any) => (a.priorityOrder || 1) - (b.priorityOrder || 1),
     );
 
     const lowerText = text.toLowerCase().trim();
+    const convState = this.conversationStateByJid.get(remoteJid);
+
+    // =========================================================================
+    // 7-STAGE AUTOMATED END-TO-END ADMISSION FLOW (English, CRM-Recorded)
+    // =========================================================================
+
+    // STAGE 7: Payment Confirmed Reply (after Stage 6 payment link sent)
+    if (
+      convState?.stage === 'AWAITING_PAYMENT_CONFIRMATION' &&
+      /\b(paid|payment done|done payment|transferred|receipt|confirm payment)\b/i.test(lowerText)
+    ) {
+      const reply = await this.buildAndRecordStage7Confirmation(remoteJid, lead, convState);
+      return await dispatchReply(reply);
+    }
+
+    // STAGE 6: Fee Payment Mode Selected (FULL vs INSTALLMENT)
+    const wantsInstallment = /\b(installment|installments|emi|part payment|3 installments)\b/i.test(lowerText);
+    const wantsFullPay =
+      /^full$/i.test(lowerText) ||
+      /\b(full fee|full payment|one[- ]?time|pay full|ek sath)\b/i.test(lowerText);
+
+    if (
+      (convState?.stage === 'AWAITING_PAYMENT_MODE' && (wantsInstallment || wantsFullPay)) ||
+      (convState?.selectedSchoolName && (wantsInstallment || wantsFullPay))
+    ) {
+      const plan: 'INSTALLMENT' | 'FULL' = wantsInstallment ? 'INSTALLMENT' : 'FULL';
+      const schoolName = convState?.selectedSchoolName || sortedShortlists[0]?.school?.name || 'Partner Boarding School';
+      const totalFee = convState?.selectedSchoolFee || sortedShortlists[0]?.school?.minFeeAnnual || 540000;
+      const slug = schoolName.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 10) || 'school';
+      const payLink = `https://rzp.io/i/boardingedu-${slug}2026`;
+
+      let dueNow = totalFee;
+      let stage6Reply = '';
+
+      if (plan === 'INSTALLMENT') {
+        const inst1 = Math.round(totalFee / 3);
+        const inst2 = Math.round(totalFee / 3);
+        const inst3 = totalFee - inst1 - inst2;
+        dueNow = inst1;
+
+        stage6Reply =
+          `Your *Installment Plan* has been registered in our system for *${schoolName}*:\n\n` +
+          `• *Selected Plan:* 3 Installments\n` +
+          `• *1st Installment (Seat Confirmation):* ${this.formatInr(inst1)}\n` +
+          `• *2nd Installment (Due in 90 Days):* ${this.formatInr(inst2)}\n` +
+          `• *3rd Installment (Due in 180 Days):* ${this.formatInr(inst3)}\n\n` +
+          `Click the secure link below to complete your 1st Installment payment:\n` +
+          `🔗 Pay ${this.formatInr(inst1)} Now: ${payLink}\n\n` +
+          `Once paid, your official admission receipt and seat confirmation letter will be generated automatically.\n` +
+          `_(Reply *PAID* after completing payment for instant confirmation & receipt.)_`;
+      } else {
+        const discountedFee = Math.round(totalFee * 0.95);
+        dueNow = discountedFee;
+
+        stage6Reply =
+          `Your *One-Time Full Fee Payment* plan has been registered for *${schoolName}*:\n\n` +
+          `• *Total Annual Fee:* ${this.formatInr(totalFee)}\n` +
+          `• *5% Early-Bird Discount Applied:* -${this.formatInr(totalFee - discountedFee)}\n` +
+          `• *Net Payable Now:* *${this.formatInr(discountedFee)}*\n\n` +
+          `Click the secure link below to complete your Full Fee payment:\n` +
+          `🔗 Pay ${this.formatInr(discountedFee)} Now: ${payLink}\n\n` +
+          `Once paid, your official admission receipt and seat confirmation letter will be generated automatically.\n` +
+          `_(Reply *PAID* after completing payment for instant confirmation & receipt.)_`;
+      }
+
+      this.conversationStateByJid.set(remoteJid, {
+        ...(convState || { updatedAt: Date.now() }),
+        stage: 'AWAITING_PAYMENT_CONFIRMATION',
+        leadId: lead?.id || convState?.leadId,
+        selectedSchoolName: schoolName,
+        selectedSchoolFee: totalFee,
+        paymentPlan: plan,
+        totalFee,
+        dueNow,
+        updatedAt: Date.now(),
+      });
+
+      if (lead) {
+        await this.prisma.leadRemark
+          .create({
+            data: {
+              leadId: lead.id,
+              userName: 'AI WhatsApp Bot',
+              userRole: 'BOT',
+              content: `💳 Payment_Plan: ${plan} | School: ${schoolName} | Total: ${this.formatInr(totalFee)} | Due_Now: ${this.formatInr(dueNow)} | Link: ${payLink}`,
+            },
+          })
+          .catch(() => {});
+      }
+
+      return await dispatchReply(stage6Reply);
+    }
+
+    // STAGE 5: Post-Visit Feedback & Fee Payment Mode Selection
+    if (
+      convState?.stage === 'VISIT_SCHEDULED' &&
+      /\b(done|completed|liked|proceed|fee|fees|pay|admission|confirm seat|pasand)\b/i.test(lowerText)
+    ) {
+      const reply = await this.buildAndRecordStage5FeeOptions(remoteJid, lead, convState);
+      return await dispatchReply(reply);
+    }
+
+    // STAGE 4: Automated Visit Scheduling (Online Zoom vs Offline Campus Visit)
+    if (convState?.stage === 'AWAITING_VISIT_MODE') {
+      const choseOnline =
+        /^1\b/.test(lowerText) ||
+        /\b(online|zoom|virtual|video)\b/i.test(lowerText);
+      const choseOffline =
+        /^2\b/.test(lowerText) ||
+        /\b(offline|physical|campus|in[- ]?person)\b/i.test(lowerText);
+
+      if (choseOnline || choseOffline) {
+        const mode: 'ONLINE' | 'OFFLINE' = choseOnline ? 'ONLINE' : 'OFFLINE';
+        const schoolName = convState.selectedSchoolName || sortedShortlists[0]?.school?.name || 'Partner Boarding School';
+        const schoolCity = convState.selectedSchoolCity || sortedShortlists[0]?.school?.city || 'Dehradun';
+        const targetDate = new Date();
+        targetDate.setDate(targetDate.getDate() + 1);
+        targetDate.setHours(mode === 'ONLINE' ? 16 : 11, 0, 0, 0);
+
+        const dateLabel = targetDate.toLocaleDateString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        });
+
+        const meetingDigits = String(9845100000 + Math.floor(Math.random() * 89999));
+        const zoomUrl = `https://zoom.us/j/${meetingDigits}`;
+        const gatePassCode = `BE-PASS-${String(Math.floor(1000 + Math.random() * 9000))}`;
+        const mapsUrl = `https://maps.google.com/?q=${encodeURIComponent(`${schoolName}, ${schoolCity}`)}`;
+
+        if (lead) {
+          await this.prisma.schoolTour
+            .create({
+              data: {
+                leadId: lead.id,
+                schoolId: convState.selectedSchoolId || null,
+                schoolName,
+                tourType: mode === 'ONLINE' ? 'ONLINE_ZOOM' : 'OFFLINE_CAMPUS',
+                scheduledAt: targetDate,
+                zoomMeetingUrl: mode === 'ONLINE' ? zoomUrl : null,
+                status: 'SCHEDULED',
+              },
+            })
+            .catch(() => {});
+
+          await this.prisma.leadRemark
+            .create({
+              data: {
+                leadId: lead.id,
+                userName: 'AI WhatsApp Bot',
+                userRole: 'BOT',
+                content:
+                  mode === 'ONLINE'
+                    ? `🎥 Visit_Mode: ONLINE | Status: VISIT_SCHEDULED | School: ${schoolName} | Tomorrow (${dateLabel}) 4:00 PM IST | Zoom: ${zoomUrl}`
+                    : `🏫 Visit_Mode: OFFLINE | Status: VISIT_SCHEDULED | School: ${schoolName} | Tomorrow (${dateLabel}) 11:00 AM IST | Gate Pass: ${gatePassCode}`,
+              },
+            })
+            .catch(() => {});
+        }
+
+        this.conversationStateByJid.set(remoteJid, {
+          ...convState,
+          stage: 'VISIT_SCHEDULED',
+          visitMode: mode,
+          updatedAt: Date.now(),
+        });
+
+        const stage4Reply =
+          mode === 'ONLINE'
+            ? `Your *Online Virtual Campus Tour* for *${schoolName}* is confirmed! 🎥\n\n` +
+              `• *Date:* Tomorrow, ${dateLabel}\n` +
+              `• *Time:* 4:00 PM IST\n` +
+              `• *Counsellor:* ${counsellorName} (BoardingEdu)\n` +
+              `• *Zoom Meeting Link:* ${zoomUrl}\n\n` +
+              `Our counsellor will walk you through the classrooms, hostel rooms, and admission details live on Zoom. Looking forward to meeting you!\n\n` +
+              `_(After the tour, reply *FEES* or *DONE* to view Full vs. Installment fee options and confirm your seat.)_`
+            : `Your *Offline Physical Campus Visit* for *${schoolName}* is confirmed! 🏫\n\n` +
+              `• *Date:* Tomorrow, ${dateLabel}\n` +
+              `• *Time:* 11:00 AM IST\n` +
+              `• *Counsellor:* ${counsellorName} (BoardingEdu)\n` +
+              `• *Gate-Pass Code:* *${gatePassCode}*\n` +
+              `• *Campus Location (Google Maps):* ${mapsUrl}\n\n` +
+              `Please show your Gate-Pass Code at the school reception. Looking forward to welcoming you!\n\n` +
+              `_(After your visit, reply *FEES* or *DONE* to view Full vs. Installment fee options and confirm your seat.)_`;
+
+        return await dispatchReply(stage4Reply);
+      }
+    }
+
+    // STAGE 2: Automated Budget-Matched School List
+    // Triggers on: (a) "YES" after Stage 1 welcome, OR (b) Parent explicitly states a budget range like "5 to 6 lakh"
+    const parsedBudget = this.parseBudgetRangeFromText(lowerText);
+    const isYesForSchools =
+      convState?.stage === 'AWAITING_YES_FOR_SCHOOLS' &&
+      /\b(yes|yeah|yep|ok|okay|sure|haan|ha|show|send|please)\b/i.test(lowerText);
+
+    if (parsedBudget || isYesForSchools) {
+      const minB = parsedBudget ? parsedBudget.min : Number(lead?.budgetMin || convState?.budgetMin || 400000);
+      const maxB = parsedBudget ? parsedBudget.max : Number(lead?.budgetMax || convState?.budgetMax || 600000);
+      const budgetLabel =
+        parsedBudget?.label ||
+        `₹${(minB / 100000).toFixed(minB % 100000 === 0 ? 0 : 1)}–${(maxB / 100000).toFixed(maxB % 100000 === 0 ? 0 : 1)} Lakh`;
+
+      let matchedBudgetSchools = await this.prisma.school.findMany({
+        where: {
+          deletedAt: null,
+          minFeeAnnual: { lte: maxB },
+          OR: [{ maxFeeAnnual: { gte: minB } }, { minFeeAnnual: { gte: minB } }],
+        },
+        orderBy: [{ isPartner: 'desc' }, { rank: 'asc' }, { name: 'asc' }],
+        take: 10,
+      });
+
+      if (matchedBudgetSchools.length === 0) {
+        matchedBudgetSchools = await this.prisma.school.findMany({
+          where: { deletedAt: null },
+          orderBy: [{ isPartner: 'desc' }, { rank: 'asc' }],
+          take: 6,
+        });
+      }
+
+      this.lastRecommendedSchoolsByJid.set(
+        remoteJid,
+        matchedBudgetSchools.map((s) => s.id),
+      );
+
+      this.conversationStateByJid.set(remoteJid, {
+        stage: 'SCHOOLS_SHARED',
+        leadId: lead?.id || convState?.leadId,
+        budgetMin: minB,
+        budgetMax: maxB,
+        updatedAt: Date.now(),
+      });
+
+      const listLines = matchedBudgetSchools
+        .map((s, idx) => {
+          const feeVal = s.minFeeAnnual
+            ? this.formatInr(s.minFeeAnnual)
+            : s.feesDisplay || 'Fee on Request';
+          const highlights =
+            Array.isArray(s.sports) && s.sports.length > 0
+              ? s.sports.slice(0, 3).join(', ')
+              : 'AC Hostels, Sports Complex, 24/7 Medical Care';
+          return (
+            `*${idx + 1}. ${s.name}* (${s.city || 'Uttarakhand'})\n` +
+            `   • Board: ${s.board || 'CBSE'} | Annual Fee: ${feeVal}\n` +
+            `   • Highlights: ${highlights}`
+          );
+        })
+        .join('\n\n');
+
+      const stage2Reply =
+        `Here are the verified schools matching your *${budgetLabel}* budget for *${classGrade}*:\n\n` +
+        `${listLines}\n\n` +
+        `Please reply with the *School Number* (e.g., *1*, *2*) or *School Name* you liked most so we can arrange a campus visit or live virtual Zoom tour for you!`;
+
+      if (lead) {
+        await this.prisma.leadRemark
+          .create({
+            data: {
+              leadId: lead.id,
+              userName: 'AI WhatsApp Bot',
+              userRole: 'BOT',
+              content: `🏫 Status: SCHOOLS_SHARED | Sent ${matchedBudgetSchools.length} verified schools matching budget ${budgetLabel} (${classGrade}).`,
+            },
+          })
+          .catch(() => {});
+      }
+
+      return await dispatchReply(stage2Reply);
+    }
+
+    // STAGE 3: School Selected from Shared List -> Ask Online (Zoom) vs Offline Visit
+    if (convState?.stage === 'SCHOOLS_SHARED') {
+      const lastRecs = this.lastRecommendedSchoolsByJid.get(remoteJid) || [];
+      let chosenSchool: any = null;
+      const numPick = lowerText.match(/^(?:option\s*|school\s*)?(\d{1,2})\b/i);
+      if (numPick) {
+        const idx = parseInt(numPick[1], 10) - 1;
+        if (lastRecs[idx]) {
+          chosenSchool = await this.prisma.school.findUnique({ where: { id: lastRecs[idx] } });
+        }
+      }
+      if (!chosenSchool && lastRecs.length > 0) {
+        const recSchools = await this.prisma.school.findMany({ where: { id: { in: lastRecs } } });
+        chosenSchool = recSchools.find((s) => {
+          const words = s.name
+            .toLowerCase()
+            .split(/\s+/)
+            .filter((w) => w.length >= 4 && !['school', 'international', 'boarding', 'public', 'academy', 'residential'].includes(w));
+          return lowerText.includes(s.name.toLowerCase()) || words.some((w) => lowerText.includes(w));
+        });
+      }
+
+      if (chosenSchool) {
+        this.lastSentSchoolByJid.set(remoteJid, chosenSchool.id);
+        this.conversationStateByJid.set(remoteJid, {
+          ...convState,
+          stage: 'AWAITING_VISIT_MODE',
+          selectedSchoolId: chosenSchool.id,
+          selectedSchoolName: chosenSchool.name,
+          selectedSchoolCity: chosenSchool.city || 'Dehradun',
+          selectedSchoolFee: chosenSchool.minFeeAnnual || 540000,
+          updatedAt: Date.now(),
+        });
+
+        if (lead) {
+          await this.prisma.shortlist
+            .upsert({
+              where: { leadId_schoolId: { leadId: lead.id, schoolId: chosenSchool.id } },
+              update: {},
+              create: {
+                leadId: lead.id,
+                schoolId: chosenSchool.id,
+                priorityOrder: (sortedShortlists.length || 0) + 1,
+              },
+            })
+            .catch(() => {});
+
+          await this.prisma.leadRemark
+            .create({
+              data: {
+                leadId: lead.id,
+                userName: 'AI WhatsApp Bot',
+                userRole: 'BOT',
+                content: `⭐ Selected_School: ${chosenSchool.name} | Status: INTERESTED | Sent Online (Zoom) vs. Offline Campus Visit options.`,
+              },
+            })
+            .catch(() => {});
+        }
+
+        const stage3Reply =
+          `Great choice! *${chosenSchool.name}* currently has limited seats open for *${classGrade}*.\n\n` +
+          `How would you like to explore the campus before applying?\n\n` +
+          `• Reply *1* for an *Online Virtual Tour & Counsellor Meeting (via Zoom)*\n` +
+          `• Reply *2* for an *Offline Physical Campus Visit*`;
+
+        return await dispatchReply(stage3Reply);
+      }
+    }
 
     // 2. Intent A: Contact Number / Helpline / Phone / Call Inquiry
     const isAskingContact =
@@ -1666,6 +2100,250 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       schoolsCount: schools.length,
       budget: budgetNum,
       messageText,
+    };
+  }
+
+  // =========================================================================
+  // 7-STAGE END-TO-END AUTOMATED ADMISSION FLOW TRIGGERS (Stages 1, 5, 7)
+  // =========================================================================
+
+  private async buildAndRecordStage5FeeOptions(remoteJid: string, lead: any, convState: any): Promise<string> {
+    const parentName = lead?.fatherName || lead?.parentName || 'Parent';
+    const rawGrade = String(lead?.admissionClass || lead?.applyingForGrade || '2').trim();
+    const classGrade = rawGrade.toLowerCase().startsWith('class') ? rawGrade : `Class ${rawGrade}`;
+    const schoolName = convState?.selectedSchoolName || lead?.shortlists?.[0]?.school?.name || 'Partner Boarding School';
+    const totalFee = convState?.selectedSchoolFee || lead?.shortlists?.[0]?.school?.minFeeAnnual || 540000;
+    const fullDiscountedFee = Math.round(totalFee * 0.95);
+    const inst1 = Math.round(totalFee / 3);
+    const tourModeText = convState?.visitMode === 'OFFLINE' ? 'campus visit' : 'virtual tour';
+
+    if (lead) {
+      await this.prisma.schoolTour
+        .updateMany({
+          where: { leadId: lead.id, status: 'SCHEDULED' },
+          data: { status: 'COMPLETED' },
+        })
+        .catch(() => {});
+
+      await this.prisma.leadRemark
+        .create({
+          data: {
+            leadId: lead.id,
+            userName: 'AI WhatsApp Bot',
+            userRole: 'BOT',
+            content: `✅ Visit_Status: COMPLETED | Triggered post_visit_fee_options for ${schoolName} (Annual Fee: ${this.formatInr(totalFee)}).`,
+          },
+        })
+        .catch(() => {});
+    }
+
+    this.conversationStateByJid.set(remoteJid, {
+      ...(convState || { updatedAt: Date.now() }),
+      stage: 'AWAITING_PAYMENT_MODE',
+      leadId: lead?.id || convState?.leadId,
+      selectedSchoolName: schoolName,
+      selectedSchoolFee: totalFee,
+      totalFee,
+      updatedAt: Date.now(),
+    });
+
+    return (
+      `Hello ${parentName}, thank you for attending the ${tourModeText} of *${schoolName}*! We hope you liked the campus and facilities. 😊\n\n` +
+      `To block your child's *${classGrade}* seat (Total Annual Fee: *${this.formatInr(totalFee)}*), please select your preferred fee payment option:\n\n` +
+      `• Reply *FULL* to pay the Full Annual Fee in One-Time Payment (Eligible for 5% early-bird discount: *${this.formatInr(fullDiscountedFee)}*)\n` +
+      `• Reply *INSTALLMENT* to pay in Easy Installments (1st Installment: *${this.formatInr(inst1)}* to confirm seat)`
+    );
+  }
+
+  private async buildAndRecordStage7Confirmation(
+    remoteJid: string,
+    lead: any,
+    convState: any,
+    overrideAmountPaid?: number,
+  ): Promise<string> {
+    const parentName = lead?.fatherName || lead?.parentName || 'Parent';
+    const rawGrade = String(lead?.admissionClass || lead?.applyingForGrade || '2').trim();
+    const classGrade = rawGrade.toLowerCase().startsWith('class') ? rawGrade : `Class ${rawGrade}`;
+    const counsellorName = lead?.assignedCounsellor?.fullName || 'Ankita';
+    const schoolName = convState?.selectedSchoolName || lead?.shortlists?.[0]?.school?.name || 'Partner Boarding School';
+    const plan: 'FULL' | 'INSTALLMENT' = convState?.paymentPlan || 'INSTALLMENT';
+    const totalFee = convState?.totalFee || convState?.selectedSchoolFee || 540000;
+    const paidAmount =
+      overrideAmountPaid ||
+      convState?.dueNow ||
+      (plan === 'FULL' ? Math.round(totalFee * 0.95) : Math.round(totalFee / 3));
+    const remainingBalance = plan === 'FULL' ? 0 : Math.max(0, totalFee - paidAmount);
+    const admissionId = `BE-2026-${String(Math.floor(1000 + Math.random() * 9000))}`;
+    const receiptUrl = `https://school-admission-crm.onrender.com/receipt/${admissionId}`;
+
+    if (lead) {
+      await this.prisma.lead
+        .update({
+          where: { id: lead.id },
+          data: { status: 'admitted' as any },
+        })
+        .catch(() => {});
+
+      await this.prisma.leadRemark
+        .create({
+          data: {
+            leadId: lead.id,
+            userName: 'AI WhatsApp Bot',
+            userRole: 'BOT',
+            content: `🎉 Lead_Status: ADMITTED | Admission_ID: ${admissionId} | School: ${schoolName} | Payment_Mode: ${plan} | Paid_Amount: ${this.formatInr(paidAmount)} | Balance: ${this.formatInr(remainingBalance)}`,
+          },
+        })
+        .catch(() => {});
+    }
+
+    this.conversationStateByJid.set(remoteJid, {
+      ...(convState || { updatedAt: Date.now() }),
+      stage: 'ADMITTED',
+      admissionCode: admissionId,
+      updatedAt: Date.now(),
+    });
+
+    const paymentModeLine =
+      plan === 'INSTALLMENT' ? 'Installment (1 of 3 Paid)' : 'Full Annual Fee Paid (5% Discount Applied)';
+
+    return (
+      `🎉 *Congratulations, ${parentName}!*\n\n` +
+      `We have received your ${plan === 'INSTALLMENT' ? '1st Installment' : 'Full Fee Payment'} of *${this.formatInr(paidAmount)}* for *${schoolName}* (${classGrade}). Your child's seat is officially confirmed!\n\n` +
+      `• *Admission ID:* ${admissionId}\n` +
+      `• *Payment Mode:* ${paymentModeLine}\n` +
+      `• *Remaining Balance:* ${this.formatInr(remainingBalance)}\n\n` +
+      `📄 Download Official Receipt & Admission Letter:\n${receiptUrl}\n\n` +
+      `Thank you for trusting *BoardingEdu*! Your dedicated counsellor *${counsellorName}* will assist you with the onboarding documents next.`
+    );
+  }
+
+  /**
+   * Stage 1: Triggered automatically when a Lead is created in CRM (ONLY sends if WhatsApp is connected).
+   */
+  async triggerStage1WelcomeOutreach(leadId: string, options?: { dryRun?: boolean }) {
+    const lead = await this.prisma.lead.findUnique({
+      where: { id: leadId },
+      include: { assignedCounsellor: { select: { fullName: true } } },
+    });
+    if (!lead) throw new BadRequestException('Lead not found');
+
+    const cleanPhone = String(lead.parentPhone || lead.whatsappNumber || '').replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      return { sent: false, reason: 'Invalid parent phone number' };
+    }
+
+    const remoteJid = `91${cleanPhone}@s.whatsapp.net`;
+    const parentName = lead.fatherName || lead.parentName || 'Parent';
+    const rawGrade = String(lead.applyingForGrade || (lead as any).admissionClass || '2').trim();
+    const classGrade = rawGrade.toLowerCase().startsWith('class') ? rawGrade : `Class ${rawGrade}`;
+    const minB = Number(lead.budgetMin || 500000);
+    const maxB = Number(lead.budgetMax || 600000);
+    const budgetText = `₹${(minB / 100000).toFixed(minB % 100000 === 0 ? 0 : 1)} Lakh – ₹${(maxB / 100000).toFixed(maxB % 100000 === 0 ? 0 : 1)} Lakh`;
+
+    const welcomeMsg =
+      `Hello ${parentName}, 👋\n\n` +
+      `Welcome to *BoardingEdu Admission Desk*. We received your enquiry for *${classGrade}* admission with a budget of *${budgetText}*.\n\n` +
+      `Would you like me to send you the complete list of verified schools matching your budget right now? Reply *YES* to view options.`;
+
+    this.conversationStateByJid.set(remoteJid, {
+      stage: 'AWAITING_YES_FOR_SCHOOLS',
+      leadId: lead.id,
+      budgetMin: minB,
+      budgetMax: maxB,
+      updatedAt: Date.now(),
+    });
+
+    const canSendLive = !options?.dryRun && this.isBotConnected();
+    if (canSendLive) {
+      await this.sendAutomatedResponse(remoteJid, welcomeMsg);
+      await this.prisma.leadRemark
+        .create({
+          data: {
+            leadId: lead.id,
+            userName: 'AI WhatsApp Bot',
+            userRole: 'BOT',
+            content: `🤖 Stage 1 Auto-Outreach (welcome_budget_match) sent on WhatsApp to +91 ${cleanPhone} (${classGrade}, Budget: ${budgetText}).`,
+          },
+        })
+        .catch(() => {});
+    }
+
+    return {
+      sent: canSendLive,
+      connected: this.isBotConnected(),
+      stage: 'AWAITING_YES_FOR_SCHOOLS',
+      phone: cleanPhone,
+      message: welcomeMsg,
+    };
+  }
+
+  /**
+   * Stage 5: Triggered from CRM when Counsellor marks Visit/Zoom Tour as COMPLETED.
+   */
+  async triggerStage5PostVisitFeeOptions(leadId: string, options?: { dryRun?: boolean }) {
+    const lead = await this.prisma.lead.findUnique({
+      where: { id: leadId },
+      include: { shortlists: { include: { school: true } }, assignedCounsellor: { select: { fullName: true } } },
+    });
+    if (!lead) throw new BadRequestException('Lead not found');
+
+    const cleanPhone = String(lead.parentPhone || lead.whatsappNumber || '').replace(/\D/g, '').slice(-10);
+    const remoteJid = `91${cleanPhone}@s.whatsapp.net`;
+    const convState = this.conversationStateByJid.get(remoteJid) || { updatedAt: Date.now() };
+    const msg = await this.buildAndRecordStage5FeeOptions(remoteJid, lead, convState);
+
+    const canSendLive = !options?.dryRun && this.isBotConnected() && cleanPhone.length === 10;
+    if (canSendLive) {
+      await this.sendAutomatedResponse(remoteJid, msg);
+    }
+
+    return { sent: canSendLive, stage: 'AWAITING_PAYMENT_MODE', message: msg };
+  }
+
+  /**
+   * Stage 7: Triggered from CRM when Fee Payment is captured/confirmed.
+   */
+  async triggerStage7PaymentConfirmed(leadId: string, amountPaid?: number, options?: { dryRun?: boolean }) {
+    const lead = await this.prisma.lead.findUnique({
+      where: { id: leadId },
+      include: { shortlists: { include: { school: true } }, assignedCounsellor: { select: { fullName: true } } },
+    });
+    if (!lead) throw new BadRequestException('Lead not found');
+
+    const cleanPhone = String(lead.parentPhone || lead.whatsappNumber || '').replace(/\D/g, '').slice(-10);
+    const remoteJid = `91${cleanPhone}@s.whatsapp.net`;
+    const convState = this.conversationStateByJid.get(remoteJid) || { updatedAt: Date.now() };
+    const msg = await this.buildAndRecordStage7Confirmation(remoteJid, lead, convState, amountPaid);
+
+    const canSendLive = !options?.dryRun && this.isBotConnected() && cleanPhone.length === 10;
+    if (canSendLive) {
+      await this.sendAutomatedResponse(remoteJid, msg);
+    }
+
+    return {
+      sent: canSendLive,
+      stage: 'ADMITTED',
+      admissionCode: this.conversationStateByJid.get(remoteJid)?.admissionCode,
+      message: msg,
+    };
+  }
+
+  /**
+   * Simulate an incoming parent WhatsApp message (for testing all 7 stages without scanning a phone QR).
+   */
+  async simulateParentMessage(phone: string, text: string) {
+    const cleanPhone = String(phone || '').replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      throw new BadRequestException('Valid 10-digit parent phone is required.');
+    }
+    const remoteJid = `91${cleanPhone}@s.whatsapp.net`;
+    const reply = await this.handleIncomingParentMessage(remoteJid, text.trim(), true);
+    const state = this.conversationStateByJid.get(remoteJid);
+    return {
+      phone: cleanPhone,
+      stage: state?.stage || 'IDLE',
+      reply,
+      state,
     };
   }
 }

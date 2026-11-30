@@ -183,7 +183,7 @@ export default function App() {
     refetch: refetchSchools,
   } = useQuery({
     queryKey: ['schools'],
-    queryFn: () => apiCall('/schools?limit=1500'),
+    queryFn: () => apiCall('/schools?limit=2000'),
     enabled: isAuthenticated && needsSchools,
     staleTime: 1000 * 60 * 15,
   });

@@ -146,6 +146,35 @@ export class WhatsappBotController {
     });
     return apiEnvelope(result, 'Budget-matched school details sent to parent', result);
   }
+
+  // 7-Stage Automated Admission Flow Endpoints (Stages 1, 5, 7 + Simulation)
+  @Post('trigger-welcome/:leadId')
+  async triggerWelcomeOutreach(@Param('leadId') leadId: string, @Body() body: any) {
+    const res = await this.botService.triggerStage1WelcomeOutreach(leadId, { dryRun: Boolean(body?.dryRun) });
+    return apiEnvelope(res, 'Stage 1 welcome outreach processed', res);
+  }
+
+  @Post('trigger-fee-options/:leadId')
+  async triggerFeeOptions(@Param('leadId') leadId: string, @Body() body: any) {
+    const res = await this.botService.triggerStage5PostVisitFeeOptions(leadId, { dryRun: Boolean(body?.dryRun) });
+    return apiEnvelope(res, 'Stage 5 post-visit fee options processed', res);
+  }
+
+  @Post('confirm-payment/:leadId')
+  async confirmPaymentAndAdmit(@Param('leadId') leadId: string, @Body() body: any) {
+    const res = await this.botService.triggerStage7PaymentConfirmed(
+      leadId,
+      body?.amountPaid ? Number(body.amountPaid) : undefined,
+      { dryRun: Boolean(body?.dryRun) },
+    );
+    return apiEnvelope(res, 'Stage 7 admission confirmation processed', res);
+  }
+
+  @Post('simulate-message')
+  async simulateParentMessage(@Body() body: any) {
+    const res = await this.botService.simulateParentMessage(body.phone, body.text || body.message || '');
+    return apiEnvelope(res, 'Simulated parent WhatsApp message processed', res);
+  }
 }
 
 @ApiTags('WhatsApp (Free wa.me)')

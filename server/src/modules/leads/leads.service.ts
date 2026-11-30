@@ -1,5 +1,8 @@
 import {
   Injectable,
+  Inject,
+  Optional,
+  forwardRef,
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -9,6 +12,7 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { QueueEngineService } from '../queues/queue-engine.service';
+import { WhatsappBotService } from '../communications/whatsapp-bot.service';
 import {
   KANBAN_STAGES,
   matchingRoleVariants,
@@ -34,6 +38,9 @@ export class LeadsService implements OnModuleInit {
     private prisma: PrismaService,
     private notifications: NotificationsService,
     private queueEngine: QueueEngineService,
+    @Optional()
+    @Inject(forwardRef(() => WhatsappBotService))
+    private whatsappBot?: WhatsappBotService,
   ) {}
 
   onModuleInit() {
@@ -774,6 +781,11 @@ export class LeadsService implements OnModuleInit {
           }).catch(() => {});
         }
 
+        // Stage 1 Automated WhatsApp Outreach (ONLY fires automatically when CRM WhatsApp is connected)
+        if (this.whatsappBot?.isBotConnected()) {
+          await this.whatsappBot.triggerStage1WelcomeOutreach(created.id).catch(() => {});
+        }
+
         await Promise.allSettled([
           this.prisma.auditLog.create({
             data: {
@@ -973,7 +985,12 @@ export class LeadsService implements OnModuleInit {
     }
     if (body.studentDob !== undefined || body.student_dob !== undefined) {
       const dobVal = body.student_dob ?? body.studentDob;
-      updateData.studentDob = dobVal ? new Date(dobVal) : null;
+      if (dobVal) {
+        const parsedDob = new Date(dobVal);
+        updateData.studentDob = Number.isNaN(parsedDob.getTime()) ? null : parsedDob;
+      } else {
+        updateData.studentDob = null;
+      }
     }
     if (body.currentGrade !== undefined || body.current_grade !== undefined) {
       updateData.currentGrade = body.current_grade ?? body.currentGrade;
@@ -982,7 +999,10 @@ export class LeadsService implements OnModuleInit {
       updateData.parentRequirements = body.parent_requirements ?? body.parentRequirements;
     }
     if (body.budgetMax !== undefined || body.budget_max !== undefined) {
-      updateData.budgetMax = Number(body.budget_max ?? body.budgetMax);
+      const rawBudget = Number(body.budget_max ?? body.budgetMax);
+      if (Number.isFinite(rawBudget) && rawBudget >= 0) {
+        updateData.budgetMax = rawBudget;
+      }
     }
     if (body.notes !== undefined) updateData.notes = body.notes;
     if (body.status !== undefined && canonRole !== 'COUNSELLOR') {
