@@ -28,6 +28,7 @@ interface NotificationItem {
   createdAt: string;
   link?: string | null;
   relatedEntityType?: string | null;
+  relatedEntityId?: string | null;
 }
 
 const NOTIFICATION_EVENT_META: Record<
@@ -281,13 +282,51 @@ export default function Navbar({
       }
       return;
     }
+    // Extract specific Lead reference (UUID, LD000xxx code, or student name) so clicking opens that exact lead directly
+    const combinedText = `${n.title || ''} ${n.message || ''}`;
+    const linkLeadMatch = String(n.link || '').match(/\/leads\/([^/?#]+)/i);
+    const ldCodeMatch = combinedText.match(/\b(LD\d{4,})\b/i);
+    const parenNameMatch = String(n.title || '').match(/\(([^()]{2,50})\)/);
+    const contactedNameMatch = String(n.message || '').match(/contacted\s+([A-Za-z][A-Za-z\s]{1,40}?)\s+over\b/i);
+
+    const leadIdFromNotif =
+      (String(n.relatedEntityType || '').toLowerCase() === 'lead' ? n.relatedEntityId : null) ||
+      (linkLeadMatch ? linkLeadMatch[1] : null);
+    const leadNumberFromNotif = ldCodeMatch ? ldCodeMatch[1].toUpperCase() : null;
+    const studentNameFromNotif =
+      (parenNameMatch ? parenNameMatch[1].trim() : null) ||
+      (contactedNameMatch ? contactedNameMatch[1].trim() : null);
+
     const ent = (n.type || n.relatedEntityType || n.link || '').toLowerCase();
+    const isLeadRelated =
+      Boolean(leadIdFromNotif || leadNumberFromNotif) ||
+      ent.includes('lead') ||
+      ent.includes('pending_logging') ||
+      ent.includes('logging') ||
+      ent.includes('merge') ||
+      ent.includes('recalculate') ||
+      ent.includes('bulk_import');
+
+    if (isLeadRelated && (leadIdFromNotif || leadNumberFromNotif || studentNameFromNotif)) {
+      const payload = {
+        id: leadIdFromNotif || null,
+        leadNumber: leadNumberFromNotif || null,
+        studentName: studentNameFromNotif || null,
+      };
+      try {
+        sessionStorage.setItem('crm_open_lead_ref', JSON.stringify(payload));
+      } catch {}
+      onSelectTab('leads');
+      window.dispatchEvent(new CustomEvent('crm-open-lead', { detail: payload }));
+      return;
+    }
+
     if (ent.includes('report')) onSelectTab('reports');
     else if (ent.includes('school')) onSelectTab('schools');
     else if (ent.includes('follow')) onSelectTab('followups');
     else if (ent.includes('commission')) onSelectTab('commissions');
     else if (ent.includes('admission') || ent.includes('application')) onSelectTab('admissions');
-    else if (ent.includes('lead') || ent.includes('merge') || ent.includes('recalculate') || ent.includes('bulk_import')) onSelectTab('leads');
+    else if (isLeadRelated) onSelectTab('leads');
   };
 
   const handleManualOfflineSync = async () => {

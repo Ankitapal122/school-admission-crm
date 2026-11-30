@@ -53,6 +53,57 @@ export function LeadsView({
   const [expireDecision, setExpireDecision] = useState<'EXPIRE' | 'EXTEND'>('EXPIRE');
   const [busyAction, setBusyAction] = useState(false);
 
+  // Open a specific lead directly when clicked from Live Notifications
+  useEffect(() => {
+    const openLeadByRef = async (ref: { id?: string | null; leadNumber?: string | null; studentName?: string | null }) => {
+      if (!ref || (!ref.id && !ref.leadNumber && !ref.studentName)) return;
+      try {
+        sessionStorage.removeItem('crm_open_lead_ref');
+      } catch {}
+
+      let found = leads.find(
+        (l: any) =>
+          (ref.id && l.id === ref.id) ||
+          (ref.leadNumber && String(l.leadNumber || '').toUpperCase() === ref.leadNumber.toUpperCase()) ||
+          (ref.studentName && String(l.studentName || '').trim().toLowerCase() === ref.studentName.trim().toLowerCase())
+      );
+
+      if (!found && (ref.id || ref.leadNumber)) {
+        try {
+          const res = await apiCall(`/leads/${ref.id || ref.leadNumber}`);
+          const detail = res?.lead || res?.data?.lead || res?.data || res;
+          if (detail && detail.id) found = detail;
+        } catch {}
+      }
+
+      if (found) {
+        setSelectedReportLead(found);
+      } else if (ref.leadNumber || ref.studentName) {
+        setSearchTerm(ref.leadNumber || ref.studentName || '');
+      }
+    };
+
+    const onOpenLeadEvent = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail) openLeadByRef(detail);
+    };
+
+    window.addEventListener('crm-open-lead', onOpenLeadEvent);
+
+    // Check if we just navigated here from a notification click
+    try {
+      const pendingRaw = sessionStorage.getItem('crm_open_lead_ref');
+      if (pendingRaw) {
+        const parsed = JSON.parse(pendingRaw);
+        openLeadByRef(parsed);
+      }
+    } catch {}
+
+    return () => {
+      window.removeEventListener('crm-open-lead', onOpenLeadEvent);
+    };
+  }, [leads]);
+
   const openScoreModal = async (lead: any) => {
     setSelectedScoreLead(lead);
     setScoreBreakdown(lead?.scoreBreakdown || null);
@@ -461,18 +512,36 @@ export function LeadsView({
                             title="Send WhatsApp Message"
                             aria-label="Send WhatsApp Message"
                             onClick={async () => {
+                              const ph = String(l.parentPhone || l.whatsappNumber || l.fatherPhone || l.mobile || '').replace(/\D/g, '').slice(-10);
+                              if (ph.length !== 10) {
+                                onShowToast('Parent mobile number not found.', 'danger');
+                                return;
+                              }
                               const tpl = `Hello ${l.fatherName || l.parentName || 'Parent'}! 👋 Welcome to *BoardingEdu*.\n\nWe have received your admission inquiry for *${l.studentName}* (${l.admissionClass || l.applyingForGrade || 'Class 6'}, Board: ${l.board || l.preferredBoard || 'CBSE'}, Budget: ₹${Number(l.budgetMax || 450000).toLocaleString('en-IN')}).\n\nOur counselling team will share the shortlisted boarding schools, fee structure, and brochures with you right here on WhatsApp. Please reply *YES* to receive the school details! 😊\n\nWarm Regards,\nBoardingEdu – School Admission Counselling Team`;
+                              // 1. If CRM WhatsApp Bot is connected, send directly with ZERO pop-up!
                               try {
-                                const res = await apiCall('/whatsapp/generate-link', 'POST', {
-                                  lead_id: l.id,
+                                const botRes = await apiCall('/whatsapp/bot/counsellor/send', 'POST', {
+                                  phone: ph,
                                   message: tpl,
+                                  leadId: l.id,
                                 });
-                                const url = res?.whatsappUrl || res?.whatsapp_url || res?.waUrl || res?.url || res?.data?.whatsappUrl || res?.data?.whatsapp_url || res?.data?.waUrl || res?.data?.url;
-                                if (url) window.open(url, '_blank', 'noopener,noreferrer');
-                                onShowToast('WhatsApp message opened cleanly!', 'success');
-                              } catch (err: any) {
-                                const ph = String(l.fatherPhone || l.parentPhone || l.mobile || '').replace(/\D/g, '').slice(-10);
-                                window.open(`https://wa.me/91${ph}?text=${encodeURIComponent(tpl)}`, '_blank');
+                                const botData = botRes?.data || botRes;
+                                if (botData?.delivered) {
+                                  onShowToast(`WhatsApp message sent directly to +91 ${ph}!`, 'success');
+                                  return;
+                                }
+                              } catch {
+                                // Bot not connected — fallback to wa.me below
+                              }
+                              // 2. Fallback to wa.me without triggering mobile Chrome "Pop-up blocked"
+                              apiCall('/whatsapp/generate-link', 'POST', { lead_id: l.id, message: tpl }).catch(() => {});
+                              const waUrl = `https://wa.me/91${ph}?text=${encodeURIComponent(tpl)}`;
+                              const isMobile = /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '');
+                              if (isMobile) {
+                                window.location.href = waUrl;
+                              } else {
+                                const popup = window.open(waUrl, '_blank', 'noopener,noreferrer');
+                                if (!popup) window.location.href = waUrl;
                               }
                             }}
                           >

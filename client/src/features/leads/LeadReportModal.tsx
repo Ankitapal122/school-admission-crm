@@ -648,25 +648,50 @@ export default function LeadReportModal({
 
   // Open Direct WhatsApp (wa.me link with parent phone & encoded message)
   const handleOpenWhatsAppDirect = async () => {
-    const cleanPhone = String(lead.fatherPhone || lead.mobile || lead.parentPhone || '').replace(/\D/g, '').slice(-10);
-    if (!cleanPhone) {
+    const cleanPhone = String(lead.parentPhone || lead.whatsappNumber || lead.fatherPhone || lead.mobile || '').replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
       onShowToast('Parent mobile number not found.', 'danger');
       return;
     }
     const msgToSend = getFinalMessageToSend();
+    // 1. If CRM WhatsApp Bot is connected, send directly in background (ZERO pop-up!)
     try {
-      const res = await apiCall('/whatsapp/generate-link', 'POST', {
-        lead_id: lead.id,
+      const botRes = await apiCall('/whatsapp/bot/counsellor/send', 'POST', {
+        phone: cleanPhone,
         message: msgToSend,
+        leadId: lead.id,
       });
-      if (res?.logUuid || res?.log_id) {
-        setLastWaLogUuid(res.logUuid || res.log_id);
+      const botData = botRes?.data || botRes;
+      if (botData?.delivered) {
+        onShowToast(`WhatsApp message sent directly to +91 ${cleanPhone}!`, 'success');
+        setShowWhatsAppModal(false);
+        await loadLeadDetailsAndHistory();
+        if (onRefresh) onRefresh();
+        return;
       }
     } catch {
-      // Proceed even if backend logging had an issue
+      // Bot not connected — fallback to wa.me below
     }
-    window.open(`https://wa.me/91${cleanPhone}?text=${encodeURIComponent(msgToSend)}`, '_blank');
-    onShowToast('WhatsApp chat opened! Send message and click "Confirm Sent" to log.', 'success');
+
+    // 2. Fallback to manual wa.me (mobile-safe, avoids "Pop-up blocked")
+    apiCall('/whatsapp/generate-link', 'POST', {
+      lead_id: lead.id,
+      message: msgToSend,
+    })
+      .then((res) => {
+        if (res?.logUuid || res?.log_id) setLastWaLogUuid(res.logUuid || res.log_id);
+      })
+      .catch(() => {});
+
+    const waUrl = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(msgToSend)}`;
+    const isMobile = /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '');
+    if (isMobile) {
+      window.location.href = waUrl;
+    } else {
+      const popup = window.open(waUrl, '_blank', 'noopener,noreferrer');
+      if (!popup) window.location.href = waUrl;
+    }
+    onShowToast('WhatsApp chat opened! Send message and click "Confirm Send" to log.', 'success');
   };
 
   // Confirm WhatsApp Sent (Logs to timeline & resolves pending queue)
