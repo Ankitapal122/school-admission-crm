@@ -891,8 +891,10 @@ export class LeadsService implements OnModuleInit {
     if (body.guardianMobile !== undefined || body.guardian_mobile !== undefined) {
       updateData.guardianMobile = normalizeIndianPhone(body.guardian_mobile ?? body.guardianMobile, false);
     }
-    if (body.parentPhone !== undefined || body.mobile_primary !== undefined) {
-      updateData.parentPhone = normalizeIndianPhone(body.mobile_primary ?? body.parentPhone, true);
+    const rawPrimaryPhone =
+      body.mobile_primary ?? body.parentPhone ?? body.fatherPhone ?? body.mobile;
+    if (rawPrimaryPhone !== undefined) {
+      updateData.parentPhone = normalizeIndianPhone(rawPrimaryPhone, true);
       if (updateData.parentPhone && updateData.parentPhone !== existing.parentPhone) {
         const tenDigitPhone = updateData.parentPhone.replace(/\D/g, '').slice(-10);
         const phoneCandidates = [
@@ -921,12 +923,28 @@ export class LeadsService implements OnModuleInit {
             }, Student: "${otherLead.studentName}"). Updating to a duplicate phone number is not permitted.`
           );
         }
+
+        // Keep WhatsApp & Guardian numbers synced with the corrected primary phone if they previously matched the old primary phone
+        const oldPrimaryDigits = String(existing.parentPhone || '').replace(/\D/g, '').slice(-10);
+        const existingWaDigits = String(existing.whatsappNumber || '').replace(/\D/g, '').slice(-10);
+        const incomingWa = body.whatsapp_number ?? body.whatsappNumber;
+        const incomingWaDigits = String(incomingWa || '').replace(/\D/g, '').slice(-10);
+        if (!incomingWa || !existingWaDigits || existingWaDigits === oldPrimaryDigits || incomingWaDigits === oldPrimaryDigits) {
+          updateData.whatsappNumber = updateData.parentPhone;
+        }
+
+        const existingGuardDigits = String(existing.guardianMobile || '').replace(/\D/g, '').slice(-10);
+        const incomingGuard = body.guardian_mobile ?? body.guardianMobile;
+        const incomingGuardDigits = String(incomingGuard || '').replace(/\D/g, '').slice(-10);
+        if (existingGuardDigits && existingGuardDigits === oldPrimaryDigits && (!incomingGuard || incomingGuardDigits === oldPrimaryDigits)) {
+          updateData.guardianMobile = updateData.parentPhone;
+        }
       }
     }
     if (body.alternateMobile !== undefined || body.mobile_alternate !== undefined) {
       updateData.alternateMobile = normalizeIndianPhone(body.mobile_alternate ?? body.alternateMobile, false);
     }
-    if (body.whatsappNumber !== undefined || body.whatsapp_number !== undefined) {
+    if ((body.whatsappNumber !== undefined || body.whatsapp_number !== undefined) && updateData.whatsappNumber === undefined) {
       updateData.whatsappNumber = normalizeIndianPhone(body.whatsapp_number ?? body.whatsappNumber, false);
     }
     if (body.parentEmail !== undefined || body.email !== undefined) {
@@ -1040,6 +1058,33 @@ export class LeadsService implements OnModuleInit {
         newValue: finalLead,
       },
     });
+
+    // If parent mobile number was corrected, log a unified timeline note
+    if (updateData.parentPhone && updateData.parentPhone !== existing.parentPhone) {
+      await this.prisma.leadRemark
+        .create({
+          data: {
+            leadId: existing.id,
+            userId: user.id,
+            userName: user.fullName || 'CRM User',
+            userRole: canonRole,
+            content: `📞 Parent mobile number updated from ${existing.parentPhone || 'N/A'} to ${finalLead.parentPhone} by ${user.fullName || canonRole}. Synced across Admin, Manager & Counsellor.`,
+          },
+        })
+        .catch(() => {});
+    }
+
+    // Real-time broadcast for ALL lead updates so Admin, Manager & Counsellor stay 100% in sync
+    try {
+      (this.notifications as any)?.gateway?.broadcastAll?.('lead_updated', {
+        leadId: existing.id,
+        leadNumber: existing.leadNumber,
+        parentPhone: finalLead.parentPhone,
+        whatsappNumber: finalLead.whatsappNumber,
+        version: finalLead.version,
+        updatedBy: user.fullName || canonRole,
+      });
+    } catch {}
 
     return finalLead;
   }

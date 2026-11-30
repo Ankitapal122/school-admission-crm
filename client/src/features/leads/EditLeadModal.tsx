@@ -421,9 +421,12 @@ export default function EditLeadModal({
                     value={parentPhone}
                     onChange={(e) => {
                       const nextVal = e.target.value;
-                      // Keep WhatsApp number in sync if it was matching the previous primary phone
+                      // Keep WhatsApp & Guardian numbers in sync if they previously matched the primary phone
                       if (!whatsappNumber || whatsappNumber === parentPhone) {
                         setWhatsappNumber(nextVal);
+                      }
+                      if (guardianMobile && guardianMobile === parentPhone) {
+                        setGuardianMobile(nextVal);
                       }
                       setParentPhone(nextVal);
                     }}

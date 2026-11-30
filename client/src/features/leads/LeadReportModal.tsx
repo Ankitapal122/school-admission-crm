@@ -414,15 +414,21 @@ export default function LeadReportModal({
     e.preventDefault();
     setSavingEdit(true);
     try {
-      await apiCall(`/leads/${lead.id}`, 'PUT', {
+      const res = await apiCall(`/leads/${lead.id}`, 'PUT', {
+        version: lead.version ?? 1,
         studentName: editStudentName.trim(),
+        parentPhone: editMobile.trim(),
         mobile: editMobile.trim(),
         fatherName: editFatherName.trim(),
         motherName: editMotherName.trim(),
         annualBudget: editBudget,
         budget_range: editBudget,
       });
-      onShowToast('Student & Parent lead details updated!', 'success');
+      const updatedLead = res?.lead || res?.data?.lead || res?.data;
+      if (updatedLead?.id) {
+        setLead((prev: any) => ({ ...prev, ...updatedLead }));
+      }
+      onShowToast('Student & Parent lead details updated across all roles!', 'success');
       setIsEditing(false);
       await loadLeadDetailsAndHistory();
       if (onRefresh) onRefresh();

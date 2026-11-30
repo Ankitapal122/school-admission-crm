@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { io, Socket } from 'socket.io-client';
 import { useAuthStore } from '../stores/authStore';
 import { apiCall, downloadApiFile, flushPendingOfflineMutations, getApiBase } from '../lib/api';
@@ -57,6 +58,7 @@ export default function Navbar({
   sidebarCollapsed = false,
   onShowToast,
 }: NavbarProps) {
+  const queryClient = useQueryClient();
   const { user, accessToken, previewRole, setPreviewRole, isAuthenticated } = useAuthStore();
 
   const [unreadCount, setUnreadCount] = useState<number>(0);
@@ -167,6 +169,10 @@ export default function Navbar({
       socket.on('notifications_all_read', () => {
         setNotifications((prev) => prev.map((x) => ({ ...x, isRead: true })));
         setUnreadCount(0);
+      });
+      socket.on('lead_updated', () => {
+        queryClient.invalidateQueries({ queryKey: ['leads'] });
+        queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       });
     } catch {
       // Graceful fallback to REST polling when WebSocket cannot connect
