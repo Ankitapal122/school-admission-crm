@@ -45,7 +45,6 @@ export default function LeadReportModal({
   const [customWaMessage, setCustomWaMessage] = useState('');
   const [translatedWaMessage, setTranslatedWaMessage] = useState('');
   const [selectedLanguage, setSelectedLanguage] = useState<string>('en');
-  const [activeSendVersion, setActiveSendVersion] = useState<'english' | 'translated' | 'both'>('english');
   const [includeTranslateLink, setIncludeTranslateLink] = useState(false);
   const [copiedSuccess, setCopiedSuccess] = useState(false);
   const [lastWaLogUuid, setLastWaLogUuid] = useState<string | null>(null);
@@ -397,14 +396,10 @@ export default function LeadReportModal({
     return generateEnglishMessage(getActiveSchoolsForWhatsApp());
   };
 
-  // Get active text to send based on selected options
+  // Get active text to send (matches the selected language & any edits in the message box)
   const getFinalMessageToSend = () => {
     const schoolsList = waSelectedSchools.length > 0 ? waSelectedSchools : getActiveSchoolsForWhatsApp();
-    const eng = customWaMessage || generateEnglishMessage(schoolsList);
-    const trans = translatedWaMessage || generateTranslatedMessage(selectedLanguage, schoolsList);
-    if (activeSendVersion === 'translated') return trans;
-    if (activeSendVersion === 'both') return `${eng}\n\n---\n\n${trans}`;
-    return selectedLanguage === 'en' && translatedWaMessage ? translatedWaMessage : eng;
+    return translatedWaMessage || generateTranslatedMessage(selectedLanguage, schoolsList);
   };
 
   // Helper to update WhatsApp school list & immediately regenerate message text
@@ -519,7 +514,7 @@ export default function LeadReportModal({
         log_uuid: lastWaLogUuid,
         recipient_mobile: cleanPhone,
         message: msgToSend,
-        notes: `Shortlist sent (${activeSendVersion.toUpperCase()} - ${selectedLanguage.toUpperCase()}) via WhatsApp Web`,
+        notes: `Shortlist sent (${selectedLanguage.toUpperCase()}) via WhatsApp Web`,
       }).catch(async () => {
         // Fallback: log remark
         await apiCall(`/leads/${lead.id}/remarks`, 'POST', {
@@ -1915,13 +1910,16 @@ export default function LeadReportModal({
               return waSearchTokens.every((t) => hay.includes(t));
             });
 
+          const parentDisplayPhone =
+            lead.parentPhone || lead.fatherPhone || lead.whatsappNumber || lead.mobile || 'No Phone';
+
           return (
           <div
             className="modal-overlay wa-modal-overlay"
             style={{
               zIndex: 2300,
-              backgroundColor: 'rgba(15, 23, 42, 0.75)',
-              backdropFilter: 'blur(5px)',
+              backgroundColor: 'rgba(15, 23, 42, 0.7)',
+              backdropFilter: 'blur(4px)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -1932,80 +1930,52 @@ export default function LeadReportModal({
             <div
               className="modal-content wa-modal-content"
               style={{
-                maxWidth: '680px',
+                maxWidth: '720px',
                 width: '95vw',
-                maxHeight: '92vh',
+                maxHeight: '94vh',
                 display: 'flex',
                 flexDirection: 'column',
                 overflow: 'hidden',
-                backgroundColor: '#F8FAFC',
+                backgroundColor: '#FFFFFF',
                 borderRadius: '18px',
                 padding: '0',
                 border: '1px solid #E2E8F0',
-                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
+                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.3)',
               }}
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Modal Top Header Banner */}
+              {/* Clean Header Matching Image 2 */}
               <div className="wa-modal-header">
-                {/* Brand / Logo (compact / hidden on tiny mobile) */}
-                <div className="wa-modal-brand" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
                   <div
                     style={{
-                      width: '34px',
-                      height: '34px',
-                      borderRadius: '10px',
-                      backgroundColor: '#EFF6FF',
-                      border: '1px solid #DBEAFE',
+                      width: '42px',
+                      height: '42px',
+                      borderRadius: '50%',
+                      backgroundColor: '#25D366',
+                      color: '#FFFFFF',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      fontSize: '18px',
+                      flexShrink: 0,
+                      boxShadow: '0 3px 8px rgba(37, 211, 102, 0.3)',
                     }}
                   >
-                    🎓
+                    <CrmIcon name="whatsapp" size={22} color="#FFFFFF" />
                   </div>
-                  <div>
-                    <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      BoardingEdu
-                      <span style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '10px', backgroundColor: '#DCFCE7', color: '#15803D', fontWeight: 700 }}>
-                        Official
-                      </span>
-                    </h4>
-                    <p style={{ margin: 0, fontSize: '10.5px', color: '#64748B' }}>Parent WhatsApp</p>
-                  </div>
-                </div>
-
-                {/* Center / Main Title */}
-                <div className="wa-modal-title-wrap" style={{ textAlign: 'center', flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
-                    <span
-                      style={{
-                        backgroundColor: '#25D366',
-                        color: '#FFFFFF',
-                        borderRadius: '50%',
-                        width: '22px',
-                        height: '22px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <CrmIcon name="whatsapp" size={13} color="#FFFFFF" />
-                    </span>
-                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <h3 style={{ margin: 0, fontSize: '19px', fontWeight: 800, color: '#0F172A', lineHeight: 1.2 }}>
                       {hasSentWhatsAppBefore ? 'Resend WhatsApp Message' : 'Send WhatsApp Message'}
                     </h3>
-                  </div>
-                  <div style={{ fontSize: '11px', color: '#16A34A', fontWeight: 600, marginTop: '2px' }}>
-                    {hasSentWhatsAppBefore
-                      ? 'Add/remove schools & resend anytime'
-                      : 'Add schools & send in your preferred language'}
+                    <div style={{ fontSize: '12.5px', color: '#475569', fontWeight: 500, marginTop: '2px' }}>
+                      {hasSentWhatsAppBefore
+                        ? 'Add schools and resend in your preferred language'
+                        : 'Add schools and send in your preferred language'}
+                    </div>
                   </div>
                 </div>
 
-                {/* Close Button */}
+                {/* Clean Close Button */}
                 <button
                   type="button"
                   onClick={() => setShowWhatsAppModal(false)}
@@ -2014,323 +1984,330 @@ export default function LeadReportModal({
                     width: '34px',
                     height: '34px',
                     borderRadius: '8px',
-                    border: '1px solid #E2E8F0',
-                    backgroundColor: '#F1F5F9',
-                    fontSize: '16px',
-                    color: '#64748B',
+                    border: 'none',
+                    backgroundColor: 'transparent',
+                    fontSize: '20px',
+                    color: '#334155',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     flexShrink: 0,
-                    transition: 'all 0.15s ease',
+                    transition: 'background-color 0.15s ease',
                   }}
-                  onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#E2E8F0')}
-                  onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#F1F5F9')}
+                  onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#F1F5F9')}
+                  onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                 >
                   ✕
                 </button>
               </div>
 
-              {/* Single Column Responsive Body */}
+              {/* Scrollable Clean Body */}
               <div className="wa-modal-body">
-                <div
-                  className="wa-modal-card"
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                  }}
-                >
-                  <div>
-                    {/* Schools Included + Add School Toggle */}
+                <div className="wa-modal-card">
+                  {/* 1. Schools in Message Box (Soft Blue-Tinted Card Matching Image 2) */}
+                  <div
+                    style={{
+                      backgroundColor: '#F4F8FF',
+                      border: '1px solid #D6E4FF',
+                      borderRadius: '14px',
+                      padding: '12px 14px',
+                    }}
+                  >
                     <div
                       style={{
-                        backgroundColor: '#F0FDF4',
-                        border: '1.5px solid #86EFAC',
-                        borderRadius: '10px',
-                        padding: '10px 12px',
-                        marginBottom: '12px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '8px',
+                        marginBottom: '10px',
                       }}
                     >
-                      <div
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          color: '#166534',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          flexWrap: 'wrap',
-                          gap: '6px',
-                          marginBottom: '8px',
-                        }}
-                      >
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                          <CrmIcon name="school" size={13} color="#15803D" /> SCHOOLS IN MESSAGE ({activeModalSchools.length})
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
+                        <CrmIcon name="school" size={17} color="#1D4ED8" /> Schools in Message ({activeModalSchools.length})
+                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '12.5px', color: '#1D4ED8', fontWeight: 700 }}>
+                          Budget: {lead.annualBudget || lead.budget_range || '₹4L – ₹5L'}
                         </span>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: '10px', color: '#15803D', fontWeight: 700 }}>
-                            Budget: {lead.annualBudget || lead.budget_range || '₹4L – ₹5L'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setShowWaAddSchool(!showWaAddSchool)}
-                            style={{
-                              backgroundColor: showWaAddSchool ? '#166534' : '#FFFFFF',
-                              color: showWaAddSchool ? '#FFFFFF' : '#15803D',
-                              border: '1.5px solid #16A34A',
-                              borderRadius: '6px',
-                              padding: '3px 9px',
-                              fontSize: '11px',
-                              fontWeight: 800,
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                            }}
-                          >
-                            {showWaAddSchool ? '✕ Close Picker' : '+ Add School'}
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Expandable School Picker inside WhatsApp Modal (ALL Document Schools) */}
-                      {showWaAddSchool && (
-                        <div
+                        <button
+                          type="button"
+                          onClick={() => setShowWaAddSchool(!showWaAddSchool)}
                           style={{
-                            backgroundColor: '#FFFFFF',
-                            border: '1px solid #BBF7D0',
-                            borderRadius: '8px',
-                            padding: '8px',
-                            marginBottom: '8px',
+                            backgroundColor: showWaAddSchool ? '#1D4ED8' : '#FFFFFF',
+                            color: showWaAddSchool ? '#FFFFFF' : '#1D4ED8',
+                            border: '1.5px solid #2563EB',
+                            borderRadius: '20px',
+                            padding: '4px 14px',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
                           }}
                         >
-                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
-                            <input
-                              type="text"
-                              className="form-control form-control-sm"
-                              placeholder={`Search all ${masterSchoolsList.length} schools (name, city, state, board)...`}
-                              value={waSchoolSearch}
-                              onChange={(e) => setWaSchoolSearch(e.target.value)}
-                              style={{
-                                flex: '1 1 180px',
-                                fontSize: '12px',
-                                borderRadius: '6px',
-                                borderColor: '#86EFAC',
-                              }}
-                            />
-                            <select
-                              className="form-control form-control-sm"
-                              value={waStateFilter}
-                              onChange={(e) => setWaStateFilter(e.target.value)}
-                              style={{
-                                flex: '0 1 160px',
-                                fontSize: '11.5px',
-                                borderRadius: '6px',
-                                borderColor: '#86EFAC',
-                                fontWeight: 600,
-                              }}
-                            >
-                              <option value="ALL">All States ({masterSchoolsList.length})</option>
-                              {allSchoolStates.map((st) => (
-                                <option key={st} value={st}>
-                                  {st}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div style={{ fontSize: '10.5px', color: '#15803D', fontWeight: 700, marginBottom: '5px' }}>
-                            Showing all {availableSchoolsToAdd.length} matching schools (from {masterSchoolsList.length} total)
-                          </div>
-                          <div
-                            style={{
-                              maxHeight: '210px',
-                              overflowY: 'auto',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '4px',
-                            }}
-                          >
-                            {availableSchoolsToAdd.length === 0 ? (
-                              <div style={{ fontSize: '11px', color: '#64748B', padding: '6px', textAlign: 'center' }}>
-                                No matching schools found to add.
-                              </div>
-                            ) : (
-                              availableSchoolsToAdd.map((s: any, i: number) => {
-                                const sc = s.school || s;
-                                return (
-                                  <button
-                                    key={sc.id || i}
-                                    type="button"
-                                    onClick={() => handleAddSchoolInWaModal(sc)}
-                                    style={{
-                                      display: 'flex',
-                                      justifyContent: 'space-between',
-                                      alignItems: 'center',
-                                      gap: '8px',
-                                      width: '100%',
-                                      textAlign: 'left',
-                                      padding: '6px 8px',
-                                      borderRadius: '6px',
-                                      border: '1px solid #E2E8F0',
-                                      backgroundColor: '#F8FAFC',
-                                      cursor: 'pointer',
-                                      fontSize: '11.5px',
-                                    }}
-                                  >
-                                    <span style={{ color: '#0F172A', fontWeight: 700, minWidth: 0, wordBreak: 'break-word' }}>
-                                      {sc.name}{' '}
-                                      <span style={{ fontWeight: 500, color: '#64748B', fontSize: '10.5px', display: 'block' }}>
-                                        {sc.city || 'India'}{sc.state ? `, ${sc.state}` : ''} • {sc.board || 'CBSE'} • {formatSchoolFee(sc)}
-                                      </span>
-                                    </span>
-                                    <span
-                                      style={{
-                                        color: '#15803D',
-                                        fontWeight: 800,
-                                        fontSize: '11px',
-                                        flexShrink: 0,
-                                        backgroundColor: '#DCFCE7',
-                                        padding: '2px 7px',
-                                        borderRadius: '4px',
-                                      }}
-                                    >
-                                      + Add
-                                    </span>
-                                  </button>
-                                );
-                              })
-                            )}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Selected School Chips with Remove Button */}
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                        {activeModalSchools.length === 0 ? (
-                          <span style={{ fontSize: '11.5px', color: '#64748B' }}>
-                            No schools selected yet — click <strong>+ Add School</strong> above to include schools.
-                          </span>
-                        ) : (
-                          activeModalSchools.map((s: any, idx: number) => {
-                            const sc = s.school || s;
-                            return (
-                              <span
-                                key={sc.id || idx}
-                                style={{
-                                  backgroundColor: '#FFFFFF',
-                                  border: '1px solid #86EFAC',
-                                  borderRadius: '6px',
-                                  padding: '4px 8px',
-                                  fontSize: '11px',
-                                  fontWeight: 700,
-                                  color: '#14532D',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '5px',
-                                  boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
-                                  maxWidth: '100%',
-                                }}
-                              >
-                                <span style={{ color: '#15803D', flexShrink: 0 }}>
-                                  {['❶', '❷', '❸', '❹', '❺', '❻'][idx] || `${idx + 1}.`}
-                                </span>
-                                <span style={{ wordBreak: 'break-word' }}>{sc.name}</span>
-                                <span style={{ color: '#059669', fontSize: '10px', flexShrink: 0 }}>({formatSchoolFee(sc)})</span>
-                                {activeModalSchools.length > 1 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveSchoolInWaModal(sc)}
-                                    title="Remove from message"
-                                    style={{
-                                      background: '#FEE2E2',
-                                      color: '#B91C1C',
-                                      border: 'none',
-                                      borderRadius: '4px',
-                                      width: '18px',
-                                      height: '18px',
-                                      fontSize: '11px',
-                                      fontWeight: 800,
-                                      cursor: 'pointer',
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                      marginLeft: '2px',
-                                      flexShrink: 0,
-                                    }}
-                                  >
-                                    ×
-                                  </button>
-                                )}
-                              </span>
-                            );
-                          })
-                        )}
+                          {showWaAddSchool ? '✕ Close Picker' : '+ Add School'}
+                        </button>
                       </div>
                     </div>
 
-                    {/* Language Selector & Translate Button Row */}
-                    <div
-                      className="wa-modal-lang-row"
-                      style={{
-                        marginBottom: '12px',
-                        backgroundColor: '#F8FAFC',
-                        padding: '10px 12px',
-                        borderRadius: '10px',
-                        border: '1px solid #E2E8F0',
-                      }}
-                    >
-                      <div style={{ flex: 1, minWidth: '160px' }}>
-                        <label style={{ fontSize: '10.5px', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '4px' }}>
-                          <CrmIcon name="globe" size={13} color="#64748B" /> SELECT LANGUAGE:
-                        </label>
-                        <select
-                          className="form-control form-control-sm"
+                    {/* Expandable School Picker inside WhatsApp Modal (ALL Document Schools) */}
+                    {showWaAddSchool && (
+                      <div
+                        style={{
+                          backgroundColor: '#FFFFFF',
+                          border: '1px solid #BFDBFE',
+                          borderRadius: '10px',
+                          padding: '10px',
+                          marginBottom: '10px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                          <input
+                            type="text"
+                            className="form-control form-control-sm"
+                            placeholder={`Search all ${masterSchoolsList.length} schools (name, city, state, board)...`}
+                            value={waSchoolSearch}
+                            onChange={(e) => setWaSchoolSearch(e.target.value)}
+                            style={{
+                              flex: '1 1 180px',
+                              fontSize: '12px',
+                              borderRadius: '8px',
+                              borderColor: '#93C5FD',
+                            }}
+                          />
+                          <select
+                            className="form-control form-control-sm"
+                            value={waStateFilter}
+                            onChange={(e) => setWaStateFilter(e.target.value)}
+                            style={{
+                              flex: '0 1 160px',
+                              fontSize: '11.5px',
+                              borderRadius: '8px',
+                              borderColor: '#93C5FD',
+                              fontWeight: 600,
+                            }}
+                          >
+                            <option value="ALL">All States ({masterSchoolsList.length})</option>
+                            {allSchoolStates.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#1D4ED8', fontWeight: 700, marginBottom: '6px' }}>
+                          Showing all {availableSchoolsToAdd.length} matching schools (from {masterSchoolsList.length} total)
+                        </div>
+                        <div
                           style={{
-                            borderRadius: '8px',
-                            fontWeight: 600,
-                            fontSize: '12.5px',
-                            borderColor: '#CBD5E1',
+                            maxHeight: '200px',
+                            overflowY: 'auto',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '5px',
                           }}
-                          value={selectedLanguage}
-                          onChange={(e) => handleLanguageChange(e.target.value)}
                         >
-                          <option value="en">English (English)</option>
-                          <option value="hi">Hindi (हिंदी)</option>
-                          <option value="gu">Gujarati (ગુજરાતી)</option>
-                          <option value="mr">Marathi (मराठी)</option>
-                          <option value="bn">Bengali (বাংলা)</option>
-                          <option value="pa">Punjabi (ਪੰਜਾਬੀ)</option>
-                          <option value="te">Telugu (తెలుగు)</option>
-                          <option value="ta">Tamil (தமிழ்)</option>
-                        </select>
+                          {availableSchoolsToAdd.length === 0 ? (
+                            <div style={{ fontSize: '11.5px', color: '#64748B', padding: '6px', textAlign: 'center' }}>
+                              No matching schools found to add.
+                            </div>
+                          ) : (
+                            availableSchoolsToAdd.map((s: any, i: number) => {
+                              const sc = s.school || s;
+                              return (
+                                <button
+                                  key={sc.id || i}
+                                  type="button"
+                                  onClick={() => handleAddSchoolInWaModal(sc)}
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                    width: '100%',
+                                    textAlign: 'left',
+                                    padding: '6px 10px',
+                                    borderRadius: '8px',
+                                    border: '1px solid #E2E8F0',
+                                    backgroundColor: '#F8FAFC',
+                                    cursor: 'pointer',
+                                    fontSize: '12px',
+                                  }}
+                                >
+                                  <span style={{ color: '#0F172A', fontWeight: 700, minWidth: 0, wordBreak: 'break-word' }}>
+                                    {sc.name}{' '}
+                                    <span style={{ fontWeight: 500, color: '#64748B', fontSize: '11px', display: 'block' }}>
+                                      {sc.city || 'India'}{sc.state ? `, ${sc.state}` : ''} • {sc.board || 'CBSE'} • {formatSchoolFee(sc)}
+                                    </span>
+                                  </span>
+                                  <span
+                                    style={{
+                                      color: '#1D4ED8',
+                                      fontWeight: 800,
+                                      fontSize: '11px',
+                                      flexShrink: 0,
+                                      backgroundColor: '#DBEAFE',
+                                      padding: '3px 9px',
+                                      borderRadius: '6px',
+                                    }}
+                                  >
+                                    + Add
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
                       </div>
+                    )}
+
+                    {/* Selected School Chips with Solid Blue Number Badges */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      {activeModalSchools.length === 0 ? (
+                        <span style={{ fontSize: '12px', color: '#64748B' }}>
+                          No schools selected yet — click <strong>+ Add School</strong> above to include schools.
+                        </span>
+                      ) : (
+                        activeModalSchools.map((s: any, idx: number) => {
+                          const sc = s.school || s;
+                          return (
+                            <span
+                              key={sc.id || idx}
+                              style={{
+                                backgroundColor: '#FFFFFF',
+                                border: '1px solid #CBD5E1',
+                                borderRadius: '10px',
+                                padding: '5px 10px',
+                                fontSize: '12px',
+                                fontWeight: 700,
+                                color: '#0F172A',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+                                maxWidth: '100%',
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: '20px',
+                                  height: '20px',
+                                  borderRadius: '50%',
+                                  backgroundColor: '#1D4ED8',
+                                  color: '#FFFFFF',
+                                  fontSize: '11px',
+                                  fontWeight: 800,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {idx + 1}
+                              </span>
+                              <span style={{ wordBreak: 'break-word' }}>{sc.name}</span>
+                              <span style={{ color: '#2563EB', fontSize: '11.5px', fontWeight: 600, flexShrink: 0 }}>
+                                ({formatSchoolFee(sc)})
+                              </span>
+                              {activeModalSchools.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveSchoolInWaModal(sc)}
+                                  title="Remove from message"
+                                  style={{
+                                    background: '#FEE2E2',
+                                    color: '#DC2626',
+                                    border: 'none',
+                                    borderRadius: '6px',
+                                    width: '20px',
+                                    height: '20px',
+                                    fontSize: '12px',
+                                    fontWeight: 800,
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    marginLeft: '2px',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  ×
+                                </button>
+                              )}
+                            </span>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 2. Select Language Box (Clean Card Matching Image 2) */}
+                  <div
+                    style={{
+                      backgroundColor: '#F8FAFC',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: '14px',
+                      padding: '12px 14px',
+                    }}
+                  >
+                    <label style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
+                      <CrmIcon name="globe" size={15} color="#1E3A8A" /> Select Language:
+                    </label>
+                    <div className="wa-modal-lang-row">
+                      <select
+                        className="form-control form-control-sm"
+                        style={{
+                          flex: 1,
+                          minWidth: '180px',
+                          borderRadius: '10px',
+                          fontWeight: 600,
+                          fontSize: '13.5px',
+                          padding: '8px 12px',
+                          borderColor: '#CBD5E1',
+                          backgroundColor: '#FFFFFF',
+                        }}
+                        value={selectedLanguage}
+                        onChange={(e) => handleLanguageChange(e.target.value)}
+                      >
+                        <option value="en">English (English)</option>
+                        <option value="hi">Hindi (हिंदी)</option>
+                        <option value="gu">Gujarati (ગુજરાતી)</option>
+                        <option value="mr">Marathi (मराठी)</option>
+                        <option value="bn">Bengali (বাংলা)</option>
+                        <option value="pa">Punjabi (ਪੰਜਾਬੀ)</option>
+                        <option value="te">Telugu (తెలుగు)</option>
+                        <option value="ta">Tamil (தமிழ்)</option>
+                      </select>
 
                       <button
                         type="button"
                         onClick={() => handleLanguageChange(selectedLanguage)}
                         style={{
-                          backgroundColor: '#2563EB',
+                          backgroundColor: '#1D4ED8',
                           color: '#FFFFFF',
                           border: 'none',
-                          borderRadius: '8px',
-                          padding: '7px 14px',
-                          fontSize: '12px',
+                          borderRadius: '10px',
+                          padding: '9px 18px',
+                          fontSize: '13px',
                           fontWeight: 700,
                           cursor: 'pointer',
-                          display: 'flex',
+                          display: 'inline-flex',
                           alignItems: 'center',
                           gap: '6px',
-                          boxShadow: '0 2px 4px rgba(37, 99, 235, 0.2)',
+                          boxShadow: '0 2px 6px rgba(29, 78, 216, 0.25)',
+                          flexShrink: 0,
                         }}
                       >
-                        ⇆ Translate
+                        文A Translate
                       </button>
                     </div>
+                  </div>
 
-                    {/* Status Badge & Actions Row */}
+                  {/* 3. Message Ready Status & Edit/Copy Row */}
+                  <div>
                     <div
                       style={{
                         display: 'flex',
@@ -2341,23 +2318,23 @@ export default function LeadReportModal({
                         marginBottom: '8px',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <span
                           style={{
                             backgroundColor: '#DCFCE7',
                             color: '#15803D',
-                            fontSize: '11px',
+                            fontSize: '12px',
                             fontWeight: 700,
-                            padding: '3px 8px',
-                            borderRadius: '12px',
-                            display: 'flex',
+                            padding: '4px 12px',
+                            borderRadius: '20px',
+                            display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '4px',
+                            gap: '5px',
                           }}
                         >
-                          <CrmIcon name="check-circle" size={13} color="#16A34A" /> Message Ready
+                          <CrmIcon name="check-circle" size={14} color="#16A34A" /> Message Ready
                         </span>
-                        <span style={{ fontSize: '11px', color: '#64748B' }}>
+                        <span style={{ fontSize: '12.5px', color: '#475569', fontWeight: 600 }}>
                           ({selectedLanguage.toUpperCase()})
                         </span>
                       </div>
@@ -2367,36 +2344,37 @@ export default function LeadReportModal({
                           type="button"
                           onClick={() => setIsEditingTranslated(!isEditingTranslated)}
                           style={{
-                            background: '#EFF6FF',
-                            border: '1px solid #BFDBFE',
-                            borderRadius: '6px',
-                            padding: '3px 9px',
-                            color: '#2563EB',
-                            fontSize: '11px',
+                            background: '#FFFFFF',
+                            border: '1px solid #93C5FD',
+                            borderRadius: '10px',
+                            padding: '5px 12px',
+                            color: '#1D4ED8',
+                            fontSize: '12px',
                             fontWeight: 700,
                             cursor: 'pointer',
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '4px',
+                            gap: '5px',
                           }}
                         >
-                          <CrmIcon name={isEditingTranslated ? 'eye' : 'edit'} size={13} /> {isEditingTranslated ? 'Preview' : 'Edit Message'}
+                          <CrmIcon name={isEditingTranslated ? 'eye' : 'edit'} size={13} color="#1D4ED8" />{' '}
+                          {isEditingTranslated ? 'Preview' : 'Edit Message'}
                         </button>
                         <button
                           type="button"
                           onClick={() => handleCopyText(getFinalMessageToSend())}
                           style={{
-                            backgroundColor: '#F1F5F9',
+                            backgroundColor: '#FFFFFF',
                             border: '1px solid #CBD5E1',
-                            borderRadius: '6px',
-                            padding: '3px 9px',
-                            fontSize: '11px',
+                            borderRadius: '10px',
+                            padding: '5px 12px',
+                            fontSize: '12px',
                             fontWeight: 600,
-                            color: '#475569',
+                            color: '#334155',
                             cursor: 'pointer',
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '4px',
+                            gap: '5px',
                           }}
                         >
                           <CrmIcon name="copy" size={13} /> Copy
@@ -2408,20 +2386,20 @@ export default function LeadReportModal({
                     <div
                       style={{
                         backgroundColor: '#F0FDF4',
-                        border: '1.5px solid #86EFAC',
+                        border: '1px solid #BBF7D0',
+                        borderLeft: '4px solid #16A34A',
                         borderRadius: '12px',
                         padding: '12px 14px',
-                        marginBottom: '12px',
                       }}
                     >
                       {isEditingTranslated ? (
                         <textarea
-                          rows={7}
+                          rows={6}
                           className="form-control"
                           style={{
                             backgroundColor: '#FFFFFF',
                             borderColor: '#86EFAC',
-                            color: '#14532D',
+                            color: '#0F172A',
                             fontSize: '12.5px',
                             lineHeight: '1.55',
                             borderRadius: '8px',
@@ -2433,11 +2411,11 @@ export default function LeadReportModal({
                       ) : (
                         <div
                           style={{
-                            maxHeight: '160px',
+                            maxHeight: '155px',
                             overflowY: 'auto',
                             fontSize: '12.5px',
-                            lineHeight: '1.55',
-                            color: '#14532D',
+                            lineHeight: '1.6',
+                            color: '#0F172A',
                             whiteSpace: 'pre-line',
                             wordBreak: 'break-word',
                             fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
@@ -2447,77 +2425,28 @@ export default function LeadReportModal({
                         </div>
                       )}
                     </div>
-
-                    {/* Send Version Selector: Translated / English / Both */}
-                    <div>
-                      <label style={{ fontSize: '11px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '6px' }}>
-                        📤 SELECT VERSION TO SEND TO PARENT:
-                      </label>
-                      <div className="lead-form-grid-3" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
-                        <button
-                          type="button"
-                          onClick={() => setActiveSendVersion('translated')}
-                          style={{
-                            padding: '8px',
-                            borderRadius: '8px',
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            textAlign: 'center',
-                            border: activeSendVersion === 'translated' ? '2px solid #16A34A' : '1px solid #CBD5E1',
-                            backgroundColor: activeSendVersion === 'translated' ? '#DCFCE7' : '#FFFFFF',
-                            color: activeSendVersion === 'translated' ? '#14532D' : '#475569',
-                          }}
-                        >
-                          <CrmIcon name="globe" size={13} /> Translated ({selectedLanguage.toUpperCase()})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setActiveSendVersion('english')}
-                          style={{
-                            padding: '8px',
-                            borderRadius: '8px',
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            textAlign: 'center',
-                            border: activeSendVersion === 'english' ? '2px solid #2563EB' : '1px solid #CBD5E1',
-                            backgroundColor: activeSendVersion === 'english' ? '#EFF6FF' : '#FFFFFF',
-                            color: activeSendVersion === 'english' ? '#1D4ED8' : '#475569',
-                          }}
-                        >
-                          English Only
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setActiveSendVersion('both')}
-                          style={{
-                            padding: '8px',
-                            borderRadius: '8px',
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            textAlign: 'center',
-                            border: activeSendVersion === 'both' ? '2px solid #7C3AED' : '1px solid #CBD5E1',
-                            backgroundColor: activeSendVersion === 'both' ? '#F5F3FF' : '#FFFFFF',
-                            color: activeSendVersion === 'both' ? '#5B21B6' : '#475569',
-                          }}
-                        >
-                          <CrmIcon name="file-text" size={13} /> Both (Eng + Trans)
-                        </button>
-                      </div>
-                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* Sticky Bottom Action Buttons Row (Always Visible on Mobile & Desktop) */}
+              {/* Sticky Bottom Action Buttons Row (Matching Image 2) */}
               <div className="wa-modal-footer">
-                <div style={{ fontSize: '12px', color: '#475569' }}>
-                  Parent Phone:{' '}
-                  <strong style={{ color: '#0F172A' }}>
-                    {lead.fatherPhone || lead.mobile || 'No Phone'}
-                  </strong>
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontSize: '12.5px',
+                    color: '#334155',
+                    backgroundColor: '#F8FAFC',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '10px',
+                    padding: '7px 12px',
+                  }}
+                >
+                  <CrmIcon name="phone" size={14} color="#475569" />
+                  <span>Parent Phone:</span>
+                  <strong style={{ color: '#0F172A' }}>{parentDisplayPhone}</strong>
                 </div>
 
                 <div className="wa-modal-actions">
@@ -2525,27 +2454,27 @@ export default function LeadReportModal({
                     type="button"
                     onClick={() => handleCopyText(getFinalMessageToSend())}
                     style={{
-                      backgroundColor: '#F1F5F9',
+                      backgroundColor: '#FFFFFF',
                       border: '1px solid #CBD5E1',
                       color: '#334155',
-                      borderRadius: '8px',
-                      padding: '8px 12px',
-                      fontSize: '12px',
+                      borderRadius: '10px',
+                      padding: '8px 14px',
+                      fontSize: '12.5px',
                       fontWeight: 700,
                       cursor: 'pointer',
-                      display: 'flex',
+                      display: 'inline-flex',
                       alignItems: 'center',
                       gap: '5px',
                     }}
                   >
-                    {copiedSuccess ? <><CrmIcon name="check-circle" size={13} /> Copied!</> : <><CrmIcon name="copy" size={13} /> Copy</>}
+                    {copiedSuccess ? <><CrmIcon name="check-circle" size={14} color="#16A34A" /> Copied!</> : <><CrmIcon name="copy" size={14} /> Copy</>}
                   </button>
 
                   <button
                     type="button"
                     onClick={() => {
-                      const cleanPhone = String(lead.fatherPhone || lead.mobile || lead.parentPhone || '').replace(/\D/g, '').slice(-10);
-                      if (!cleanPhone) {
+                      const cleanPhone = String(parentDisplayPhone).replace(/\D/g, '').slice(-10);
+                      if (cleanPhone.length !== 10) {
                         onShowToast('Parent mobile number not found.', 'danger');
                         return;
                       }
@@ -2553,20 +2482,20 @@ export default function LeadReportModal({
                     }}
                     title="If parent is not on WhatsApp, send via SMS"
                     style={{
-                      backgroundColor: '#EFF6FF',
+                      backgroundColor: '#FFFFFF',
                       border: '1px solid #93C5FD',
                       color: '#1D4ED8',
-                      borderRadius: '8px',
-                      padding: '8px 12px',
-                      fontSize: '12px',
+                      borderRadius: '10px',
+                      padding: '8px 14px',
+                      fontSize: '12.5px',
                       fontWeight: 700,
                       cursor: 'pointer',
-                      display: 'flex',
+                      display: 'inline-flex',
                       alignItems: 'center',
                       gap: '5px',
                     }}
                   >
-                    <CrmIcon name="message" size={13} /> SMS
+                    <CrmIcon name="message" size={14} color="#1D4ED8" /> SMS
                   </button>
 
                   <button
@@ -2574,24 +2503,24 @@ export default function LeadReportModal({
                     className="wa-btn-primary"
                     onClick={handleOpenWhatsAppDirect}
                     style={{
-                      backgroundColor: '#25D366',
+                      backgroundColor: '#16A34A',
                       color: '#FFFFFF',
                       border: 'none',
-                      borderRadius: '8px',
-                      padding: '10px 16px',
+                      borderRadius: '10px',
+                      padding: '9px 18px',
                       fontSize: '13px',
                       fontWeight: 800,
                       cursor: 'pointer',
-                      display: 'flex',
+                      display: 'inline-flex',
                       alignItems: 'center',
                       gap: '6px',
-                      boxShadow: '0 3px 6px rgba(37, 211, 102, 0.3)',
+                      boxShadow: '0 3px 8px rgba(22, 163, 74, 0.28)',
                       transition: 'all 0.15s ease',
                     }}
-                    onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#1EBE5D')}
-                    onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#25D366')}
+                    onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#15803D')}
+                    onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#16A34A')}
                   >
-                    <CrmIcon name="whatsapp" size={15} color="#FFFFFF" />{' '}
+                    <CrmIcon name="whatsapp" size={16} color="#FFFFFF" />{' '}
                     {hasSentWhatsAppBefore ? 'Resend on WhatsApp' : 'Send on WhatsApp'}
                   </button>
 
@@ -2600,21 +2529,21 @@ export default function LeadReportModal({
                     disabled={isSendingWa}
                     onClick={handleConfirmWhatsAppSent}
                     style={{
-                      backgroundColor: '#16A34A',
+                      backgroundColor: '#166534',
                       color: '#FFFFFF',
                       border: 'none',
-                      borderRadius: '8px',
-                      padding: '9px 14px',
-                      fontSize: '12px',
+                      borderRadius: '10px',
+                      padding: '9px 16px',
+                      fontSize: '12.5px',
                       fontWeight: 700,
                       cursor: isSendingWa ? 'not-allowed' : 'pointer',
-                      display: 'flex',
+                      display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '5px',
-                      boxShadow: '0 2px 4px rgba(22, 163, 74, 0.25)',
+                      gap: '6px',
+                      boxShadow: '0 2px 6px rgba(22, 101, 52, 0.25)',
                     }}
                   >
-                    <CrmIcon name="check-circle" size={13} /> {isSendingWa ? 'Saving...' : 'Confirm Sent'}
+                    <CrmIcon name="check-circle" size={14} color="#FFFFFF" /> {isSendingWa ? 'Saving...' : 'Confirm Send'}
                   </button>
                 </div>
               </div>
