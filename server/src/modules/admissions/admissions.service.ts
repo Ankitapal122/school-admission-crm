@@ -12,6 +12,7 @@ import PDFDocument from 'pdfkit';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CommissionsService } from '../commissions/commissions.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { WhatsappBotService } from '../communications/whatsapp-bot.service';
 import { apiEnvelope, toBlueprintRole } from '../../common/utils/crm.utils';
 
 const ALLOWED_STAGES = [
@@ -36,6 +37,7 @@ export class AdmissionsService {
     private prisma: PrismaService,
     private commissionsService: CommissionsService,
     @Optional() private notifications?: NotificationsService,
+    @Optional() private whatsappBot?: WhatsappBotService,
   ) {}
 
   private async nextAppCode(tx: any = this.prisma): Promise<string> {
@@ -1802,7 +1804,9 @@ export class AdmissionsService {
             id: true,
             name: true,
             city: true,
+            state: true,
             feesDisplay: true,
+            details: true,
           },
         },
       },
@@ -1907,8 +1911,7 @@ export class AdmissionsService {
 
     const scheduledAt = body.scheduledAt ? new Date(body.scheduledAt) : new Date(Date.now() + 86400000);
     const tourType = body.tourType || 'ONLINE_ZOOM';
-    const zoomMeetingUrl =
-      body.zoomMeetingUrl || 'https://zoom.us/j/8492041924?pwd=boardingedu';
+    const zoomMeetingUrl = body.zoomMeetingUrl ? String(body.zoomMeetingUrl).trim() : null;
 
     let schoolName = body.schoolName || null;
     let schoolId = body.schoolId || null;
@@ -1955,6 +1958,172 @@ export class AdmissionsService {
     } catch {}
 
     return tour;
+  }
+
+  /**
+   * Manager manually sets & sends a Google Meet / Zoom Link for an Online School Visit according to parent's time.
+   */
+  async sendManualTourMeetingLink(tourId: string, body: any, actor: any) {
+    const tour = await this.prisma.schoolTour.findUnique({
+      where: { id: tourId },
+      include: { lead: true, school: true },
+    });
+    if (!tour) throw new NotFoundException('Tour not found');
+
+    const meetingLink = String(body.meetingLink || body.zoomMeetingUrl || '').trim();
+    if (!meetingLink) {
+      throw new BadRequestException('Please enter a valid Google Meet or Zoom link.');
+    }
+
+    const scheduledAt = body.scheduledAt ? new Date(body.scheduledAt) : tour.scheduledAt;
+    const updated = await this.prisma.schoolTour.update({
+      where: { id: tourId },
+      data: {
+        zoomMeetingUrl: meetingLink,
+        scheduledAt,
+        tourType: 'ONLINE_ZOOM',
+        reminder10mSent: false,
+        managerAlert5mSent: false,
+      },
+      include: { lead: true, school: true },
+    });
+
+    const parentName = tour.lead?.fatherName || tour.lead?.parentName || 'Parent';
+    const studentName = tour.lead?.studentName || 'Student';
+    const schoolName = tour.schoolName || tour.school?.name || 'Partner School';
+    const managerName = actor?.fullName || 'Admission Manager';
+    const dateTimeLabel = scheduledAt.toLocaleString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+
+    const msgText =
+      `Hello ${parentName}! 👋\n\n` +
+      `Your *Online School Visit (Google Meet / Zoom)* for *${schoolName}* has been confirmed by *${managerName}*! 🎥🏫\n\n` +
+      `• *Student:* ${studentName}\n` +
+      `• *Date & Time:* ${dateTimeLabel}\n` +
+      `• *Joining Link:* ${meetingLink}\n\n` +
+      `You will also receive an automatic reminder *1 hour before* the meeting. Looking forward to seeing you! 😊`;
+
+    let sendResult: any = { delivered: false, waMeUrl: null };
+    const parentPhone = tour.lead?.parentPhone || tour.lead?.whatsappNumber || '';
+    if (parentPhone && this.whatsappBot) {
+      sendResult = await this.whatsappBot
+        .sendCounsellorMessage(actor?.id || 'system', parentPhone, msgText, tour.leadId)
+        .catch(() => ({ delivered: false, waMeUrl: null }));
+    }
+
+    await this.prisma.leadRemark
+      .create({
+        data: {
+          leadId: tour.leadId,
+          userId: actor?.id || null,
+          userName: managerName,
+          userRole: actor?.role || 'MANAGER',
+          content: `🔗 Manager sent Online Meeting Link for ${schoolName} (${dateTimeLabel}): ${meetingLink}`,
+        },
+      })
+      .catch(() => {});
+
+    return {
+      success: true,
+      tour: updated,
+      delivered: Boolean(sendResult?.delivered),
+      waMeUrl: sendResult?.waMeUrl || null,
+      message: sendResult?.delivered
+        ? 'Meeting link saved & sent directly on WhatsApp!'
+        : 'Meeting link saved! Opening WhatsApp to send to parent.',
+    };
+  }
+
+  /**
+   * Manager manually reviews/edits the School Campus Address and sends it to the parent on WhatsApp for an Offline Visit.
+   */
+  async sendManualTourAddress(tourId: string, body: any, actor: any) {
+    const tour = await this.prisma.schoolTour.findUnique({
+      where: { id: tourId },
+      include: { lead: true, school: true },
+    });
+    if (!tour) throw new NotFoundException('Tour not found');
+
+    const schoolName = tour.schoolName || tour.school?.name || 'Partner School';
+    const defaultAddr =
+      (tour.school?.details as any)?.address ||
+      `${schoolName}, ${tour.school?.city || ''}${tour.school?.state ? `, ${tour.school.state}` : ''}`.replace(/,\s*$/, '');
+    const address = String(body.address || defaultAddr || '').trim();
+    if (!address) {
+      throw new BadRequestException('Please enter the school campus address.');
+    }
+
+    const scheduledAt = body.scheduledAt ? new Date(body.scheduledAt) : tour.scheduledAt;
+    const notes = String(body.notes || '').trim();
+    const mapsUrl = `https://maps.google.com/?q=${encodeURIComponent(address)}`;
+
+    const updated = await this.prisma.schoolTour.update({
+      where: { id: tourId },
+      data: {
+        scheduledAt,
+        tourType: 'VISIT_PHYSICAL',
+        postTourFeedback: notes || tour.postTourFeedback,
+      },
+      include: { lead: true, school: true },
+    });
+
+    const parentName = tour.lead?.fatherName || tour.lead?.parentName || 'Parent';
+    const studentName = tour.lead?.studentName || 'Student';
+    const managerName = actor?.fullName || 'Admission Manager';
+    const dateTimeLabel = scheduledAt.toLocaleString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+
+    const msgText =
+      `Hello ${parentName}! 👋\n\n` +
+      `Here are the *Offline Campus Visit* details for *${schoolName}* shared by *${managerName}* 🏫:\n\n` +
+      `• *Student:* ${studentName}\n` +
+      `• *Visit Date & Time:* ${dateTimeLabel}\n` +
+      `• *School Address:* ${address}\n` +
+      `• *Google Maps:* ${mapsUrl}\n` +
+      `${notes ? `• *Instructions:* ${notes}\n` : ''}` +
+      `\nPlease feel free to message us once you visit the campus! 😊`;
+
+    let sendResult: any = { delivered: false, waMeUrl: null };
+    const parentPhone = tour.lead?.parentPhone || tour.lead?.whatsappNumber || '';
+    if (parentPhone && this.whatsappBot) {
+      sendResult = await this.whatsappBot
+        .sendCounsellorMessage(actor?.id || 'system', parentPhone, msgText, tour.leadId)
+        .catch(() => ({ delivered: false, waMeUrl: null }));
+    }
+
+    await this.prisma.leadRemark
+      .create({
+        data: {
+          leadId: tour.leadId,
+          userId: actor?.id || null,
+          userName: managerName,
+          userRole: actor?.role || 'MANAGER',
+          content: `📍 Manager sent Offline Visit School Address for ${schoolName} (${dateTimeLabel}): ${address}`,
+        },
+      })
+      .catch(() => {});
+
+    return {
+      success: true,
+      tour: updated,
+      delivered: Boolean(sendResult?.delivered),
+      waMeUrl: sendResult?.waMeUrl || null,
+      message: sendResult?.delivered
+        ? 'School address sent directly on WhatsApp!'
+        : 'School address saved! Opening WhatsApp to send to parent.',
+    };
   }
 
   async completeTour(tourId: string, body: any, actor: any) {

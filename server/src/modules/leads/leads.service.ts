@@ -812,13 +812,32 @@ export class LeadsService implements OnModuleInit {
             : Promise.resolve(),
           this.notifications.notifyRoles(['SENIOR_MANAGER', 'SUPER_ADMIN'], {
             type: 'lead_assigned',
-            title: `New Lead Entered: ${leadNumber} (${studentName})`,
-            message: `${user.fullName || 'Counsellor'} entered a new inquiry for ${studentName} (${applyingForGrade}). Ready for Genuine/Verification check.`,
+            title: `New Lead Added by ${user.fullName || 'Counsellor'}`,
+            message: `${studentName} (${applyingForGrade}, Budget: ₹${Number(created.budgetMax || 0).toLocaleString('en-IN')})`,
             relatedEntityId: created.id,
             relatedEntityType: 'lead',
             link: `/leads/${created.id}`,
           }),
+          assignedManagerId
+            ? this.notifications.notifyUser({
+                userId: assignedManagerId,
+                type: 'lead_assigned',
+                title: `New Lead Added by ${user.fullName || 'Counsellor'}`,
+                message: `${studentName} (${applyingForGrade}, Budget: ₹${Number(created.budgetMax || 0).toLocaleString('en-IN')})`,
+                relatedEntityId: created.id,
+                relatedEntityType: 'lead',
+                link: `/leads/${created.id}`,
+              })
+            : Promise.resolve(),
         ]);
+
+        // Real-time Socket.IO broadcast so Admin & Manager Leads table auto-prepends the new lead immediately
+        try {
+          (this.notifications as any)?.gateway?.broadcastAll?.('lead_created', {
+            lead: created,
+            createdBy: user.fullName || 'Counsellor',
+          });
+        } catch {}
       } catch (bgErr: any) {
         // Safe detached background handler
       }

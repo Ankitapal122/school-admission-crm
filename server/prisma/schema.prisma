@@ -488,10 +488,13 @@ model Lead {
   @@index([parentPhone, studentName, classGrade])
   @@index([status])
   @@index([assignedCounsellorId])
+  @@index([assignedManagerId])
   @@index([nextFollowUpDate])
   @@index([score])
   @@index([createdAt])
   @@index([deletedAt])
+  @@index([deletedAt, status, createdAt])
+  @@index([deletedAt, assignedManagerId])
   @@map("leads")
 }
 
@@ -556,6 +559,7 @@ model School {
   @@index([board, state])
   @@index([status])
   @@index([rank])
+  @@index([deletedAt, minFeeAnnual, maxFeeAnnual])
   @@map("schools")
 }
 

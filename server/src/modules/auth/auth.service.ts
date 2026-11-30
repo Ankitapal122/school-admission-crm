@@ -242,6 +242,19 @@ export class AuthService {
     return this.prisma.executeWithRetry(async () => {
       const identifier = String(rawIdentifier || '').trim();
       if (!identifier) return null;
+
+      // Fast path: direct unique email index lookup (avoids 4-way OR scan on login)
+      if (identifier.includes('@')) {
+        const byEmail = await this.prisma.user.findFirst({
+          where: { email: { equals: identifier.toLowerCase(), mode: 'insensitive' }, deletedAt: null },
+          include: {
+            team: { select: { id: true, name: true } },
+            manager: { select: { id: true, fullName: true, email: true, phone: true } },
+          },
+        });
+        if (byEmail) return byEmail;
+      }
+
       const digitsOnly = identifier.replace(/\D/g, '');
       const last10 = digitsOnly.length >= 10 ? digitsOnly.slice(-10) : '';
 

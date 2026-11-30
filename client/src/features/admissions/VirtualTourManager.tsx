@@ -7,7 +7,7 @@ interface TourItem {
   leadId: string;
   schoolId?: string | null;
   schoolName?: string | null;
-  tourType: 'ONLINE_ZOOM' | 'VISIT_PHYSICAL';
+  tourType: 'ONLINE_ZOOM' | 'VISIT_PHYSICAL' | 'OFFLINE_CAMPUS';
   scheduledAt: string;
   zoomMeetingUrl?: string | null;
   status: string;
@@ -28,7 +28,9 @@ interface TourItem {
     id: string;
     name: string;
     city?: string;
+    state?: string;
     feesDisplay?: string;
+    details?: any;
   };
 }
 
@@ -55,8 +57,21 @@ export function VirtualTourManager({
   const [newScheduledAt, setNewScheduledAt] = useState(
     new Date(Date.now() + 86400000).toISOString().slice(0, 16)
   );
-  const [newZoomUrl, setNewZoomUrl] = useState('https://zoom.us/j/8492041924?pwd=boardingedu');
+  const [newZoomUrl, setNewZoomUrl] = useState('');
   const [scheduling, setScheduling] = useState(false);
+
+  // Manual Send Google Meet / Zoom Link Modal (Manager)
+  const [linkModalTour, setLinkModalTour] = useState<TourItem | null>(null);
+  const [manualMeetLink, setManualMeetLink] = useState('');
+  const [manualLinkTime, setManualLinkTime] = useState('');
+  const [sendingLink, setSendingLink] = useState(false);
+
+  // Manual Send School Address Modal (Manager - Offline Visit)
+  const [addressModalTour, setAddressModalTour] = useState<TourItem | null>(null);
+  const [manualAddress, setManualAddress] = useState('');
+  const [manualAddressTime, setManualAddressTime] = useState('');
+  const [manualAddressNotes, setManualAddressNotes] = useState('');
+  const [sendingAddress, setSendingAddress] = useState(false);
 
   // Post-Tour Feedback Modal
   const [completingTour, setCompletingTour] = useState<TourItem | null>(null);
@@ -171,8 +186,69 @@ export function VirtualTourManager({
     return { text: `In ${days} days`, icon: 'calendar', color: '#475569', bg: '#F8FAFC' };
   };
 
+  const handleSendManualLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkModalTour) return;
+    if (!manualMeetLink.trim()) {
+      onShowToast('Please paste a Google Meet or Zoom link.', 'warning');
+      return;
+    }
+    setSendingLink(true);
+    try {
+      const res = await apiCall(`/applications/tours/${linkModalTour.id}/send-link`, 'PATCH', {
+        meetingLink: manualMeetLink.trim(),
+        scheduledAt: manualLinkTime ? new Date(manualLinkTime).toISOString() : undefined,
+      });
+      onShowToast(res?.message || 'Meeting link saved & sent to parent!', 'success');
+      if (!res?.delivered && res?.waMeUrl) {
+        window.open(res.waMeUrl, '_blank');
+      }
+      setLinkModalTour(null);
+      setManualMeetLink('');
+      fetchTours();
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to send meeting link.', 'danger');
+    } finally {
+      setSendingLink(false);
+    }
+  };
+
+  const handleSendManualAddress = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!addressModalTour) return;
+    if (!manualAddress.trim()) {
+      onShowToast('Please enter the school campus address.', 'warning');
+      return;
+    }
+    setSendingAddress(true);
+    try {
+      const res = await apiCall(`/applications/tours/${addressModalTour.id}/send-address`, 'PATCH', {
+        address: manualAddress.trim(),
+        scheduledAt: manualAddressTime ? new Date(manualAddressTime).toISOString() : undefined,
+        notes: manualAddressNotes.trim(),
+      });
+      onShowToast(res?.message || 'School address sent to parent on WhatsApp!', 'success');
+      if (!res?.delivered && res?.waMeUrl) {
+        window.open(res.waMeUrl, '_blank');
+      }
+      setAddressModalTour(null);
+      setManualAddress('');
+      setManualAddressNotes('');
+      fetchTours();
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to send school address.', 'danger');
+    } finally {
+      setSendingAddress(false);
+    }
+  };
+
   const filteredTours = tours.filter((t) => {
     if (filterType === 'ALL') return true;
+    if (filterType === 'VISIT_PHYSICAL') {
+      return t.tourType === 'VISIT_PHYSICAL' || t.tourType === 'OFFLINE_CAMPUS';
+    }
     return t.tourType === filterType;
   });
 
@@ -208,7 +284,7 @@ export function VirtualTourManager({
             onClick={() => setFilterType('VISIT_PHYSICAL')}
           >
             <CrmIcon name="building" size={14} style={{ marginRight: '6px' }} />
-            Campus Visits ({tours.filter((t) => t.tourType === 'VISIT_PHYSICAL').length})
+            Campus Visits ({tours.filter((t) => t.tourType === 'VISIT_PHYSICAL' || t.tourType === 'OFFLINE_CAMPUS').length})
           </button>
         </div>
 
@@ -222,7 +298,7 @@ export function VirtualTourManager({
         </div>
       </div>
 
-      {/* Info notice about WhatsApp Bot automation */}
+      {/* Info notice about 1-Hour Reminder & Manager Manual Link/Address */}
       <div
         style={{
           background: 'linear-gradient(90deg, #EFF6FF 0%, #F0FDF4 100%)',
@@ -239,7 +315,7 @@ export function VirtualTourManager({
       >
         <CrmIcon name="sparkles" size={20} color="#2563EB" />
         <div>
-          <strong>Automated Bot Reminders Active:</strong> Parents receive an automatic WhatsApp reminder with their direct Zoom link <strong>10 minutes prior</strong> to the tour. Managers &amp; Counsellors receive an urgent alert <strong>5 minutes prior</strong>.
+          <strong>1-Hour Automated Online Visit Reminders Active:</strong> Manager manually shares the <strong>Google Meet / Zoom link</strong> (for Online Visits) or <strong>School Address</strong> (for Offline Visits). <strong>1 hour before</strong> any Online Visit, the Manager gets a dashboard alert and the Parent automatically receives a WhatsApp reminder!
         </div>
       </div>
 
@@ -401,7 +477,7 @@ export function VirtualTourManager({
                       })}
                     </strong>
                   </div>
-                  {isZoom && tour.zoomMeetingUrl && (
+                  {isZoom && tour.zoomMeetingUrl ? (
                     <div
                       style={{
                         display: 'flex',
@@ -413,7 +489,7 @@ export function VirtualTourManager({
                         borderTop: '1px dashed #E2E8F0',
                       }}
                     >
-                      <span style={{ color: '#64748B', whiteSpace: 'nowrap' }}>Zoom Link:</span>
+                      <span style={{ color: '#64748B', whiteSpace: 'nowrap' }}>Meet / Zoom Link:</span>
                       <a
                         href={tour.zoomMeetingUrl}
                         target="_blank"
@@ -431,7 +507,20 @@ export function VirtualTourManager({
                         {tour.zoomMeetingUrl}
                       </a>
                     </div>
-                  )}
+                  ) : isZoom && !isCompleted ? (
+                    <div
+                      style={{
+                        marginTop: '6px',
+                        paddingTop: '6px',
+                        borderTop: '1px dashed #FCD34D',
+                        color: '#B45309',
+                        fontWeight: 700,
+                        fontSize: '11.5px',
+                      }}
+                    >
+                      ⚠️ Google Meet / Zoom link pending — please share manually
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* Status & Feedback if completed */}
@@ -471,25 +560,80 @@ export function VirtualTourManager({
                 )}
 
                 {/* Action buttons */}
-                <div style={{ display: 'flex', gap: '8px', marginTop: 'auto', paddingTop: '4px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: 'auto', paddingTop: '4px' }}>
+                  {isZoom && !isCompleted && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      style={{
+                        flex: 1,
+                        minWidth: '140px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        background: tour.zoomMeetingUrl ? '#2563EB' : '#D97706',
+                        borderColor: tour.zoomMeetingUrl ? '#2563EB' : '#D97706',
+                      }}
+                      onClick={() => {
+                        setLinkModalTour(tour);
+                        setManualMeetLink(tour.zoomMeetingUrl || '');
+                        setManualLinkTime(
+                          tour.scheduledAt ? new Date(tour.scheduledAt).toISOString().slice(0, 16) : ''
+                        );
+                      }}
+                    >
+                      <CrmIcon name="video" size={14} />{' '}
+                      {tour.zoomMeetingUrl ? 'Update / Resend Link' : 'Send Meet / Zoom Link'}
+                    </button>
+                  )}
+
+                  {!isZoom && !isCompleted && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      style={{
+                        flex: 1,
+                        minWidth: '140px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        background: '#0F766E',
+                        borderColor: '#0F766E',
+                      }}
+                      onClick={() => {
+                        setAddressModalTour(tour);
+                        const defaultAddr =
+                          tour.school?.details?.address ||
+                          `${tour.schoolName || tour.school?.name || ''}${tour.school?.city ? `, ${tour.school.city}` : ''}${tour.school?.state ? `, ${tour.school.state}` : ''}`;
+                        setManualAddress(defaultAddr);
+                        setManualAddressTime(
+                          tour.scheduledAt ? new Date(tour.scheduledAt).toISOString().slice(0, 16) : ''
+                        );
+                        setManualAddressNotes('');
+                      }}
+                    >
+                      <CrmIcon name="map-pin" size={14} /> Send School Address
+                    </button>
+                  )}
+
                   {isZoom && tour.zoomMeetingUrl && (
                     <a
                       href={tour.zoomMeetingUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="btn btn-sm btn-primary"
+                      className="btn btn-sm btn-outline"
                       style={{
-                        flex: 1,
                         textDecoration: 'none',
                         textAlign: 'center',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        gap: '6px',
-                        background: '#2563EB',
+                        gap: '5px',
                       }}
                     >
-                      <CrmIcon name="video" size={14} /> Join Zoom via CRM
+                      <CrmIcon name="external-link" size={13} /> Join
                     </a>
                   )}
 
@@ -498,6 +642,7 @@ export function VirtualTourManager({
                       className="btn btn-sm btn-success"
                       style={{
                         flex: 1,
+                        minWidth: '150px',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
@@ -510,7 +655,7 @@ export function VirtualTourManager({
                         setAgreedFeeVal(String(tour.lead?.budgetMax || 450000));
                       }}
                     >
-                      <CrmIcon name="check-circle" size={14} /> Complete Tour &amp; Decision
+                      <CrmIcon name="check-circle" size={14} /> Complete &amp; Record Fees
                     </button>
                   )}
                 </div>
@@ -612,17 +757,16 @@ export function VirtualTourManager({
 
                 {newTourType === 'ONLINE_ZOOM' && (
                   <div className="form-group">
-                    <label className="form-label">Zoom Meeting Link *</label>
+                    <label className="form-label">Google Meet / Zoom Link (Optional — Manager can add later)</label>
                     <input
                       type="url"
                       className="form-control"
-                      required
                       value={newZoomUrl}
                       onChange={(e) => setNewZoomUrl(e.target.value)}
-                      placeholder="https://zoom.us/j/..."
+                      placeholder="https://meet.google.com/... or https://zoom.us/j/..."
                     />
                     <small style={{ color: '#64748B', fontSize: '11px' }}>
-                      This Zoom link will be automatically sent to the parent 10 minutes before the tour starts.
+                      Manager will receive a dashboard alert &amp; parent will receive an automatic WhatsApp reminder 1 hour before the visit.
                     </small>
                   </div>
                 )}
@@ -898,6 +1042,131 @@ export function VirtualTourManager({
                   className={`btn ${proceedDecision === 'YES' ? 'btn-success' : 'btn-primary'}`}
                 >
                   {savingFeedback ? 'Saving...' : 'Save Decision & Close Tour'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Manager Manual Google Meet / Zoom Link Modal */}
+      {linkModalTour && (
+        <div className="modal-overlay" onClick={() => setLinkModalTour(null)}>
+          <div className="modal-content" style={{ maxWidth: '480px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3 style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
+                  <CrmIcon name="video" size={16} /> Send Google Meet / Zoom Link
+                </h3>
+                <span style={{ fontSize: '12px', color: '#64748B' }}>
+                  {linkModalTour.lead?.studentName} ({linkModalTour.lead?.parentPhone}) — {linkModalTour.schoolName || linkModalTour.school?.name}
+                </span>
+              </div>
+              <button className="btn btn-sm btn-outline" onClick={() => setLinkModalTour(null)}>
+                <CrmIcon name="x" size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSendManualLink}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Google Meet / Zoom Link *</label>
+                  <input
+                    type="url"
+                    className="form-control"
+                    required
+                    value={manualMeetLink}
+                    onChange={(e) => setManualMeetLink(e.target.value)}
+                    placeholder="https://meet.google.com/abc-defg-hij"
+                  />
+                </div>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Confirmed Visit Date &amp; Time *</label>
+                  <input
+                    type="datetime-local"
+                    className="form-control"
+                    required
+                    value={manualLinkTime}
+                    onChange={(e) => setManualLinkTime(e.target.value)}
+                  />
+                  <small style={{ color: '#64748B', fontSize: '11px' }}>
+                    1 hour before this time, you will get a Dashboard Alert &amp; the parent will automatically receive a WhatsApp reminder!
+                  </small>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-outline" onClick={() => setLinkModalTour(null)}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={sendingLink} className="btn btn-primary">
+                  {sendingLink ? 'Sending...' : 'Save & Send on WhatsApp'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Manager Manual Offline School Address Modal */}
+      {addressModalTour && (
+        <div className="modal-overlay" onClick={() => setAddressModalTour(null)}>
+          <div className="modal-content" style={{ maxWidth: '480px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3 style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
+                  <CrmIcon name="map-pin" size={16} /> Send School Address on WhatsApp
+                </h3>
+                <span style={{ fontSize: '12px', color: '#64748B' }}>
+                  {addressModalTour.lead?.studentName} ({addressModalTour.lead?.parentPhone}) — {addressModalTour.schoolName || addressModalTour.school?.name}
+                </span>
+              </div>
+              <button className="btn btn-sm btn-outline" onClick={() => setAddressModalTour(null)}>
+                <CrmIcon name="x" size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSendManualAddress}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Full School Campus Address *</label>
+                  <textarea
+                    rows={3}
+                    className="form-control"
+                    required
+                    value={manualAddress}
+                    onChange={(e) => setManualAddress(e.target.value)}
+                    placeholder="Enter exact campus address, landmark, city & state..."
+                  />
+                </div>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Visit Date &amp; Time</label>
+                  <input
+                    type="datetime-local"
+                    className="form-control"
+                    value={manualAddressTime}
+                    onChange={(e) => setManualAddressTime(e.target.value)}
+                  />
+                </div>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Additional Instructions (Optional)</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={manualAddressNotes}
+                    onChange={(e) => setManualAddressNotes(e.target.value)}
+                    placeholder="e.g. Meet Admission Coordinator at Main Gate"
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-outline" onClick={() => setAddressModalTour(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={sendingAddress}
+                  className="btn btn-primary"
+                  style={{ background: '#0F766E', borderColor: '#0F766E' }}
+                >
+                  {sendingAddress ? 'Sending...' : 'Send Address on WhatsApp'}
                 </button>
               </div>
             </form>

@@ -4,6 +4,9 @@ import { matchingRoleVariants, normalizeCanonicalRole } from '../../common/utils
 
 @Injectable()
 export class DashboardService {
+  private adminDashCache: { data: any; expiresAt: number } | null = null;
+  private srDashCache = new Map<string, { data: any; expiresAt: number }>();
+
   constructor(private prisma: PrismaService) {}
 
   async getPendingConfirmations(user: any) {
@@ -501,6 +504,9 @@ export class DashboardService {
   }
 
   async getAdminDashboard(user: any) {
+    if (this.adminDashCache && Date.now() < this.adminDashCache.expiresAt) {
+      return this.adminDashCache.data;
+    }
     const [
       totalLeads,
       totalSchools,
@@ -518,7 +524,10 @@ export class DashboardService {
       this.prisma.lead.count({ where: { deletedAt: null } }),
       this.prisma.school.count({ where: { deletedAt: null, status: 'active' } }),
       this.prisma.admission.count({ where: { deletedAt: null } }),
-      this.prisma.commission.findMany({ where: { deletedAt: null } }),
+      this.prisma.commission.findMany({
+        where: { deletedAt: null },
+        select: { amount: true, jrAmount: true, srAmount: true, originalAmount: true, status: true, isReversal: true },
+      }),
       this.prisma.user.count({
         where: { role: { in: matchingRoleVariants('SENIOR_MANAGER') as any }, deletedAt: null, isActive: true },
       }),
@@ -548,10 +557,7 @@ export class DashboardService {
               name: true,
               teamCode: true,
               manager: { select: { id: true, fullName: true } },
-              members: {
-                where: { deletedAt: null },
-                select: { id: true, fullName: true, role: true, email: true },
-              },
+              _count: { select: { members: true } },
             },
           },
           managedTeams: {
@@ -559,10 +565,7 @@ export class DashboardService {
               id: true,
               name: true,
               teamCode: true,
-              members: {
-                where: { deletedAt: null },
-                select: { id: true, fullName: true, role: true, email: true },
-              },
+              _count: { select: { members: true } },
             },
           },
         },
@@ -716,7 +719,7 @@ export class DashboardService {
       .sort((a, b) => b.count - a.count)
       .slice(0, 5);
 
-    return {
+    const adminPayload = {
       totalLeads,
       totalActiveUsers: liveUsers.length,
       totalSchools,
@@ -741,5 +744,7 @@ export class DashboardService {
         commission: topCommission,
       },
     };
+    this.adminDashCache = { data: adminPayload, expiresAt: Date.now() + 20_000 };
+    return adminPayload;
   }
 }

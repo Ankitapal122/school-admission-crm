@@ -5,6 +5,7 @@ import { PrismaClient } from '@prisma/client';
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   private keepAliveTimer: NodeJS.Timeout | null = null;
   private isReconnecting = false;
+  private lastReconnectAt = 0;
 
   constructor() {
     super({
@@ -17,11 +18,17 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   async safeReconnect(): Promise<void> {
     if (this.isReconnecting) return;
+    const now = Date.now();
+    if (now - this.lastReconnectAt < 5000) return;
     this.isReconnecting = true;
+    this.lastReconnectAt = now;
     try {
-      console.warn('[PrismaService] Refreshing database connection pool...');
+      console.warn('[PrismaService] Resetting stale database connection pool...');
+      await this.$disconnect().catch(() => {});
+      await new Promise((r) => setTimeout(r, 300));
       await this.$connect();
-      console.log('[PrismaService] Connected to PostgreSQL cleanly.');
+      await this.$queryRaw`SELECT 1`;
+      console.log('[PrismaService] Reconnected to PostgreSQL cleanly.');
     } catch (err: any) {
       console.error('[PrismaService] Reconnect attempt failed:', err?.message || err);
     } finally {
@@ -74,15 +81,16 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     };
     connectWithRetry().catch(() => {});
 
-    // Keep connection warm every 15 seconds so remote PostgreSQL does not close TCP socket
+    // Keep connection warm every 45 seconds without overlapping reconnects
     this.keepAliveTimer = setInterval(async () => {
+      if (this.isReconnecting) return;
       try {
         await this.$queryRaw`SELECT 1`;
-      } catch (e: any) {
-        console.warn('[PrismaService] Keepalive ping failed. Reconnecting database pool...');
+      } catch {
+        console.warn('[PrismaService] Keepalive ping failed. Resetting database pool...');
         await this.safeReconnect();
       }
-    }, 15000);
+    }, 45000);
   }
 
   async onModuleDestroy() {

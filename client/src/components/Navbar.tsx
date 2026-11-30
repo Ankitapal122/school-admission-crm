@@ -156,9 +156,48 @@ export default function Navbar({
           return [payload, ...prev.slice(0, 19)];
         });
         setUnreadCount((c) => c + 1);
+        // Subtle Web Audio chime alert for real-time lead notifications
+        try {
+          const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+          if (AudioCtx) {
+            const ctx = new AudioCtx();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(880, ctx.currentTime);
+            gain.gain.setValueAtTime(0.08, ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.22);
+          }
+        } catch {}
         if (onShowToast && payload?.title) {
           onShowToast(`${payload.title}: ${payload.message}`, 'warning');
         }
+      });
+      socket.on('lead_created', (payload: { lead?: any }) => {
+        const newLead = payload?.lead;
+        if (newLead && newLead.id) {
+          queryClient.setQueryData(['leads'], (old: any) => {
+            if (!old) return old;
+            const list = Array.isArray(old?.leads)
+              ? old.leads
+              : Array.isArray(old?.data?.leads)
+              ? old.data.leads
+              : Array.isArray(old)
+              ? old
+              : null;
+            if (!list) return old;
+            if (list.some((l: any) => l?.id === newLead.id)) return old;
+            const nextList = [newLead, ...list];
+            if (Array.isArray(old?.leads)) return { ...old, leads: nextList };
+            if (Array.isArray(old?.data?.leads)) return { ...old, data: { ...old.data, leads: nextList } };
+            return nextList;
+          });
+        }
+        queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
       });
       socket.on('notification_read', (payload: { id?: string }) => {
         if (!payload?.id) return;

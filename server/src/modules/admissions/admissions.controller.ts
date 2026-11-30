@@ -189,6 +189,26 @@ export class AdmissionsController {
     return this.admissionsService.completeTour(tourId, body, req.user);
   }
 
+  @Patch('tours/:id/send-link')
+  @Roles('super_admin', 'manager', 'SUPER_ADMIN', 'SENIOR_MANAGER')
+  sendManualTourLink(
+    @Param('id') tourId: string,
+    @Body() body: any,
+    @Req() req: any,
+  ) {
+    return this.admissionsService.sendManualTourMeetingLink(tourId, body, req.user);
+  }
+
+  @Patch('tours/:id/send-address')
+  @Roles('super_admin', 'manager', 'SUPER_ADMIN', 'SENIOR_MANAGER')
+  sendManualTourAddress(
+    @Param('id') tourId: string,
+    @Body() body: any,
+    @Req() req: any,
+  ) {
+    return this.admissionsService.sendManualTourAddress(tourId, body, req.user);
+  }
+
   // ==========================================
   // FEE INSTALLMENT TRACKING & PAYMENT LEDGER (ADMIN, MANAGER & COUNSELLOR)
   // ==========================================
