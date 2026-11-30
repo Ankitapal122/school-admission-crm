@@ -86,6 +86,166 @@ export default function LeadReportModal({
   const [followUpReason, setFollowUpReason] = useState('');
   const [savingFollowUp, setSavingFollowUp] = useState(false);
 
+  // Google Calendar + Manager Free Slot Visit Scheduler Modal State (Works 100% Manually too!)
+  const [showVisitCalendarModal, setShowVisitCalendarModal] = useState(false);
+  const [visitMode, setVisitMode] = useState<'ONLINE_ZOOM' | 'OFFLINE_CAMPUS'>('ONLINE_ZOOM');
+  const [visitDate, setVisitDate] = useState<string>(() =>
+    new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+  );
+  const [visitManagerId, setVisitManagerId] = useState<string>(lead.assignedManagerId || '');
+  const [visitManagers, setVisitManagers] = useState<any[]>([]);
+  const [visitSlots, setVisitSlots] = useState<any[]>([]);
+  const [loadingVisitSlots, setLoadingVisitSlots] = useState(false);
+  const [selectedSlotTime24, setSelectedSlotTime24] = useState<string>('16:00');
+  const [visitSchoolId, setVisitSchoolId] = useState<string>('');
+  const [visitMeetingLink, setVisitMeetingLink] = useState<string>('https://zoom.us/j/8492041924?pwd=boardingedu');
+  const [parentPreferredSlotNote, setParentPreferredSlotNote] = useState<string>('');
+  const [savingVisit, setSavingVisit] = useState(false);
+  const [visitSavedSuccess, setVisitSavedSuccess] = useState(false);
+
+  const fetchManagerSlots = async (dateVal: string, mgrId: string) => {
+    setLoadingVisitSlots(true);
+    try {
+      const qs = new URLSearchParams({ date: dateVal });
+      if (mgrId) qs.set('managerId', mgrId);
+      const res = await apiCall(`/admissions/tours/slots?${qs.toString()}`).catch(() => null);
+      const data = res?.data || res || {};
+      if (Array.isArray(data.managers)) setVisitManagers(data.managers);
+      if (Array.isArray(data.slots)) {
+        setVisitSlots(data.slots);
+        // Auto-pick first available free slot if current selection is booked
+        const currentObj = data.slots.find((s: any) => s.time24 === selectedSlotTime24);
+        if (!currentObj || !currentObj.available) {
+          const firstFree = data.slots.find((s: any) => s.available);
+          if (firstFree) setSelectedSlotTime24(firstFree.time24);
+        }
+      }
+    } finally {
+      setLoadingVisitSlots(false);
+    }
+  };
+
+  const openVisitCalendarModal = () => {
+    const defaultSchool =
+      shortlistedSchools[0]?.school ||
+      shortlistedSchools[0] ||
+      suggestedSchools[0] ||
+      masterSchoolsList[0];
+    if (defaultSchool?.id) setVisitSchoolId(defaultSchool.id);
+    setVisitSavedSuccess(false);
+    setShowVisitCalendarModal(true);
+    fetchManagerSlots(visitDate, visitManagerId);
+  };
+
+  const getSelectedVisitSchool = () => {
+    const pool = [
+      ...shortlistedSchools.map((s: any) => s.school || s),
+      ...suggestedSchools,
+      ...masterSchoolsList,
+    ];
+    return pool.find((s: any) => (s.id || s._id) === visitSchoolId) || pool[0] || { name: 'Partner Boarding School', city: 'Dehradun' };
+  };
+
+  const buildGoogleCalendarUrl = () => {
+    const sc = getSelectedVisitSchool();
+    const startDate = new Date(`${visitDate}T${selectedSlotTime24}:00+05:30`);
+    const endDate = new Date(startDate.getTime() + 45 * 60 * 1000);
+    const fmtUtc = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+    const selectedMgr = visitManagers.find((m: any) => m.id === visitManagerId);
+    const parentName = lead.fatherName || lead.parentName || 'Parent';
+    const parentPhone = lead.parentPhone || lead.fatherPhone || lead.mobile || '';
+    const isOnline = visitMode === 'ONLINE_ZOOM';
+    const title = `${isOnline ? 'Online School Tour' : 'Campus Visit'}: ${sc.name} (${lead.studentName || 'Student'})`;
+    const location = isOnline
+      ? visitMeetingLink || 'Zoom / Google Meet'
+      : `${sc.name}, ${sc.city || 'Uttarakhand'}`;
+    const details =
+      `BoardingEdu ${isOnline ? 'Online Virtual School Tour' : 'Offline Physical Campus Visit'}\n` +
+      `Student: ${lead.studentName || 'Student'} (${lead.admissionClass || lead.applyingForGrade || 'Admission'})\n` +
+      `Parent: ${parentName} (${parentPhone})\n` +
+      `School: ${sc.name} (${sc.city || 'India'})\n` +
+      `Manager: ${selectedMgr?.fullName || (user as any)?.fullName || 'BoardingEdu Manager'}\n` +
+      (isOnline ? `Meeting Link: ${visitMeetingLink}\n` : `Maps: https://maps.google.com/?q=${encodeURIComponent(`${sc.name}, ${sc.city || ''}`)}\n`) +
+      (parentPreferredSlotNote ? `Parent Note: ${parentPreferredSlotNote}\n` : '');
+
+    const params = new URLSearchParams({
+      action: 'TEMPLATE',
+      text: title,
+      dates: `${fmtUtc(startDate)}/${fmtUtc(endDate)}`,
+      details,
+      location,
+    });
+    const guests = [lead.parentEmail, selectedMgr?.email].filter(Boolean).join(',');
+    if (guests) params.set('add', guests);
+    return `https://calendar.google.com/calendar/render?${params.toString()}`;
+  };
+
+  const handleSaveVisitInCrm = async () => {
+    setSavingVisit(true);
+    try {
+      const sc = getSelectedVisitSchool();
+      const isoScheduled = new Date(`${visitDate}T${selectedSlotTime24}:00+05:30`).toISOString();
+      await apiCall('/admissions/tours/schedule', 'POST', {
+        leadId: lead.id,
+        schoolId: sc?.id || null,
+        schoolName: sc?.name || 'Partner Boarding School',
+        tourType: visitMode,
+        scheduledAt: isoScheduled,
+        zoomMeetingUrl: visitMode === 'ONLINE_ZOOM' ? visitMeetingLink : null,
+      });
+      setVisitSavedSuccess(true);
+      onShowToast('Visit slot saved in CRM! Now you can add to Google Calendar or send manually on WhatsApp.', 'success');
+      fetchManagerSlots(visitDate, visitManagerId);
+      await loadLeadDetailsAndHistory();
+      if (onRefresh) onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to schedule visit.', 'danger');
+    } finally {
+      setSavingVisit(false);
+    }
+  };
+
+  const handleSendVisitManualWhatsApp = () => {
+    const cleanPhone = String(lead.parentPhone || lead.fatherPhone || lead.whatsappNumber || lead.mobile || '').replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      onShowToast('Parent mobile number not found.', 'danger');
+      return;
+    }
+    const sc = getSelectedVisitSchool();
+    const slotObj = visitSlots.find((s: any) => s.time24 === selectedSlotTime24);
+    const slotLabel = slotObj?.label || selectedSlotTime24;
+    const dateLabel = new Date(`${visitDate}T00:00:00+05:30`).toLocaleDateString('en-IN', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+    const selectedMgr = visitManagers.find((m: any) => m.id === visitManagerId);
+    const mgrName = selectedMgr?.fullName || (user as any)?.fullName || 'BoardingEdu Manager';
+    const gcalUrl = buildGoogleCalendarUrl();
+    const isOnline = visitMode === 'ONLINE_ZOOM';
+
+    const msg = isOnline
+      ? `Hello ${lead.fatherName || lead.parentName || 'Parent'}! 👋\n\n` +
+        `Your *Online Virtual Campus Tour* for *${sc.name}* (${lead.studentName || 'Student'}) is confirmed! 🎥\n\n` +
+        `📅 *Date:* ${dateLabel}\n` +
+        `⏰ *Time Slot:* ${slotLabel} IST\n` +
+        `👨‍💼 *Manager:* ${mgrName} (BoardingEdu)\n` +
+        `🔗 *Meeting Link:* ${visitMeetingLink}\n\n` +
+        `📆 *Add to Google Calendar:*\n${gcalUrl}\n\n` +
+        `We look forward to showing you the classrooms, hostels & admission details live! 😊`
+      : `Hello ${lead.fatherName || lead.parentName || 'Parent'}! 👋\n\n` +
+        `Your *Offline Physical Campus Visit* for *${sc.name}* (${lead.studentName || 'Student'}) is confirmed! 🏫\n\n` +
+        `📅 *Date:* ${dateLabel}\n` +
+        `⏰ *Time Slot:* ${slotLabel} IST\n` +
+        `👨‍💼 *Manager:* ${mgrName} (BoardingEdu)\n` +
+        `📍 *Campus Location:* https://maps.google.com/?q=${encodeURIComponent(`${sc.name}, ${sc.city || ''}`)}\n\n` +
+        `📆 *Add to Google Calendar:*\n${gcalUrl}\n\n` +
+        `We look forward to welcoming you at the campus! 😊`;
+
+    window.open(`https://wa.me/91${cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+  };
+
   useEffect(() => {
     if (schools && schools.length > allSchools.length) {
       setAllSchools(schools);
@@ -996,6 +1156,26 @@ export default function LeadReportModal({
                     }}
                   >
                     <CrmIcon name="whatsapp" size={13} /> WhatsApp
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openVisitCalendarModal()}
+                    style={{
+                      backgroundColor: '#4F46E5',
+                      color: '#FFFFFF',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '6px 14px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                    }}
+                  >
+                    <CrmIcon name="calendar" size={13} color="#FFFFFF" /> Visit / Calendar
                   </button>
 
                   <button
@@ -3024,6 +3204,380 @@ export default function LeadReportModal({
                       </button>
                     </div>
                   </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 5. Google Calendar + Manager Free Slot Visit Scheduler Modal (100% Manual & Responsive) */}
+        {showVisitCalendarModal && (
+          <div
+            className="modal-overlay wa-modal-overlay"
+            style={{
+              zIndex: 2350,
+              backgroundColor: 'rgba(15, 23, 42, 0.72)',
+              backdropFilter: 'blur(4px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '14px',
+            }}
+            onClick={() => setShowVisitCalendarModal(false)}
+          >
+            <div
+              className="modal-content wa-modal-content"
+              style={{
+                maxWidth: '660px',
+                width: '96vw',
+                maxHeight: '92vh',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                backgroundColor: '#FFFFFF',
+                borderRadius: '18px',
+                padding: 0,
+                border: '1px solid #E2E8F0',
+                boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div className="wa-modal-header" style={{ borderBottom: '2px solid #4F46E5' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                  <div
+                    style={{
+                      width: '40px',
+                      height: '40px',
+                      borderRadius: '12px',
+                      backgroundColor: '#EEF2FF',
+                      border: '1px solid #C7D2FE',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <CrmIcon name="calendar" size={20} color="#4F46E5" />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: '#0F172A' }}>
+                      Schedule School Visit &amp; Google Calendar
+                    </h3>
+                    <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>
+                      Check Manager free slots &bull; Book fast &bull; Send manually on WhatsApp / Google Calendar
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowVisitCalendarModal(false)}
+                  style={{
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    backgroundColor: '#F1F5F9',
+                    color: '#334155',
+                    fontSize: '18px',
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              {/* Scrollable Body */}
+              <div className="wa-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                {/* Visit Mode Toggle */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setVisitMode('ONLINE_ZOOM')}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      border: visitMode === 'ONLINE_ZOOM' ? '2px solid #4F46E5' : '1px solid #CBD5E1',
+                      backgroundColor: visitMode === 'ONLINE_ZOOM' ? '#EEF2FF' : '#FFFFFF',
+                      color: visitMode === 'ONLINE_ZOOM' ? '#3730A3' : '#475569',
+                    }}
+                  >
+                    🎥 Online Visit (Zoom / Meet)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVisitMode('OFFLINE_CAMPUS')}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      border: visitMode === 'OFFLINE_CAMPUS' ? '2px solid #16A34A' : '1px solid #CBD5E1',
+                      backgroundColor: visitMode === 'OFFLINE_CAMPUS' ? '#F0FDF4' : '#FFFFFF',
+                      color: visitMode === 'OFFLINE_CAMPUS' ? '#166534' : '#475569',
+                    }}
+                  >
+                    🏫 Offline Campus Visit
+                  </button>
+                </div>
+
+                {/* School + Manager + Date Row */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '10px' }}>
+                  <div>
+                    <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                      Select School
+                    </label>
+                    <select
+                      className="form-control form-control-sm"
+                      value={visitSchoolId}
+                      onChange={(e) => setVisitSchoolId(e.target.value)}
+                      style={{ borderRadius: '8px', fontSize: '12.5px', fontWeight: 600 }}
+                    >
+                      {[
+                        ...shortlistedSchools.map((s: any) => s.school || s),
+                        ...suggestedSchools,
+                        ...masterSchoolsList.slice(0, 100),
+                      ]
+                        .filter((s: any, idx: number, arr: any[]) => s?.id && arr.findIndex((x: any) => x?.id === s.id) === idx)
+                        .map((s: any) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} ({s.city || 'India'})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                      Manager (Check Free Slots)
+                    </label>
+                    <select
+                      className="form-control form-control-sm"
+                      value={visitManagerId}
+                      onChange={(e) => {
+                        setVisitManagerId(e.target.value);
+                        fetchManagerSlots(visitDate, e.target.value);
+                      }}
+                      style={{ borderRadius: '8px', fontSize: '12.5px', fontWeight: 600 }}
+                    >
+                      <option value="">All Managers</option>
+                      {visitManagers.map((m: any) => (
+                        <option key={m.id} value={m.id}>
+                          {m.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                      Visit Date
+                    </label>
+                    <input
+                      type="date"
+                      className="form-control form-control-sm"
+                      value={visitDate}
+                      onChange={(e) => {
+                        setVisitDate(e.target.value);
+                        fetchManagerSlots(e.target.value, visitManagerId);
+                      }}
+                      style={{ borderRadius: '8px', fontSize: '12.5px', fontWeight: 600 }}
+                    />
+                  </div>
+                </div>
+
+                {/* Live Manager Free vs Booked Slots Grid */}
+                <div
+                  style={{
+                    backgroundColor: '#F8FAFC',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '12px',
+                    padding: '12px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A' }}>
+                      🕒 Manager &amp; Parent Available Time Slots ({visitDate})
+                    </span>
+                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#15803D' }}>
+                      🟢 Free ({visitSlots.filter((s: any) => s.available).length}) &nbsp; 🔴 Booked ({visitSlots.filter((s: any) => !s.available).length})
+                    </span>
+                  </div>
+
+                  {loadingVisitSlots ? (
+                    <div style={{ fontSize: '12px', color: '#64748B', padding: '10px', textAlign: 'center' }}>
+                      Loading manager free slots...
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(105px, 1fr))', gap: '7px' }}>
+                      {visitSlots.map((slot: any) => {
+                        const isSelected = selectedSlotTime24 === slot.time24;
+                        return (
+                          <button
+                            key={slot.time24}
+                            type="button"
+                            disabled={!slot.available}
+                            onClick={() => setSelectedSlotTime24(slot.time24)}
+                            title={
+                              slot.available
+                                ? `Free slot at ${slot.label}`
+                                : `Booked: ${slot.bookedBy?.studentName} (${slot.bookedBy?.schoolName})`
+                            }
+                            style={{
+                              padding: '8px 6px',
+                              borderRadius: '8px',
+                              fontSize: '11.5px',
+                              fontWeight: 700,
+                              cursor: slot.available ? 'pointer' : 'not-allowed',
+                              border: !slot.available
+                                ? '1px solid #FCA5A5'
+                                : isSelected
+                                ? '2px solid #4F46E5'
+                                : '1px solid #86EFAC',
+                              backgroundColor: !slot.available
+                                ? '#FEF2F2'
+                                : isSelected
+                                ? '#4F46E5'
+                                : '#F0FDF4',
+                              color: !slot.available
+                                ? '#B91C1C'
+                                : isSelected
+                                ? '#FFFFFF'
+                                : '#166534',
+                              textAlign: 'center',
+                            }}
+                          >
+                            <div>{slot.label}</div>
+                            <div style={{ fontSize: '9.5px', fontWeight: 600, marginTop: '2px', opacity: 0.9 }}>
+                              {slot.available ? (isSelected ? 'Selected' : 'Free') : `Booked`}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Zoom/Meet Link (if Online) + Parent Slot Note */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+                  {visitMode === 'ONLINE_ZOOM' && (
+                    <div>
+                      <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                        Zoom / Google Meet Link
+                      </label>
+                      <input
+                        type="url"
+                        className="form-control form-control-sm"
+                        value={visitMeetingLink}
+                        onChange={(e) => setVisitMeetingLink(e.target.value)}
+                        placeholder="https://zoom.us/j/... or https://meet.google.com/..."
+                        style={{ borderRadius: '8px', fontSize: '12px' }}
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                      Parent Preferred Slot / Note (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      className="form-control form-control-sm"
+                      value={parentPreferredSlotNote}
+                      onChange={(e) => setParentPreferredSlotNote(e.target.value)}
+                      placeholder="e.g. Parent free after 4 PM, wants hostel tour"
+                      style={{ borderRadius: '8px', fontSize: '12px' }}
+                    />
+                  </div>
+                </div>
+
+                {visitSavedSuccess && (
+                  <div
+                    style={{
+                      backgroundColor: '#DCFCE7',
+                      border: '1px solid #86EFAC',
+                      color: '#166534',
+                      borderRadius: '10px',
+                      padding: '8px 12px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                    }}
+                  >
+                    ✅ Visit slot saved in CRM! Click &ldquo;Google Calendar&rdquo; to block calendar &amp; &ldquo;WhatsApp (Manual)&rdquo; to share with parent.
+                  </div>
+                )}
+              </div>
+
+              {/* Sticky Bottom Footer (100% Manual — No WhatsApp Bot Connection Required!) */}
+              <div className="wa-modal-footer">
+                <button
+                  type="button"
+                  onClick={() => window.open(buildGoogleCalendarUrl(), '_blank', 'noopener,noreferrer')}
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    border: '1.5px solid #2563EB',
+                    color: '#1D4ED8',
+                    borderRadius: '10px',
+                    padding: '9px 14px',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <CrmIcon name="calendar" size={14} color="#1D4ED8" /> Add to Google Calendar
+                </button>
+
+                <div className="wa-modal-actions">
+                  <button
+                    type="button"
+                    onClick={handleSendVisitManualWhatsApp}
+                    style={{
+                      backgroundColor: '#16A34A',
+                      color: '#FFFFFF',
+                      border: 'none',
+                      borderRadius: '10px',
+                      padding: '9px 14px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <CrmIcon name="whatsapp" size={15} color="#FFFFFF" /> Send on WhatsApp
+                  </button>
+
+                  <button
+                    type="button"
+                    className="wa-btn-primary"
+                    disabled={savingVisit}
+                    onClick={handleSaveVisitInCrm}
+                    style={{
+                      backgroundColor: '#4F46E5',
+                      color: '#FFFFFF',
+                      border: 'none',
+                      borderRadius: '10px',
+                      padding: '10px 18px',
+                      fontSize: '13px',
+                      fontWeight: 800,
+                      cursor: savingVisit ? 'not-allowed' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      boxShadow: '0 3px 8px rgba(79, 70, 229, 0.28)',
+                    }}
+                  >
+                    <CrmIcon name="check-circle" size={15} color="#FFFFFF" />{' '}
+                    {savingVisit ? 'Saving...' : 'Confirm & Save Slot'}
+                  </button>
                 </div>
               </div>
             </div>

@@ -170,6 +170,11 @@ export class AdmissionsController {
     return this.admissionsService.getUpcomingTours(req.user);
   }
 
+  @Get('tours/slots')
+  getTourSlots(@Query('date') date?: string, @Query('managerId') managerId?: string) {
+    return this.admissionsService.getTourSlots(date, managerId);
+  }
+
   @Post('tours/schedule')
   scheduleTour(@Body() body: any, @Req() req: any) {
     return this.admissionsService.scheduleTour(body, req.user);

@@ -1794,6 +1794,7 @@ export class AdmissionsService {
             city: true,
             annualBudget: true,
             budgetMax: true,
+            assignedManagerId: true,
           },
         },
         school: {
@@ -1807,6 +1808,92 @@ export class AdmissionsService {
       },
       orderBy: { scheduledAt: 'asc' },
     });
+  }
+
+  /**
+   * Returns Manager free/booked slots for a given date (YYYY-MM-DD) so Counsellors/Managers
+   * can book Online (Zoom/Meet) or Offline Campus Visits without double-booking.
+   */
+  async getTourSlots(dateStr?: string, managerId?: string) {
+    const targetDateStr =
+      dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+        ? dateStr
+        : new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+
+    const dayStart = new Date(`${targetDateStr}T00:00:00.000+05:30`);
+    const dayEnd = new Date(`${targetDateStr}T23:59:59.999+05:30`);
+
+    const [managers, dayTours] = await Promise.all([
+      this.prisma.user.findMany({
+        where: {
+          deletedAt: null,
+          isActive: true,
+          role: { in: ['manager', 'SENIOR_MANAGER', 'SUPER_ADMIN', 'super_admin'] as any },
+        },
+        select: { id: true, fullName: true, email: true, role: true },
+        orderBy: { fullName: 'asc' },
+      }),
+      this.prisma.schoolTour.findMany({
+        where: {
+          scheduledAt: { gte: dayStart, lte: dayEnd },
+          status: { notIn: ['CANCELLED', 'cancelled'] },
+          ...(managerId
+            ? {
+                lead: {
+                  OR: [{ assignedManagerId: managerId }, { assignedCounsellorId: managerId }],
+                },
+              }
+            : {}),
+        },
+        include: {
+          lead: { select: { studentName: true, leadNumber: true, assignedManagerId: true } },
+        },
+      }),
+    ]);
+
+    const SLOT_DEFS = [
+      { time24: '09:30', label: '09:30 AM' },
+      { time24: '10:30', label: '10:30 AM' },
+      { time24: '11:30', label: '11:30 AM' },
+      { time24: '12:30', label: '12:30 PM' },
+      { time24: '14:00', label: '02:00 PM' },
+      { time24: '15:00', label: '03:00 PM' },
+      { time24: '16:00', label: '04:00 PM' },
+      { time24: '17:00', label: '05:00 PM' },
+      { time24: '18:00', label: '06:00 PM' },
+    ];
+
+    const slots = SLOT_DEFS.map((slot) => {
+      const slotStart = new Date(`${targetDateStr}T${slot.time24}:00+05:30`).getTime();
+      const conflict = dayTours.find((t) => {
+        const diffMins = Math.abs(new Date(t.scheduledAt).getTime() - slotStart) / 60000;
+        return diffMins < 50;
+      });
+      return {
+        time24: slot.time24,
+        label: slot.label,
+        isoStart: new Date(`${targetDateStr}T${slot.time24}:00+05:30`).toISOString(),
+        available: !conflict,
+        bookedBy: conflict
+          ? {
+              tourId: conflict.id,
+              studentName: conflict.lead?.studentName || 'Parent',
+              leadNumber: conflict.lead?.leadNumber || '',
+              schoolName: conflict.schoolName || 'School',
+              tourType: conflict.tourType,
+            }
+          : null,
+      };
+    });
+
+    return {
+      date: targetDateStr,
+      managerId: managerId || null,
+      managers,
+      slots,
+      bookedCount: slots.filter((s) => !s.available).length,
+      freeCount: slots.filter((s) => s.available).length,
+    };
   }
 
   async scheduleTour(body: any, actor: any) {
