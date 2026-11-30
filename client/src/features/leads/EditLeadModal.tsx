@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import CrmIcon from '../../components/CrmIcon';
 import { apiCall } from '../../lib/api';
 
@@ -15,6 +16,7 @@ export default function EditLeadModal({
   onRefresh,
   onShowToast,
 }: EditLeadModalProps) {
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<'student' | 'family' | 'academic'>('student');
   const [saving, setSaving] = useState(false);
 
@@ -41,10 +43,18 @@ export default function EditLeadModal({
   const [motherOccupation, setMotherOccupation] = useState(lead.motherOccupation || '');
   const [guardianName, setGuardianName] = useState(lead.guardianName || '');
   const [guardianMobile, setGuardianMobile] = useState(lead.guardianMobile || '');
-  const [parentPhone, setParentPhone] = useState(lead.parentPhone || lead.mobile || '');
+  const [parentPhone, setParentPhone] = useState(lead.parentPhone || lead.fatherPhone || lead.mobile || '');
   const [alternateMobile, setAlternateMobile] = useState(lead.alternateMobile || '');
-  const [whatsappNumber, setWhatsappNumber] = useState(lead.whatsappNumber || '');
+  const [whatsappNumber, setWhatsappNumber] = useState(lead.whatsappNumber || lead.parentPhone || lead.mobile || '');
   const [parentEmail, setParentEmail] = useState(lead.parentEmail || '');
+
+  useEffect(() => {
+    setParentPhone(lead.parentPhone || lead.fatherPhone || lead.mobile || '');
+    setAlternateMobile(lead.alternateMobile || '');
+    setWhatsappNumber(lead.whatsappNumber || lead.parentPhone || lead.mobile || '');
+    setGuardianMobile(lead.guardianMobile || '');
+    setParentEmail(lead.parentEmail || '');
+  }, [lead.id, lead.version]);
   const [preferredContactTime, setPreferredContactTime] = useState(
     lead.preferredContactTime || 'evening'
   );
@@ -73,7 +83,7 @@ export default function EditLeadModal({
 
     setSaving(true);
     try {
-      await apiCall(`/leads/${lead.id}`, 'PUT', {
+      const res = await apiCall(`/leads/${lead.id}`, 'PUT', {
         version: lead.version ?? 1,
         studentName: studentName.trim(),
         studentGender,
@@ -102,6 +112,33 @@ export default function EditLeadModal({
         priority,
         notes: notes.trim(),
       });
+
+      const updatedLead = res?.lead || res?.data?.lead || res?.data || null;
+      if (updatedLead && updatedLead.id) {
+        // Immediately patch React Query cache so table & modals show the updated phone number with 0ms lag
+        queryClient.setQueryData(['leads'], (old: any) => {
+          if (!old) return old;
+          const patchRow = (row: any) =>
+            row?.id === updatedLead.id
+              ? {
+                  ...row,
+                  ...updatedLead,
+                  fatherPhone: updatedLead.parentPhone || row.fatherPhone,
+                  mobile: updatedLead.parentPhone || row.mobile,
+                }
+              : row;
+          if (Array.isArray(old?.leads)) {
+            return { ...old, leads: old.leads.map(patchRow) };
+          }
+          if (Array.isArray(old?.data?.leads)) {
+            return { ...old, data: { ...old.data, leads: old.data.leads.map(patchRow) } };
+          }
+          if (Array.isArray(old)) {
+            return old.map(patchRow);
+          }
+          return old;
+        });
+      }
 
       onShowToast(`Lead for ${studentName} updated successfully!`, 'success');
       onRefresh();
@@ -140,9 +177,8 @@ export default function EditLeadModal({
       >
         {/* Header */}
         <div
-          className="modal-header"
           style={{
-            background: '#123B70',
+            backgroundColor: '#123B70',
             color: '#FFFFFF',
             padding: '16px 20px',
             borderTopLeftRadius: '12px',
@@ -383,7 +419,14 @@ export default function EditLeadModal({
                     className="form-control"
                     required
                     value={parentPhone}
-                    onChange={(e) => setParentPhone(e.target.value)}
+                    onChange={(e) => {
+                      const nextVal = e.target.value;
+                      // Keep WhatsApp number in sync if it was matching the previous primary phone
+                      if (!whatsappNumber || whatsappNumber === parentPhone) {
+                        setWhatsappNumber(nextVal);
+                      }
+                      setParentPhone(nextVal);
+                    }}
                     placeholder="+919876543210"
                   />
                 </div>

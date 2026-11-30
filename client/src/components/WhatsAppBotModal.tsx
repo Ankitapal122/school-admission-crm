@@ -327,19 +327,21 @@ export default function WhatsAppBotModal({
         {/* Modal Header */}
         <div
           style={{
-            padding: '18px 24px',
+            padding: '14px 16px',
             borderBottom: '1px solid #E2E8F0',
             display: 'flex',
-            alignItems: 'center',
+            alignItems: 'flex-start',
             justifyContent: 'space-between',
+            gap: '10px',
             backgroundColor: '#F8FAFC',
+            flexShrink: 0,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', flex: 1, minWidth: 0 }}>
             <div
               style={{
-                width: '38px',
-                height: '38px',
+                width: '36px',
+                height: '36px',
                 borderRadius: '10px',
                 backgroundColor: '#DCFCE7',
                 border: '1px solid #86EFAC',
@@ -347,15 +349,16 @@ export default function WhatsAppBotModal({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
+                flexShrink: 0,
               }}
             >
-              <CrmIcon name="smartphone" size={20} color="#15803D" />
+              <CrmIcon name="whatsapp" size={20} color="#15803D" />
             </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <h3 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: '#0F172A', lineHeight: 1.3, wordBreak: 'break-word' }}>
                 Connect WhatsApp ({user?.fullName ? `${user.fullName} - ${roleTitle}` : 'Manager / Counsellor / Admin'})
               </h3>
-              <p style={{ margin: 0, fontSize: '11.5px', color: '#64748B' }}>
+              <p style={{ margin: '3px 0 0', fontSize: '11.5px', color: '#64748B', lineHeight: 1.35 }}>
                 Every manager, counsellor, and admin can link their personal WhatsApp number to send messages directly to parents.
               </p>
             </div>
@@ -375,6 +378,7 @@ export default function WhatsAppBotModal({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
+              flexShrink: 0,
             }}
           >
             <CrmIcon name="x" size={16} />
@@ -383,22 +387,23 @@ export default function WhatsAppBotModal({
 
         {/* If already connected, show Connected View */}
         {botStatus?.isConnected ? (
-          <div style={{ padding: '20px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ padding: '14px 16px', overflowY: 'auto', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div
               style={{
                 backgroundColor: '#F0FDF4',
                 border: '1.5px solid #86EFAC',
                 borderRadius: '14px',
-                padding: '16px 18px',
+                padding: '14px',
                 display: 'flex',
+                flexWrap: 'wrap',
                 alignItems: 'center',
-                gap: '14px',
+                gap: '12px',
               }}
             >
               <div
                 style={{
-                  width: '44px',
-                  height: '44px',
+                  width: '40px',
+                  height: '40px',
                   borderRadius: '50%',
                   backgroundColor: '#16A34A',
                   color: '#FFFFFF',
@@ -408,18 +413,20 @@ export default function WhatsAppBotModal({
                   flexShrink: 0,
                 }}
               >
-                <CrmIcon name="check" size={22} color="#FFFFFF" strokeWidth={2.8} />
+                <CrmIcon name="check" size={20} color="#FFFFFF" strokeWidth={2.8} />
               </div>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#166534' }}>
+              <div style={{ flex: '1 1 180px', minWidth: 0 }}>
+                <div style={{ fontSize: '14px', fontWeight: 800, color: '#166534', lineHeight: 1.3 }}>
                   Personal WhatsApp Connected &amp; Active!
                 </div>
-                <div style={{ fontSize: '13px', color: '#15803D', marginTop: '2px', fontWeight: 700 }}>
-                  Active Sender Number: +91 {botStatus.phone || botStatus.activeNumber || 'Connected'}
+                <div style={{ fontSize: '12.5px', color: '#15803D', marginTop: '3px', fontWeight: 700, wordBreak: 'break-word' }}>
+                  Active Sender: +91 {String(botStatus.phone || botStatus.activeNumber || '').replace(/\D/g, '').slice(-10) || 'Connected'}
                 </div>
-                <div style={{ fontSize: '11px', color: '#64748B', marginTop: '3px' }}>
-                  User: <strong>{user?.fullName || 'Team Member'}</strong> ({roleTitle}) •{' '}
-                  <span style={{ background: '#DCFCE7', color: '#166534', padding: '1px 6px', borderRadius: '4px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+                  <span>
+                    User: <strong>{user?.fullName || 'Team Member'}</strong> ({roleTitle})
+                  </span>
+                  <span style={{ background: '#DCFCE7', color: '#166534', padding: '2px 7px', borderRadius: '6px', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                     {botStatus.method === 'OTP_VERIFIED' ? (
                       <>
                         <CrmIcon name="check-circle" size={12} /> Verified via OTP
@@ -448,11 +455,13 @@ export default function WhatsAppBotModal({
                   fontWeight: 800,
                   fontSize: '12px',
                   cursor: 'pointer',
-                  display: 'flex',
+                  display: 'inline-flex',
                   alignItems: 'center',
+                  justifyContent: 'center',
                   gap: '6px',
                   boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
                   whiteSpace: 'nowrap',
+                  flex: '1 1 auto',
                 }}
               >
                 <CrmIcon name="refresh" size={13} /> Change / Add Number
@@ -464,7 +473,7 @@ export default function WhatsAppBotModal({
               style={{
                 backgroundColor: '#F8FAFC',
                 borderRadius: '14px',
-                padding: '16px 18px',
+                padding: '14px',
                 border: '1.5px solid #E2E8F0',
                 boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
               }}
@@ -475,31 +484,33 @@ export default function WhatsAppBotModal({
                   backgroundColor: '#F0FDF4',
                   border: '1px solid #86EFAC',
                   borderRadius: '10px',
-                  padding: '10px 14px',
+                  padding: '10px 12px',
                   marginBottom: '12px',
                   display: 'flex',
+                  flexWrap: 'wrap',
                   alignItems: 'center',
                   justifyContent: 'space-between',
+                  gap: '8px',
                 }}
               >
-                <div>
-                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#166534', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <div style={{ flex: '1 1 180px', minWidth: 0 }}>
+                  <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#166534', letterSpacing: '0.4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
                     <CrmIcon name="send" size={12} /> SENDER (MESSAGES WILL BE SENT FROM):
                   </div>
-                  <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#15803D' }}>
-                    {user?.fullName || 'Manager'} ({roleTitle}) • <strong>+91 {botStatus?.phone || manualPhone || '7249417658'}</strong>
+                  <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#15803D', marginTop: '2px', wordBreak: 'break-word' }}>
+                    {user?.fullName || 'Manager'} ({roleTitle}) • <strong>+91 {String(botStatus?.phone || botStatus?.activeNumber || manualPhone || '7249417658').replace(/\D/g, '').slice(-10)}</strong>
                   </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontSize: '10.5px', background: '#DCFCE7', color: '#166534', padding: '3px 8px', borderRadius: '4px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '10.5px', background: '#DCFCE7', color: '#166534', padding: '3px 8px', borderRadius: '6px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                     <CrmIcon name="check-circle" size={11} color="#166534" /> CONNECTED
                   </span>
                   <button
                     type="button"
                     onClick={handleChangeNumber}
                     style={{
-                      padding: '3px 8px',
-                      borderRadius: '5px',
+                      padding: '4px 10px',
+                      borderRadius: '6px',
                       background: '#FFFFFF',
                       border: '1px solid #86EFAC',
                       color: '#166534',
@@ -513,8 +524,8 @@ export default function WhatsAppBotModal({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-                <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px', marginBottom: '10px' }}>
+                <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <CrmIcon name="target" size={15} color="#2563EB" /> Send Recommended Boarding Schools to Parent
                 </div>
                 <span style={{ fontSize: '11px', background: '#DBEAFE', color: '#1E40AF', padding: '2px 8px', borderRadius: '12px', fontWeight: 700 }}>
@@ -523,7 +534,7 @@ export default function WhatsAppBotModal({
               </div>
 
               {/* Input Row: Parent Phone & Student Name */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '8px', marginBottom: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px', marginBottom: '10px' }}>
                 <div>
                   <label style={{ fontSize: '11px', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '3px' }}>
                     Parent Mobile Number:

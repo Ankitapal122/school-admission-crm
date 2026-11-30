@@ -1543,7 +1543,7 @@ export default function RoleDashboard({
                     gap: '8px',
                   }}
                 >
-                  <span><CrmIcon name="message-square" size={16} /></span>
+                  <span><CrmIcon name="whatsapp" size={16} color="#16A34A" /></span>
                   <span>WhatsApp Parent</span>
                 </button>
 
@@ -2278,7 +2278,7 @@ export default function RoleDashboard({
                                     }}
                                   >
                                     <span><CrmIcon name="phone" size={16} /> {row.calls}</span>
-                                    <span><CrmIcon name="message-square" size={16} /> {row.wa}</span>
+                                    <span><CrmIcon name="whatsapp" size={16} color="#16A34A" /> {row.wa}</span>
                                   </div>
                                 </td>
                                 <td>
@@ -2296,10 +2296,10 @@ export default function RoleDashboard({
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="btn btn-sm btn-outline"
-                                      style={{ padding: '3px 7px', color: '#16A34A' }}
+                                      style={{ padding: '4px 8px', color: '#16A34A', borderColor: '#86EFAC', backgroundColor: '#F0FDF4' }}
                                       title="WhatsApp Counsellor"
                                     >
-                                      <CrmIcon name="message-square" size={16} />
+                                      <CrmIcon name="whatsapp" size={16} color="#16A34A" />
                                     </a>
                                   </div>
                                 </td>
@@ -2840,7 +2840,7 @@ export default function RoleDashboard({
                     cursor: 'pointer',
                   }}
                 >
-                  <span style={{ fontSize: '22px' }}><CrmIcon name="message-square" size={16} /></span>
+                  <span style={{ fontSize: '22px' }}><CrmIcon name="whatsapp" size={18} color="#16A34A" /></span>
                   <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#065F46' }}>
                     Send WhatsApp
                   </span>
@@ -4237,10 +4237,10 @@ export default function RoleDashboard({
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="btn btn-sm btn-outline"
-                                style={{ padding: '3px 7px', color: '#16A34A' }}
+                                style={{ padding: '4px 8px', color: '#16A34A', borderColor: '#86EFAC', backgroundColor: '#F0FDF4' }}
                                 title="WhatsApp Employee"
                               >
-                                <CrmIcon name="message-square" size={16} />
+                                <CrmIcon name="whatsapp" size={16} color="#16A34A" />
                               </a>
                               <button
                                 type="button"
@@ -5106,7 +5106,7 @@ export default function RoleDashboard({
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--primary-navy)' }}>
-                <CrmIcon name="message-square" size={16} /> Send WhatsApp &amp; Prospectus
+                <CrmIcon name="whatsapp" size={16} color="#16A34A" /> Send WhatsApp &amp; Prospectus
               </h3>
               <button className="btn btn-sm btn-outline" onClick={() => setShowBrochureModal(null)}>
                 <CrmIcon name="x" size={16} />

@@ -363,7 +363,7 @@ export function LeadsView({
                           {l.fatherName || l.parentName || 'Parent'}
                         </div>
                         <div style={{ fontSize: '11.5px', color: '#64748B', fontFamily: 'monospace', marginTop: '2px' }}>
-                          {l.fatherPhone || l.parentPhone || l.mobile || 'N/A'}
+                          {l.parentPhone || l.fatherPhone || l.mobile || 'N/A'}
                         </div>
                       </td>
                       <td style={{ verticalAlign: 'middle' }}>
