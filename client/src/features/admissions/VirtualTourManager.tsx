@@ -1,6 +1,7 @@
 ﻿import React, { useState, useEffect } from 'react';
 import CrmIcon from '../../components/CrmIcon';
 import { apiCall } from '../../lib/api';
+import { PostTourDecisionModal } from './PostTourDecisionModal';
 
 interface TourItem {
   id: string;
@@ -75,13 +76,6 @@ export function VirtualTourManager({
 
   // Post-Tour Feedback Modal
   const [completingTour, setCompletingTour] = useState<TourItem | null>(null);
-  const [proceedDecision, setProceedDecision] = useState<'YES' | 'NO'>('YES');
-  const [postFeedback, setPostFeedback] = useState('');
-  const [agreedFeeVal, setAgreedFeeVal] = useState('450000');
-  const [paymentStatus, setPaymentStatus] = useState<'FULL_PAID' | 'TOKEN_PAID' | 'INSTALLMENTS'>('FULL_PAID');
-  const [paymentMode, setPaymentMode] = useState<string>('UPI');
-  const [transactionRef, setTransactionRef] = useState<string>('');
-  const [savingFeedback, setSavingFeedback] = useState(false);
 
   const fetchTours = async () => {
     setLoading(true);
@@ -128,41 +122,6 @@ export function VirtualTourManager({
       onShowToast(err?.message || 'Failed to schedule tour.', 'danger');
     } finally {
       setScheduling(false);
-    }
-  };
-
-  const handleCompleteSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!completingTour) return;
-    setSavingFeedback(true);
-    try {
-      await apiCall(`/applications/tours/${completingTour.id}/complete`, 'POST', {
-        proceedAdmission: proceedDecision === 'YES',
-        feedback: postFeedback.trim(),
-        totalFee: Number(agreedFeeVal || 450000),
-        paymentStatus: proceedDecision === 'YES' ? paymentStatus : undefined,
-        paymentMode: proceedDecision === 'YES' ? paymentMode : undefined,
-        transactionRef: proceedDecision === 'YES' && transactionRef ? transactionRef.trim() : undefined,
-      });
-      onShowToast(
-        proceedDecision === 'YES'
-          ? paymentStatus === 'FULL_PAID'
-            ? 'Tour completed! Full fee payment recorded & admission confirmed!'
-            : paymentStatus === 'TOKEN_PAID'
-            ? 'Tour completed! Token fee recorded & remaining installments scheduled.'
-            : 'Tour completed! Admission confirmed & 3-Tier Milestone Fee Installment plan generated.'
-          : 'Tour marked as completed (Not proceeding with admission).',
-        'success'
-      );
-      setCompletingTour(null);
-      setPostFeedback('');
-      setTransactionRef('');
-      fetchTours();
-      onRefresh();
-    } catch (err: any) {
-      onShowToast(err?.message || 'Failed to complete tour.', 'danger');
-    } finally {
-      setSavingFeedback(false);
     }
   };
 
@@ -656,9 +615,6 @@ export function VirtualTourManager({
                       }}
                       onClick={() => {
                         setCompletingTour(tour);
-                        setProceedDecision('YES');
-                        setPostFeedback('');
-                        setAgreedFeeVal(String(tour.lead?.budgetMax || 450000));
                       }}
                     >
                       <CrmIcon name="check-circle" size={14} /> Complete &amp; Record Fees
@@ -814,291 +770,18 @@ export function VirtualTourManager({
         </div>
       )}
 
-      {/* Post-Tour Feedback & Admission Proceed Modal */}
+      {/* Post-Tour Feedback & Consolidated Fee Ledger Modal */}
       {completingTour && (
-        <div className="modal-overlay" onClick={() => setCompletingTour(null)}>
-          <div
-            className="modal-content"
-            style={{
-              maxWidth: '540px',
-              maxHeight: '90vh',
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header" style={{ flexShrink: 0 }}>
-              <div>
-                <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
-                  <CrmIcon name="check-circle" size={16} /> Post-Tour Feedback &amp; Admission Decision
-                </h3>
-                <span style={{ fontSize: '12px', color: '#64748B' }}>
-                  Tour for <strong>{completingTour.lead?.studentName}</strong> ({completingTour.schoolName || 'School'})
-                </span>
-              </div>
-              <button className="btn btn-sm btn-outline" onClick={() => setCompletingTour(null)}>
-                <CrmIcon name="x" size={16} />
-              </button>
-            </div>
-
-            <form
-              onSubmit={handleCompleteSubmit}
-              style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}
-            >
-              <div
-                className="modal-body"
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '14px',
-                  overflowY: 'auto',
-                  flex: 1,
-                  minHeight: 0,
-                }}
-              >
-                <div
-                  style={{
-                    background: '#F8FAFC',
-                    border: '1px solid #E2E8F0',
-                    borderRadius: '10px',
-                    padding: '14px',
-                  }}
-                >
-                  <label
-                    className="form-label"
-                    style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', marginBottom: '8px' }}
-                  >
-                    Proceed with admission? *
-                  </label>
-                  <div style={{ display: 'flex', gap: '12px' }}>
-                    <button
-                      type="button"
-                      className={`btn ${proceedDecision === 'YES' ? 'btn-success' : 'btn-outline'}`}
-                      style={{
-                        flex: 1,
-                        padding: '12px',
-                        fontSize: '14px',
-                        fontWeight: 700,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                      }}
-                      onClick={() => setProceedDecision('YES')}
-                    >
-                      <CrmIcon name="check" size={18} /> Yes, Proceed with Admission
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn ${proceedDecision === 'NO' ? 'btn-danger' : 'btn-outline'}`}
-                      style={{
-                        flex: 1,
-                        padding: '12px',
-                        fontSize: '14px',
-                        fontWeight: 700,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                      }}
-                      onClick={() => setProceedDecision('NO')}
-                    >
-                      <CrmIcon name="x" size={18} /> No, Not Proceeding
-                    </button>
-                  </div>
-                </div>
-
-                {proceedDecision === 'YES' && (
-                  <div
-                    style={{
-                      background: '#F0FDF4',
-                      border: '1px solid #BBF7D0',
-                      borderRadius: '10px',
-                      padding: '14px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '12px',
-                    }}
-                  >
-                    <div className="form-group" style={{ margin: 0 }}>
-                      <label className="form-label" style={{ color: '#166534', fontWeight: 800 }}>
-                        Agreed Annual Fee (₹) *
-                      </label>
-                      <input
-                        type="number"
-                        className="form-control"
-                        required
-                        value={agreedFeeVal}
-                        onChange={(e) => setAgreedFeeVal(e.target.value)}
-                        placeholder="2000000"
-                        style={{ fontSize: '15px', fontWeight: 700 }}
-                      />
-                    </div>
-
-                    {/* Fee Payment Options */}
-                    <div>
-                      <label className="form-label" style={{ color: '#166534', fontWeight: 800, marginBottom: '6px' }}>
-                        Fee Payment Status / Mode *
-                      </label>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px' }}>
-                        <button
-                          type="button"
-                          onClick={() => setPaymentStatus('FULL_PAID')}
-                          style={{
-                            padding: '10px 8px',
-                            borderRadius: '8px',
-                            border: `2px solid ${paymentStatus === 'FULL_PAID' ? '#16A34A' : '#CBD5E1'}`,
-                            background: paymentStatus === 'FULL_PAID' ? '#DCFCE7' : '#FFFFFF',
-                            color: paymentStatus === 'FULL_PAID' ? '#166534' : '#475569',
-                            fontWeight: 800,
-                            fontSize: '12px',
-                            cursor: 'pointer',
-                            textAlign: 'center',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}><CrmIcon name="wallet" size={14} /> Full Fees Paid</div>
-                          <div style={{ fontSize: '10.5px', fontWeight: 500, marginTop: '2px' }}>(100% Complete)</div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPaymentStatus('TOKEN_PAID')}
-                          style={{
-                            padding: '10px 8px',
-                            borderRadius: '8px',
-                            border: `2px solid ${paymentStatus === 'TOKEN_PAID' ? '#2563EB' : '#CBD5E1'}`,
-                            background: paymentStatus === 'TOKEN_PAID' ? '#DBEAFE' : '#FFFFFF',
-                            color: paymentStatus === 'TOKEN_PAID' ? '#1E40AF' : '#475569',
-                            fontWeight: 800,
-                            fontSize: '12px',
-                            cursor: 'pointer',
-                            textAlign: 'center',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}><CrmIcon name="zap" size={14} /> Token Paid</div>
-                          <div style={{ fontSize: '10.5px', fontWeight: 500, marginTop: '2px' }}>(30% Now, 70% Later)</div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPaymentStatus('INSTALLMENTS')}
-                          style={{
-                            padding: '10px 8px',
-                            borderRadius: '8px',
-                            border: `2px solid ${paymentStatus === 'INSTALLMENTS' ? '#0F172A' : '#CBD5E1'}`,
-                            background: paymentStatus === 'INSTALLMENTS' ? '#F1F5F9' : '#FFFFFF',
-                            color: paymentStatus === 'INSTALLMENTS' ? '#0F172A' : '#475569',
-                            fontWeight: 800,
-                            fontSize: '12px',
-                            cursor: 'pointer',
-                            textAlign: 'center',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}><CrmIcon name="calendar" size={14} /> Installments</div>
-                          <div style={{ fontSize: '10.5px', fontWeight: 500, marginTop: '2px' }}>(3-Tier Milestones)</div>
-                        </button>
-                      </div>
-                    </div>
-
-                    {paymentStatus === 'FULL_PAID' && (
-                      <div style={{ background: '#DCFCE7', borderRadius: '8px', padding: '10px 12px', fontSize: '12px', color: '#166534' }}>
-                        <CrmIcon name="check-circle" size={14} color="#166534" /> <strong>100% Full Payment Paid:</strong> ₹{Number(agreedFeeVal || 0).toLocaleString('en-IN')} will be recorded as received. Admission confirmed and receipt will be generated immediately!
-                      </div>
-                    )}
-
-                    {paymentStatus === 'TOKEN_PAID' && (
-                      <div style={{ background: '#EFF6FF', borderRadius: '8px', padding: '10px 12px', fontSize: '12px', color: '#1E40AF' }}>
-                        <CrmIcon name="zap" size={14} color="#1E40AF" /> <strong>30% Token Paid:</strong> ₹{Math.round(Number(agreedFeeVal || 0) * 0.3).toLocaleString('en-IN')} recorded as received today. Remaining 2 term installments will be scheduled.
-                      </div>
-                    )}
-
-                    {paymentStatus === 'INSTALLMENTS' && (
-                      <div style={{ fontSize: '11.5px', color: '#166534' }}>
-                        <div style={{ fontWeight: 700, marginBottom: '4px' }}>3-Tier Milestone Fee Schedule:</div>
-                        <ul style={{ margin: 0, paddingLeft: '16px' }}>
-                          <li>Milestone 1: 30% Token / Confirmation (Immediate)</li>
-                          <li>Milestone 2: 50% Term 2 (After 2 Months)</li>
-                          <li>Milestone 3: 20% Final Clearance (Month 4)</li>
-                        </ul>
-                      </div>
-                    )}
-
-                    {(paymentStatus === 'FULL_PAID' || paymentStatus === 'TOKEN_PAID') && (
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: '8px', marginTop: '2px' }}>
-                        <div>
-                          <label className="form-label" style={{ fontSize: '11.5px', color: '#166534', fontWeight: 700 }}>
-                            Payment Method:
-                          </label>
-                          <select
-                            className="form-control"
-                            value={paymentMode}
-                            onChange={(e) => setPaymentMode(e.target.value)}
-                            style={{ fontSize: '12.5px', fontWeight: 600 }}
-                          >
-                            <option value="UPI">UPI / GPay / PhonePe</option>
-                            <option value="NET_BANKING">Bank Transfer (NEFT/RTGS)</option>
-                            <option value="CASH">Cash Deposit</option>
-                            <option value="CHEQUE">Cheque / DD</option>
-                            <option value="CARD">Debit / Credit Card</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="form-label" style={{ fontSize: '11.5px', color: '#166534', fontWeight: 700 }}>
-                            UTR / Transaction Ref:
-                          </label>
-                          <input
-                            type="text"
-                            className="form-control"
-                            placeholder="e.g. UPI/810422/TXN01"
-                            value={transactionRef}
-                            onChange={(e) => setTransactionRef(e.target.value)}
-                            style={{ fontSize: '12px' }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="form-group">
-                  <label className="form-label">Post-Tour Parent Feedback &amp; Observations *</label>
-                  <textarea
-                    rows={3}
-                    className="form-control"
-                    required
-                    placeholder="Parent liked the campus facilities, hostel food, agreed on payment schedule..."
-                    value={postFeedback}
-                    onChange={(e) => setPostFeedback(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div
-                className="modal-footer"
-                style={{
-                  flexShrink: 0,
-                  borderTop: '1px solid #E2E8F0',
-                  background: '#FFFFFF',
-                  padding: '12px 18px',
-                }}
-              >
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() => setCompletingTour(null)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingFeedback}
-                  className={`btn ${proceedDecision === 'YES' ? 'btn-success' : 'btn-primary'}`}
-                >
-                  {savingFeedback ? 'Saving...' : 'Save Decision & Close Tour'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <PostTourDecisionModal
+          tour={completingTour}
+          onClose={() => setCompletingTour(null)}
+          onCompleted={() => {
+            setCompletingTour(null);
+            fetchTours();
+            onRefresh();
+          }}
+          onShowToast={onShowToast}
+        />
       )}
 
       {/* Manager Manual Google Meet / Zoom Link Modal */}

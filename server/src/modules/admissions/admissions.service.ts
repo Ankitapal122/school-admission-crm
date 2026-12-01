@@ -2196,10 +2196,77 @@ export class AdmissionsService {
       const paymentStatus = String(body.paymentStatus || body.payment_status || 'INSTALLMENTS').toUpperCase();
       const paymentMode = body.paymentMode || body.payment_mode || 'UPI';
       const transactionRef = body.transactionRef || body.transaction_ref || `TXN-${Date.now().toString().slice(-6)}`;
+      const customMilestones = Array.isArray(body.milestones) && body.milestones.length > 0 ? body.milestones : null;
+      const customPayments = Array.isArray(body.payments) ? body.payments : [];
 
-      // Auto-generate 3-tier milestone installment plan (30%, 50%, 20%) or record full/token payment
+      // Auto-generate custom milestones (from Post-Tour Fee Ledger) OR 3-tier milestone installment plan
       if (admissionRecord) {
-        if (paymentStatus === 'FULL_PAID') {
+        if (customMilestones) {
+          await this.prisma.admissionInstallment.deleteMany({
+            where: { admissionId: admissionRecord.id },
+          });
+
+          let totalRecordedPaid = 0;
+          const rowsToCreate = customMilestones.map((m: any, idx: number) => {
+            const mAmount = Math.round(Number(m.amount || (totalFee * (Number(m.pct) || 0)) / 100));
+            const matchingPays = customPayments.filter(
+              (p: any) => p.msId === m.id && !p.reversed && Number(p.amount) > 0,
+            );
+            const paidForMs = customPayments
+              .filter((p: any) => p.msId === m.id)
+              .reduce((acc: number, p: any) => acc + (Number(p.amount) || 0), 0);
+            totalRecordedPaid += Math.max(0, paidForMs);
+            const isPaid = paidForMs >= mAmount && mAmount > 0;
+            const latestPay = matchingPays[matchingPays.length - 1];
+            const parsedMethod = latestPay?.method === 'NEFT / RTGS'
+              ? 'NET_BANKING'
+              : latestPay?.method === 'Cheque'
+              ? 'CHEQUE'
+              : latestPay?.method === 'Cash'
+              ? 'CASH'
+              : latestPay?.method
+              ? 'UPI'
+              : null;
+
+            return {
+              admissionId: admissionRecord.id,
+              installmentNumber: idx + 1,
+              title: String(m.label || `Milestone ${idx + 1}`),
+              percentage: Number(m.pct || 0),
+              amount: mAmount,
+              dueDate: m.due ? new Date(m.due) : new Date(),
+              paidAt: isPaid ? (latestPay?.date ? new Date(latestPay.date) : new Date()) : null,
+              status: isPaid ? 'PAID' : 'PENDING',
+              paymentMode: isPaid ? (parsedMethod || paymentMode) : null,
+              utrNumber: isPaid ? (latestPay?.utr || transactionRef) : null,
+              notes: latestPay
+                ? `Receipt: ${latestPay.receipt || 'N/A'}${latestPay.by ? ` | Received by: ${latestPay.by}` : ''}`
+                : 'Scheduled during post-tour admission confirmation',
+            };
+          });
+
+          await this.prisma.admissionInstallment.createMany({ data: rowsToCreate });
+
+          const allPaid = rowsToCreate.length > 0 && rowsToCreate.every((r: any) => r.status === 'PAID');
+          await this.prisma.admission.update({
+            where: { id: admissionRecord.id },
+            data: {
+              academicYear: body.academicYear || admissionRecord.academicYear || '2026-27',
+              feeAgreed: totalFee,
+              stage: allPaid || totalRecordedPaid > 0 ? 'admission_done' : 'fee_pending',
+              status: allPaid || totalRecordedPaid > 0 ? 'confirmed' : 'selected',
+              subStage: allPaid ? 'C_formalities_done' : 'B_fee_installments',
+              admissionDate: new Date(),
+            },
+          });
+          if (allPaid || totalRecordedPaid > 0) {
+            await this.prisma.lead.update({
+              where: { id: tour.leadId },
+              data: { status: 'admission_done' },
+            }).catch(() => null);
+            await this.commissionsService.generateAdmissionCommissions(admissionRecord.id, actor).catch(() => null);
+          }
+        } else if (paymentStatus === 'FULL_PAID') {
           await this.prisma.admissionInstallment.deleteMany({
             where: { admissionId: admissionRecord.id },
           });

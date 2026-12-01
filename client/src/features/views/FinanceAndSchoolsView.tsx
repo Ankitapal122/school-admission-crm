@@ -2132,6 +2132,7 @@ export function BulkImportModal({
       : 'name,city,board,annualFeeMin,annualFeeMax\nHimalayan Heritage Academy,Dehradun,CBSE,250000,450000'
   );
   const [previewData, setPreviewData] = useState<any>(null);
+  const [uploadedBase64, setUploadedBase64] = useState<string>('');
   const [loading, setLoading] = useState(false);
 
   if (!isOpen) return null;
@@ -2140,13 +2141,15 @@ export function BulkImportModal({
     const file = e.target.files?.[0];
     if (!file) return;
     setFilename(file.name);
+    setPreviewData(null);
     const reader = new FileReader();
     reader.onload = () => {
       if (file.name.toLowerCase().endsWith('.csv')) {
+        setUploadedBase64('');
         setCsvText(String(reader.result || ''));
       } else {
         const b64 = String(reader.result || '').split(',')[1] || '';
-        setPreviewData({ _pendingBase64: b64 });
+        setUploadedBase64(b64);
       }
     };
     if (file.name.toLowerCase().endsWith('.csv')) reader.readAsText(file);
@@ -2157,7 +2160,7 @@ export function BulkImportModal({
     setLoading(true);
     try {
       const payload: any = { entity, filename, mode };
-      if (previewData?._pendingBase64) payload.base64Data = previewData._pendingBase64;
+      if (uploadedBase64) payload.base64Data = uploadedBase64;
       else payload.csvText = csvText;
 
       const res = await apiCall('/settings/import-excel/preview', 'POST', payload);

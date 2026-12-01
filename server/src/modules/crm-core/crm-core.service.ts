@@ -2074,9 +2074,9 @@ export class CrmCoreService implements OnModuleInit {
   // ============================================================================
   private parseUploadToSanitizedRows(fileBuffer: Buffer, fileName: string): any[] {
     const ext = fileName.split('.').pop()?.toLowerCase();
-    if (ext === 'xlsm' || (ext !== 'xlsx' && ext !== 'csv')) {
+    if (ext === 'xlsm' || (ext !== 'xlsx' && ext !== 'xls' && ext !== 'csv')) {
       throw new BadRequestException(
-        `Unsupported file format '.${ext}'. Only safe '.xlsx' and '.csv' files are accepted. '.xlsm' (macro-enabled) files are strictly rejected for security.`,
+        `Unsupported file format '.${ext}'. Only safe '.xlsx', '.xls' and '.csv' files are accepted. '.xlsm' (macro-enabled) files are strictly rejected for security.`,
       );
     }
     if (fileBuffer.length > 10 * 1024 * 1024) {
@@ -2085,19 +2085,55 @@ export class CrmCoreService implements OnModuleInit {
 
     const workbook = XLSX.read(fileBuffer, { type: 'buffer' });
     const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    const rawRows: any[] = XLSX.utils.sheet_to_json(sheet, { defval: '' });
-    if (!rawRows.length) {
+    const matrix: any[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+    if (!matrix.length) {
       throw new BadRequestException('Uploaded file is empty or contains no data rows.');
     }
 
-    return rawRows.map((row) => {
-      const sanitized: any = {};
-      for (const [key, val] of Object.entries(row)) {
-        const cleanVal = typeof val === 'string' ? sanitizeSpreadsheetCell(val) : val;
-        sanitized[key.trim()] = cleanVal;
+    // Auto-detect real header row within top 12 rows (handles title banners / merged headers cleanly)
+    const headerKeywords = [
+      'student', 'parent', 'father', 'mother', 'guardian', 'name',
+      'mobile', 'phone', 'contact', 'whatsapp', 'class', 'grade',
+      'budget', 'city', 'board', 'school', 'email',
+    ];
+    let headerRowIdx = 0;
+    let bestScore = -1;
+    const scanLimit = Math.min(matrix.length, 12);
+    for (let i = 0; i < scanLimit; i++) {
+      const cells = (matrix[i] || []).map((c) => String(c ?? '').trim().toLowerCase()).filter(Boolean);
+      if (cells.length < 2) continue;
+      let score = 0;
+      for (const cell of cells) {
+        if (headerKeywords.some((kw) => cell.includes(kw))) score += 2;
       }
-      return sanitized;
+      if (score > bestScore) {
+        bestScore = score;
+        headerRowIdx = i;
+      }
+    }
+
+    const headers = (matrix[headerRowIdx] || []).map((h, idx) => {
+      const clean = String(h ?? '').trim();
+      return clean || `col_${idx + 1}`;
     });
+
+    const rows: any[] = [];
+    for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+      const arr = matrix[r] || [];
+      const hasAnyValue = arr.some((v) => String(v ?? '').trim() !== '');
+      if (!hasAnyValue) continue;
+      const obj: any = {};
+      headers.forEach((h, idx) => {
+        const val = arr[idx] ?? '';
+        obj[h] = typeof val === 'string' ? sanitizeSpreadsheetCell(val) : val;
+      });
+      rows.push(obj);
+    }
+
+    if (!rows.length) {
+      throw new BadRequestException('Uploaded file contains no data rows below the header.');
+    }
+    return rows;
   }
 
   async previewBulkImport(
@@ -2142,14 +2178,53 @@ export class CrmCoreService implements OnModuleInit {
       schools.forEach((s) => existingSchools.add(s.name.toLowerCase()));
     }
 
+    const pickField = (row: Record<string, any>, patterns: string[]): string => {
+      const entries = Object.entries(row || {});
+      // 1. Exact normalized match first
+      for (const pat of patterns) {
+        const normPat = pat.toLowerCase().replace(/[^a-z0-9]/g, '');
+        for (const [k, v] of entries) {
+          const normKey = String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (normKey === normPat && String(v ?? '').trim() !== '') {
+            return String(v).trim();
+          }
+        }
+      }
+      // 2. Substring match fallback
+      for (const pat of patterns) {
+        const normPat = pat.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (normPat.length < 4) continue;
+        for (const [k, v] of entries) {
+          const normKey = String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (normKey.includes(normPat) && String(v ?? '').trim() !== '') {
+            return String(v).trim();
+          }
+        }
+      }
+      return '';
+    };
+
     sanitizedRows.forEach((row, idx) => {
       const rowNum = idx + 2;
       try {
         if (entity === 'leads') {
-          const studentName = row['Student Name'] || row['studentName'] || row['student_name'];
-          const mobile = row['Mobile'] || row['parentPhone'] || row['mobile_primary'] || row['Phone'];
-          const grade = row['Class'] || row['Grade'] || row['applyingForGrade'] || row['applying_for_grade'] || 'Class 6';
-          if (!studentName) throw new Error('Missing Student Name');
+          const rawStudentName = pickField(row, [
+            'studentName', 'student_name', 'Student Name', 'Child Name', 'Student', 'Candidate Name', 'Name',
+          ]);
+          const rawParentName = pickField(row, [
+            'parentName', 'parent_name', 'Parent Name', "Father's Name", 'Father Name', 'Guardian Name', "Mother's Name", 'Mother Name', 'Parent',
+          ]);
+          const mobile = pickField(row, [
+            'mobile', 'parentPhone', 'mobile_primary', 'Phone', 'Mobile Number', 'Phone Number', 'Contact Number', 'Contact',
+            'Parent Mobile', 'Father Mobile', 'Guardian Mobile', 'WhatsApp', 'WhatsApp Number',
+          ]);
+          const grade = pickField(row, [
+            'admissionClass', 'applyingForGrade', 'applying_for_grade', 'Class', 'Grade', 'Applying Class', 'Admission Class',
+          ]) || 'Class 6';
+
+          // Support parent-only sheets gracefully (if Student Name is blank but Parent Name exists)
+          const studentName = rawStudentName || (rawParentName ? `${rawParentName} (Student)` : '');
+          if (!studentName) throw new Error('Missing Student / Parent Name');
           if (!mobile) throw new Error('Missing Mobile Number');
           const cleanPhone = normalizeIndianPhone(String(mobile));
           if (!cleanPhone || cleanPhone.replace(/\D/g, '').length < 10) {
@@ -2160,15 +2235,15 @@ export class CrmCoreService implements OnModuleInit {
           const item = {
             rowNumber: rowNum,
             studentName: String(studentName).trim(),
-            parentName: row['Parent Name'] || row['parentName'] || row['parent_name'] || `${studentName} Parent`,
+            parentName: rawParentName || `${studentName} Parent`,
             parentPhone: cleanPhone,
-            parentEmail: row['Email'] || row['parentEmail'] || row['email'] || '',
+            parentEmail: pickField(row, ['parentEmail', 'Email', 'Email ID', 'Parent Email']),
             applyingForGrade: String(grade),
             classGrade,
-            city: row['City'] || row['city'] || row['city_resident'] || 'Dehradun',
-            preferredLocation: row['Preferred City'] || row['preferredLocation'] || row['city_preferred'] || 'Dehradun',
-            annualBudget: row['Budget'] || row['annualBudget'] || '₹6L - ₹10L',
-            preferredBoard: row['Board'] || row['preferredBoard'] || 'CBSE',
+            city: pickField(row, ['city', 'City', 'city_resident', 'Location', 'Address']) || 'Dehradun',
+            preferredLocation: pickField(row, ['preferredLocation', 'Preferred City', 'city_preferred', 'Preferred Location']) || 'Dehradun',
+            annualBudget: pickField(row, ['annualBudget', 'Budget', 'Annual Budget', 'Fee Budget']) || '₹6L - ₹10L',
+            preferredBoard: pickField(row, ['preferredBoard', 'Board', 'Preferred Board']) || 'CBSE',
             leadSource: 'excel_import',
           };
           if (existingPhones.has(dupKey)) {
@@ -2183,23 +2258,23 @@ export class CrmCoreService implements OnModuleInit {
             validRows.push(item);
           }
         } else {
-          const name = row['School Name'] || row['name'];
-          const city = row['City'] || row['city'];
+          const name = pickField(row, ['School Name', 'schoolName', 'name']);
+          const city = pickField(row, ['City', 'city', 'Location']);
           if (!name) throw new Error('Missing School Name');
           if (!city) throw new Error('Missing City');
           const item = {
             rowNumber: rowNum,
             name: String(name).trim(),
             city: String(city).trim(),
-            state: row['State'] || row['state'] || 'Uttarakhand',
-            board: row['Board'] || row['board'] || 'CBSE',
-            genderType: row['Gender Type'] || row['type'] || 'co_ed',
-            category: row['Category'] || row['category'] || 'boarding',
-            minFeeAnnual: Number(row['Min Fee'] || row['minFeeAnnual'] || 350000),
-            maxFeeAnnual: Number(row['Max Fee'] || row['maxFeeAnnual'] || 700000),
-            defaultCommission: Number(row['Company Commission'] || row['defaultCommission'] || 35000),
-            jrCommission: Number(row['Jr Commission'] || row['jrCommission'] || 5000),
-            srCommission: Number(row['Sr Commission'] || row['srCommission'] || 7000),
+            state: pickField(row, ['State', 'state']) || 'Uttarakhand',
+            board: pickField(row, ['Board', 'board']) || 'CBSE',
+            genderType: pickField(row, ['Gender Type', 'genderType', 'type']) || 'co_ed',
+            category: pickField(row, ['Category', 'category']) || 'boarding',
+            minFeeAnnual: Number(pickField(row, ['Min Fee', 'minFeeAnnual']) || 350000),
+            maxFeeAnnual: Number(pickField(row, ['Max Fee', 'maxFeeAnnual']) || 700000),
+            defaultCommission: Number(pickField(row, ['Company Commission', 'defaultCommission']) || 35000),
+            jrCommission: Number(pickField(row, ['Jr Commission', 'jrCommission']) || 5000),
+            srCommission: Number(pickField(row, ['Sr Commission', 'srCommission']) || 7000),
           };
           if (existingSchools.has(item.name.toLowerCase())) {
             duplicateRows.push(item);
