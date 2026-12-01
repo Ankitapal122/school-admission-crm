@@ -147,7 +147,7 @@ export function VirtualTourManager({
       onShowToast(
         proceedDecision === 'YES'
           ? paymentStatus === 'FULL_PAID'
-            ? 'Tour completed! Full fee payment recorded & admission confirmed! 🎉'
+            ? 'Tour completed! Full fee payment recorded & admission confirmed!'
             : paymentStatus === 'TOKEN_PAID'
             ? 'Tour completed! Token fee recorded & remaining installments scheduled.'
             : 'Tour completed! Admission confirmed & 3-Tier Milestone Fee Installment plan generated.'
@@ -524,7 +524,7 @@ export function VirtualTourManager({
                         fontSize: '11.5px',
                       }}
                     >
-                      ⚠️ Google Meet / Zoom link pending — please share manually
+                      <CrmIcon name="alert" size={13} color="#B45309" /> Google Meet / Zoom link pending — please share manually
                     </div>
                   ) : null}
                 </div>
@@ -957,7 +957,7 @@ export function VirtualTourManager({
                             textAlign: 'center',
                           }}
                         >
-                          <div>💰 Full Fees Paid</div>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}><CrmIcon name="wallet" size={14} /> Full Fees Paid</div>
                           <div style={{ fontSize: '10.5px', fontWeight: 500, marginTop: '2px' }}>(100% Complete)</div>
                         </button>
                         <button
@@ -975,7 +975,7 @@ export function VirtualTourManager({
                             textAlign: 'center',
                           }}
                         >
-                          <div>⚡ Token Paid</div>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}><CrmIcon name="zap" size={14} /> Token Paid</div>
                           <div style={{ fontSize: '10.5px', fontWeight: 500, marginTop: '2px' }}>(30% Now, 70% Later)</div>
                         </button>
                         <button
@@ -993,7 +993,7 @@ export function VirtualTourManager({
                             textAlign: 'center',
                           }}
                         >
-                          <div>📅 Installments</div>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}><CrmIcon name="calendar" size={14} /> Installments</div>
                           <div style={{ fontSize: '10.5px', fontWeight: 500, marginTop: '2px' }}>(3-Tier Milestones)</div>
                         </button>
                       </div>
@@ -1001,13 +1001,13 @@ export function VirtualTourManager({
 
                     {paymentStatus === 'FULL_PAID' && (
                       <div style={{ background: '#DCFCE7', borderRadius: '8px', padding: '10px 12px', fontSize: '12px', color: '#166534' }}>
-                        ✅ <strong>100% Full Payment Paid:</strong> ₹{Number(agreedFeeVal || 0).toLocaleString('en-IN')} will be recorded as received. Admission confirmed and receipt will be generated immediately!
+                        <CrmIcon name="check-circle" size={14} color="#166534" /> <strong>100% Full Payment Paid:</strong> ₹{Number(agreedFeeVal || 0).toLocaleString('en-IN')} will be recorded as received. Admission confirmed and receipt will be generated immediately!
                       </div>
                     )}
 
                     {paymentStatus === 'TOKEN_PAID' && (
                       <div style={{ background: '#EFF6FF', borderRadius: '8px', padding: '10px 12px', fontSize: '12px', color: '#1E40AF' }}>
-                        🔹 <strong>30% Token Paid:</strong> ₹{Math.round(Number(agreedFeeVal || 0) * 0.3).toLocaleString('en-IN')} recorded as received today. Remaining 2 term installments will be scheduled.
+                        <CrmIcon name="zap" size={14} color="#1E40AF" /> <strong>30% Token Paid:</strong> ₹{Math.round(Number(agreedFeeVal || 0) * 0.3).toLocaleString('en-IN')} recorded as received today. Remaining 2 term installments will be scheduled.
                       </div>
                     )}
 

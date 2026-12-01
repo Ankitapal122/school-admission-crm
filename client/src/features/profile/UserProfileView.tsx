@@ -280,7 +280,7 @@ export function UserProfileView({
                     textTransform: 'uppercase',
                   }}
                 >
-                  🟢 {displayStatus}
+                  <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#22C55E', marginRight: 5 }} /> {displayStatus}
                 </span>
                 <span
                   style={{
@@ -676,7 +676,7 @@ export function UserProfileView({
               lineHeight: 1.5,
             }}
           >
-            🔒 <strong>Account Security Tip:</strong> Never share your password or OTP with anyone. Your session will remain valid on this device for 7 days.
+            <CrmIcon name="lock" size={13} color="#475569" /> <strong>Account Security Tip:</strong> Never share your password or OTP with anyone. Your session will remain valid on this device for 7 days.
           </div>
         </div>
       </div>

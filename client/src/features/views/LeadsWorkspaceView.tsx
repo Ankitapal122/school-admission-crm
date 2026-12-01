@@ -565,7 +565,7 @@ export function LeadsView({
                                 onShowToast('Parent mobile number not found.', 'danger');
                                 return;
                               }
-                              const tpl = `Hello ${l.fatherName || l.parentName || 'Parent'}! 👋 Welcome to *BoardingEdu*.\n\nWe have received your admission inquiry for *${l.studentName}* (${l.admissionClass || l.applyingForGrade || 'Class 6'}, Board: ${l.board || l.preferredBoard || 'CBSE'}, Budget: ₹${Number(l.budgetMax || 450000).toLocaleString('en-IN')}).\n\nOur counselling team will share the shortlisted boarding schools, fee structure, and brochures with you right here on WhatsApp. Please reply *YES* to receive the school details! 😊\n\nWarm Regards,\nBoardingEdu – School Admission Counselling Team`;
+                              const tpl = `Hello ${l.fatherName || l.parentName || 'Parent'}! Welcome to *BoardingEdu*.\n\nWe have received your admission inquiry for *${l.studentName}* (${l.admissionClass || l.applyingForGrade || 'Class 6'}, Board: ${l.board || l.preferredBoard || 'CBSE'}, Budget: ₹${Number(l.budgetMax || 450000).toLocaleString('en-IN')}).\n\nOur counselling team will share the shortlisted boarding schools, fee structure, and brochures with you right here on WhatsApp. Please reply *YES* to receive the school details!\n\nWarm Regards,\nBoardingEdu – School Admission Counselling Team`;
                               // 1. If CRM WhatsApp Bot is connected, send directly with ZERO pop-up!
                               try {
                                 const botRes = await apiCall('/whatsapp/bot/counsellor/send', 'POST', {
@@ -1077,15 +1077,17 @@ export function LeadsView({
                       type="button"
                       className={`btn btn-sm ${callFbGenuine ? 'btn-success' : 'btn-outline'}`}
                       onClick={() => setCallFbGenuine(true)}
+                      style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
                     >
-                      ✅ Genuine — Forward to Manager
+                      <CrmIcon name="check-circle" size={14} /> Genuine — Forward to Manager
                     </button>
                     <button
                       type="button"
                       className={`btn btn-sm ${!callFbGenuine ? 'btn-danger' : 'btn-outline'}`}
                       onClick={() => setCallFbGenuine(false)}
+                      style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
                     >
-                      ❌ Not Genuine / Follow-up
+                      <CrmIcon name="x-circle" size={14} /> Not Genuine / Follow-up
                     </button>
                   </div>
                 </div>
@@ -1305,7 +1307,7 @@ function LeadDetailModal({
 
   // Communications & Verification
   const [waMessage, setWaMessage] = useState(
-    `Hello ${lead.fatherName || lead.parentName || 'Parent'}! 👋 Welcome to *BoardingEdu*.\n\nWe have received your admission inquiry for *${lead.studentName}* (${lead.admissionClass || lead.applyingForGrade || 'Class 6'}, Board: ${lead.board || lead.preferredBoard || 'CBSE'}, Budget: ₹${Number(lead.budgetMax || 450000).toLocaleString('en-IN')}).\n\nOur counselling team will share the shortlisted boarding schools, fee structure, and brochures with you right here on WhatsApp. Please reply *YES* to receive the school details! 😊\n\nWarm Regards,\nBoardingEdu – School Admission Counselling Team`
+    `Hello ${lead.fatherName || lead.parentName || 'Parent'}! Welcome to *BoardingEdu*.\n\nWe have received your admission inquiry for *${lead.studentName}* (${lead.admissionClass || lead.applyingForGrade || 'Class 6'}, Board: ${lead.board || lead.preferredBoard || 'CBSE'}, Budget: ₹${Number(lead.budgetMax || 450000).toLocaleString('en-IN')}).\n\nOur counselling team will share the shortlisted boarding schools, fee structure, and brochures with you right here on WhatsApp. Please reply *YES* to receive the school details!\n\nWarm Regards,\nBoardingEdu – School Admission Counselling Team`
   );
   const [callOutcome, setCallOutcome] = useState('Connected - Interested');
   const [callNotes, setCallNotes] = useState('');

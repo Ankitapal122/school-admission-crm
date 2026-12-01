@@ -1173,7 +1173,7 @@ export function AIView({
     selectedSchools.forEach((s: any, idx: number) => {
       const minFee = Number(s.minFeeAnnual || s.annualFeeMin || 0).toLocaleString('en-IN');
       const maxFee = Number(s.maxFeeAnnual || s.annualFeeMax || 0).toLocaleString('en-IN');
-      msg += `${idx + 1}. *${s.name}*\n   📍 ${s.city || city}, ${s.state || 'Uttarakhand'} | ${s.board || board}\n   💰 Annual Fee: ₹${minFee} - ₹${maxFee}\n   🎯 Match Score: ${Math.round(Number(s.matchScore || 90))}%\n\n`;
+      msg += `${idx + 1}. *${s.name}*\n   • Location: ${s.city || city}, ${s.state || 'Uttarakhand'} | ${s.board || board}\n   • Annual Fee: ₹${minFee} - ₹${maxFee}\n   • Match Score: ${Math.round(Number(s.matchScore || 90))}%\n\n`;
     });
     msg += `Please reply with the school name or number to receive the full brochure, fee breakdown, or schedule a campus visit.\n\nWarm regards,\n*BoardingEdu Admissions Team*`;
 

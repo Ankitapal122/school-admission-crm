@@ -106,7 +106,7 @@ export default function WhatsAppBotModal({
           s.sports && s.sports.length > 0
             ? s.sports.slice(0, 3).join(', ')
             : 'Hostel, Sports, Swimming';
-        list += `\n${idx + 1}. 🏫 *${s.name}* (${s.city || 'Uttarakhand'})\n   • Board: ${s.board || 'CBSE'}\n   • Annual Fee: ${feeStr}\n   • Key Highlights: ${facilities}\n`;
+        list += `\n${idx + 1}. *${s.name}* (${s.city || 'Uttarakhand'})\n   • Board: ${s.board || 'CBSE'}\n   • Annual Fee: ${feeStr}\n   • Key Highlights: ${facilities}\n`;
       });
 
       const greeting = student.trim()
@@ -115,7 +115,7 @@ export default function WhatsAppBotModal({
 
       const sender = user?.fullName || 'Senior Manager';
       const senderNum = botStatus?.phone || manualPhone || '7249417658';
-      const msg = `Hello! 🙏\n\n${greeting}\n\nI am ${sender} (${roleTitle}) from the BoardingEdu Admission Counselling Team.\n\nBased on your annual budget of ₹${(budget / 100000).toFixed(1)} Lakhs, here are Uttarakhand's top verified boarding schools:\n${list}\nWould you like to schedule an Online Live Zoom Tour or book an in-person physical campus visit to these schools?\n\nWarm Regards,\n${sender}\nBoardingEdu Partner\nWhatsApp / Call: +91 ${senderNum}`;
+      const msg = `Hello!\n\n${greeting}\n\nI am ${sender} (${roleTitle}) from the BoardingEdu Admission Counselling Team.\n\nBased on your annual budget of ₹${(budget / 100000).toFixed(1)} Lakhs, here are Uttarakhand's top verified boarding schools:\n${list}\nWould you like to schedule an Online Live Zoom Tour or book an in-person physical campus visit to these schools?\n\nWarm Regards,\n${sender}\nBoardingEdu Partner\nWhatsApp / Call: +91 ${senderNum}`;
 
       setBudgetMessage(msg);
     } catch {

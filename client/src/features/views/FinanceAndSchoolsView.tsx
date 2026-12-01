@@ -1048,9 +1048,9 @@ export function CommissionsView({
               <button
                 type="button"
                 onClick={() => setDetailsModalItem(null)}
-                style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: '14px' }}
+                style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: '14px', display: 'inline-flex', alignItems: 'center' }}
               >
-                ✕
+                <CrmIcon name="x" size={15} />
               </button>
             </div>
             <div style={{ fontSize: '12.5px', display: 'flex', flexDirection: 'column', gap: '8px', color: '#334155' }}>

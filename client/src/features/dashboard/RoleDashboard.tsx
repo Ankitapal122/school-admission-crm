@@ -635,7 +635,7 @@ export default function RoleDashboard({
                     }
                   }}
                 >
-                  👔 Managers Dashboard ({adminManagerList.length})
+                  <CrmIcon name="briefcase" size={14} /> Managers Dashboard ({adminManagerList.length})
                 </button>
                 <button
                   type="button"
@@ -658,7 +658,7 @@ export default function RoleDashboard({
                     }
                   }}
                 >
-                  🎧 Counsellors Dashboard ({adminCounsellorList.length})
+                  <CrmIcon name="headphones" size={14} /> Counsellors Dashboard ({adminCounsellorList.length})
                 </button>
               </div>
             </div>
@@ -5134,7 +5134,7 @@ export default function RoleDashboard({
                         textDecoration: 'underline',
                       }}
                     >
-                      {showCustomOutcomeInput ? '✕ Cancel' : '+ Add Custom Option'}
+                      {showCustomOutcomeInput ? <><CrmIcon name="x" size={12} /> Cancel</> : '+ Add Custom Option'}
                     </button>
                   </div>
 
@@ -5156,7 +5156,7 @@ export default function RoleDashboard({
                       </option>
                     ))}
                     <option value="__ADD_CUSTOM__" style={{ color: '#2563EB', fontWeight: 700 }}>
-                      ➕ + Add Other / Custom Outcome (Manual)...
+                      + Add Other / Custom Outcome (Manual)...
                     </option>
                   </select>
 
@@ -5174,8 +5174,8 @@ export default function RoleDashboard({
                         gap: '6px',
                       }}
                     >
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#1E40AF' }}>
-                        ✍️ Manual Call Outcome (Custom Name):
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#1E40AF', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                        <CrmIcon name="edit" size={13} /> Manual Call Outcome (Custom Name):
                       </div>
                       <div style={{ display: 'flex', gap: '6px' }}>
                         <input
@@ -5303,11 +5303,11 @@ export default function RoleDashboard({
                 {/* Record Parent Feedback & Conversation */}
                 <div className="form-group" style={{ margin: 0 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                    <label className="form-label" style={{ fontSize: '12px', fontWeight: 800, color: '#1E3A8A', margin: 0 }}>
-                      📝 Record Parent Feedback &amp; Conversation *
+                    <label className="form-label" style={{ fontSize: '12px', fontWeight: 800, color: '#1E3A8A', margin: 0, display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                      <CrmIcon name="clipboard" size={13} /> Record Parent Feedback &amp; Conversation *
                     </label>
-                    <span style={{ fontSize: '11px', color: '#15803D', fontWeight: 700, background: '#DCFCE7', padding: '2px 8px', borderRadius: '12px' }}>
-                      👤 Will record under: {callParentName.trim() || 'Parent'}
+                    <span style={{ fontSize: '11px', color: '#15803D', fontWeight: 700, background: '#DCFCE7', padding: '2px 8px', borderRadius: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <CrmIcon name="user" size={12} /> Will record under: {callParentName.trim() || 'Parent'}
                     </span>
                   </div>
                   <textarea
@@ -5320,7 +5320,7 @@ export default function RoleDashboard({
                     style={{ fontSize: '12.5px', lineHeight: 1.4 }}
                   />
                   <div style={{ fontSize: '11px', color: '#64748B', marginTop: '3px' }}>
-                    ✅ This feedback will be permanently logged in the Lead Timeline &amp; History under <strong>{callParentName.trim() || selectedLeadForCall.parentName || 'Parent'}</strong>.
+                    <CrmIcon name="check-circle" size={13} color="#16A34A" /> This feedback will be permanently logged in the Lead Timeline &amp; History under <strong>{callParentName.trim() || selectedLeadForCall.parentName || 'Parent'}</strong>.
                   </div>
                 </div>
 

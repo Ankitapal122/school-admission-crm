@@ -21,9 +21,12 @@ client/playwright-report/
 client/test-results/
 # Local documentation & screenshots (never push to GitHub)
 PROJECT_DOCUMENTATION.html
+PROJECT_DOCUMENTATION.pdf
 CRM_COMPLETE_DOCUMENTATION.html
+CRM_COMPLETE_DOCUMENTATION.pdf
 BoardingEdu_CRM_*.html
 BoardingEdu_CRM_*.md
+BoardingEdu_CRM_*.pdf
 docs/screenshots/
 data/
 

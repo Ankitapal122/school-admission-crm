@@ -226,22 +226,22 @@ export default function LeadReportModal({
     const isOnline = visitMode === 'ONLINE_ZOOM';
 
     const msg = isOnline
-      ? `Hello ${lead.fatherName || lead.parentName || 'Parent'}! 👋\n\n` +
-        `Your *Online Virtual Campus Tour* for *${sc.name}* (${lead.studentName || 'Student'}) is confirmed! 🎥\n\n` +
-        `📅 *Date:* ${dateLabel}\n` +
-        `⏰ *Time Slot:* ${slotLabel} IST\n` +
-        `👨‍💼 *Manager:* ${mgrName} (BoardingEdu)\n` +
-        `🔗 *Meeting Link:* ${visitMeetingLink}\n\n` +
-        `📆 *Add to Google Calendar:*\n${gcalUrl}\n\n` +
-        `We look forward to showing you the classrooms, hostels & admission details live! 😊`
-      : `Hello ${lead.fatherName || lead.parentName || 'Parent'}! 👋\n\n` +
-        `Your *Offline Physical Campus Visit* for *${sc.name}* (${lead.studentName || 'Student'}) is confirmed! 🏫\n\n` +
-        `📅 *Date:* ${dateLabel}\n` +
-        `⏰ *Time Slot:* ${slotLabel} IST\n` +
-        `👨‍💼 *Manager:* ${mgrName} (BoardingEdu)\n` +
-        `📍 *Campus Location:* https://maps.google.com/?q=${encodeURIComponent(`${sc.name}, ${sc.city || ''}`)}\n\n` +
-        `📆 *Add to Google Calendar:*\n${gcalUrl}\n\n` +
-        `We look forward to welcoming you at the campus! 😊`;
+      ? `Hello ${lead.fatherName || lead.parentName || 'Parent'}!\n\n` +
+        `Your *Online Virtual Campus Tour* for *${sc.name}* (${lead.studentName || 'Student'}) is confirmed!\n\n` +
+        `• *Date:* ${dateLabel}\n` +
+        `• *Time Slot:* ${slotLabel} IST\n` +
+        `• *Manager:* ${mgrName} (BoardingEdu)\n` +
+        `• *Meeting Link:* ${visitMeetingLink}\n\n` +
+        `*Add to Google Calendar:*\n${gcalUrl}\n\n` +
+        `We look forward to showing you the classrooms, hostels & admission details live!`
+      : `Hello ${lead.fatherName || lead.parentName || 'Parent'}!\n\n` +
+        `Your *Offline Physical Campus Visit* for *${sc.name}* (${lead.studentName || 'Student'}) is confirmed!\n\n` +
+        `• *Date:* ${dateLabel}\n` +
+        `• *Time Slot:* ${slotLabel} IST\n` +
+        `• *Manager:* ${mgrName} (BoardingEdu)\n` +
+        `• *Campus Location:* https://maps.google.com/?q=${encodeURIComponent(`${sc.name}, ${sc.city || ''}`)}\n\n` +
+        `*Add to Google Calendar:*\n${gcalUrl}\n\n` +
+        `We look forward to welcoming you at the campus!`;
 
     window.open(`https://wa.me/91${cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank');
   };
@@ -486,16 +486,14 @@ export default function LeadReportModal({
     const board = lead.board || lead.preferredBoard || 'CBSE';
     const counsellorName = user?.fullName || 'Rahul Sharma';
 
-    const numbersCircle = ['❶', '❷', '❸', '❹', '❺', '❻', '❼', '❽'];
     const activeList = (schoolsToSend && schoolsToSend.length > 0) ? schoolsToSend : getActiveSchoolsForWhatsApp();
 
     const schoolLines = activeList.map((item, idx) => {
       const s = item.school || item;
-      const num = numbersCircle[idx] || `${idx + 1}.`;
-      return `${num} ${s.name} – ${formatSchoolFee(s)}`;
+      return `${idx + 1}. ${s.name} – ${formatSchoolFee(s)}`;
     }).join('\n');
 
-    return `Hello ${parentName}! 👋 Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${studentName} (${classGrade} – ${board})*, our counselling team has shortlisted the following boarding schools for admission:\n\n🏫 *Recommended Schools & Fee Structure*\n\n${schoolLines}\n\nOur team has carefully shortlisted these options to help you find a suitable school for ${studentName}.\n\n*Would you like to know more about these schools, their facilities, admission process and fee structure?*\n\nWe would be happy to assist you! 😊\n\nWarm Regards,\n*${counsellorName}*\nBoardingEdu – School Admission Counselling Team`;
+    return `Hello ${parentName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${studentName} (${classGrade} – ${board})*, our counselling team has shortlisted the following boarding schools for admission:\n\n*Recommended Schools & Fee Structure*\n\n${schoolLines}\n\nOur team has carefully shortlisted these options to help you find a suitable school for ${studentName}.\n\n*Would you like to know more about these schools, their facilities, admission process and fee structure?*\n\nWe would be happy to assist you!\n\nWarm Regards,\n*${counsellorName}*\nBoardingEdu – School Admission Counselling Team`;
   };
 
   // Generate Translated Message (English, Hindi, Gujarati, Marathi, Bengali, Punjabi, Telugu, Tamil, Hinglish)
@@ -511,7 +509,6 @@ export default function LeadReportModal({
     const board = lead.board || lead.preferredBoard || 'CBSE';
     const counsellorName = user?.fullName || 'राहुल शर्मा';
 
-    const numbersCircle = ['❶', '❷', '❸', '❹', '❺', '❻', '❼', '❽'];
     const formatFeeLang = (s: any, l: string) => {
       const fee = formatSchoolFee(s);
       if (l === 'hi' || l === 'mr' || l === 'pa') return fee.replace(/Lakh/gi, 'लाख').replace(/L\b/g, ' लाख');
@@ -526,36 +523,35 @@ export default function LeadReportModal({
 
     const schoolLines = activeList.map((item, idx) => {
       const s = item.school || item;
-      const num = numbersCircle[idx] || `${idx + 1}.`;
-      return `${num} ${s.name} – ${formatFeeLang(s, lang)}`;
+      return `${idx + 1}. ${s.name} – ${formatFeeLang(s, lang)}`;
     }).join('\n');
 
     if (lang === 'hi') {
-      return `नमस्ते ${parentName} जी 🙏\nBoardingEdu की ओर से शुभकामनाएं!\n\nआपके बच्चे (${studentName}, कक्षा ${cleanGradeNum} – ${board}) के लिए, हमने निम्नलिखित आवासीय विद्यालयों को प्रवेश के लिए चुना है:\n\n🏫 *अनुशंसित विद्यालय और शुल्क विवरण*\n\n${schoolLines}\n\nहमारी टीम ने ${studentName} के लिए सर्वोत्तम विद्यालय खोजने हेतु इन विकल्पों को सावधानीपूर्वक चुना है।\n\n*क्या आप इन विद्यालयों, इनकी सुविधाओं, प्रवेश प्रक्रिया और शुल्क विवरण के बारे में और जानकारी चाहेंगे?*\n\nहमें खुशी होगी आपकी सहायता करने में! 😊\n\nसादर,\n*${counsellorName}*\nBoardingEdu – स्कूल प्रवेश परामर्श टीम`;
+      return `नमस्ते ${parentName} जी,\nBoardingEdu की ओर से शुभकामनाएं!\n\nआपके बच्चे (${studentName}, कक्षा ${cleanGradeNum} – ${board}) के लिए, हमने निम्नलिखित आवासीय विद्यालयों को प्रवेश के लिए चुना है:\n\n*अनुशंसित विद्यालय और शुल्क विवरण*\n\n${schoolLines}\n\nहमारी टीम ने ${studentName} के लिए सर्वोत्तम विद्यालय खोजने हेतु इन विकल्पों को सावधानीपूर्वक चुना है।\n\n*क्या आप इन विद्यालयों, इनकी सुविधाओं, प्रवेश प्रक्रिया और शुल्क विवरण के बारे में और जानकारी चाहेंगे?*\n\nहमें खुशी होगी आपकी सहायता करने में!\n\nसादर,\n*${counsellorName}*\nBoardingEdu – स्कूल प्रवेश परामर्श टीम`;
     }
 
     if (lang === 'gu') {
-      return `નમસ્તે ${parentName} જી 🙏\nBoardingEdu તરફથી શુભેચ્છાઓ!\n\n${studentName} (ધોરણ ${cleanGradeNum} – ${board}) માટે અમારી કાઉન્સેલિંગ ટીમે એડમિશન માટે નીચે મુજબની બોર્ડિંગ સ્કૂલો પસંદ કરી છે:\n\n🏫 *ભલામણ કરેલ શાળાઓ અને ફીનું માળખું*\n\n${schoolLines}\n\nશું તમે આ શાળાઓ, તેમની સુવિધાઓ, પ્રવેશ પ્રક્રિયા અને ફી માળખા વિશે વધુ જાણવા માંગો છો?\n\nઅમને તમારી મદદ કરવામાં આનંદ થશે! 😊\n\nસાદર,\n*${counsellorName}*\nBoardingEdu – શાળા પ્રવેશ પરામર્શ ટીમ`;
+      return `નમસ્તે ${parentName} જી,\nBoardingEdu તરફથી શુભેચ્છાઓ!\n\n${studentName} (ધોરણ ${cleanGradeNum} – ${board}) માટે અમારી કાઉન્સેલિંગ ટીમે એડમિશન માટે નીચે મુજબની બોર્ડિંગ સ્કૂલો પસંદ કરી છે:\n\n*ભલામણ કરેલ શાળાઓ અને ફીનું માળખું*\n\n${schoolLines}\n\nશું તમે આ શાળાઓ, તેમની સુવિધાઓ, પ્રવેશ પ્રક્રિયા અને ફી માળખા વિશે વધુ જાણવા માંગો છો?\n\nઅમને તમારી મદદ કરવામાં આનંદ થશે!\n\nસાદર,\n*${counsellorName}*\nBoardingEdu – શાળા પ્રવેશ પરામર્શ ટીમ`;
     }
 
     if (lang === 'mr') {
-      return `नमस्ते ${parentName} जी 🙏\nBoardingEdu कडून मनःपूर्वक शुभेच्छा!\n\n${studentName} (इयत्ता ${cleanGradeNum} – ${board}) च्या प्रवेशासाठी आमच्या समुपदेशन संघाने खालील बोर्डिंग शाळा निवडल्या आहेत:\n\n🏫 *शिफारस केलेल्या शाळा आणि फी रचना*\n\n${schoolLines}\n\nतुम्हाला या शाळा, त्यांच्या सुविधा, प्रवेश प्रक्रिया आणि फी रचनेबद्दल अधिक माहिती हवी आहे का?\n\nआम्हाला तुम्हाला मदत करण्यास आनंद होईल! 😊\n\nसादर,\n*${counsellorName}*\nBoardingEdu – शाळा प्रवेश समुपदेशन संघ`;
+      return `नमस्ते ${parentName} जी,\nBoardingEdu कडून मनःपूर्वक शुभेच्छा!\n\n${studentName} (इयत्ता ${cleanGradeNum} – ${board}) च्या प्रवेशासाठी आमच्या समुपदेशन संघाने खालील बोर्डिंग शाळा निवडल्या आहेत:\n\n*शिफारस केलेल्या शाळा आणि फी रचना*\n\n${schoolLines}\n\nतुम्हाला या शाळा, त्यांच्या सुविधा, प्रवेश प्रक्रिया आणि फी रचनेबद्दल अधिक माहिती हवी आहे का?\n\nआम्हाला तुम्हाला मदत करण्यास आनंद होईल!\n\nसादर,\n*${counsellorName}*\nBoardingEdu – शाळा प्रवेश समुपदेशन संघ`;
     }
 
     if (lang === 'bn') {
-      return `নমস্কার ${parentName} বাবু 🙏\nBoardingEdu-এর পক্ষ থেকে শুভেচ্ছা!\n\n${studentName} (শ্রেণী ${cleanGradeNum} – ${board})-এর ভর্তির জন্য আমাদের কাউন্সেলিং টিম নিম্নলিখিত বোর্ডিং স্কুলগুলি শর্টলিস্ট করেছে:\n\n🏫 *প্রস্তাবিত স্কুল ও ফি কাঠামো*\n\n${schoolLines}\n\nআপনি কি এই স্কুলগুলি, এদের সুবিধা, ভর্তি প্রক্রিয়া এবং ফি কাঠামো সম্পর্কে আরও জানতে চান?\n\nআমরা আপনাকে সাহায্য করতে পেরে আনন্দিত হব! 😊\n\nবিনীত,\n*${counsellorName}*\nBoardingEdu – স্কুল ভর্তি কাউন্সেলিং দল`;
+      return `নমস্কার ${parentName} বাবু,\nBoardingEdu-এর পক্ষ থেকে শুভেচ্ছা!\n\n${studentName} (শ্রেণী ${cleanGradeNum} – ${board})-এর ভর্তির জন্য আমাদের কাউন্সেলিং টিম নিম্নলিখিত বোর্ডিং স্কুলগুলি শর্টলিস্ট করেছে:\n\n*প্রস্তাবিত স্কুল ও ফি কাঠামো*\n\n${schoolLines}\n\nআপনি কি এই স্কুলগুলি, এদের সুবিধা, ভর্তি প্রক্রিয়া এবং ফি কাঠামো সম্পর্কে আরও জানতে চান?\n\nআমরা আপনাকে সাহায্য করতে পেরে আনন্দিত হব!\n\nবিনীত,\n*${counsellorName}*\nBoardingEdu – স্কুল ভর্তি কাউন্সেলিং দল`;
     }
 
     if (lang === 'pa') {
-      return `ਸਤਿ ਸ਼੍ਰੀ ਅਕਾਲ ${parentName} ਜੀ 🙏\nBoardingEdu ਵੱਲੋਂ ਸ਼ੁਭਕਾਮਨਾਵਾਂ!\n\n${studentName} (ਜਮਾਤ ${cleanGradeNum} – ${board}) ਦੇ ਦਾਖਲੇ ਲਈ ਸਾਡੀ ਕਾਉਂਸਲਿੰਗ ਟੀਮ ਨੇ ਇਹ ਬੋਰਡਿੰਗ ਸਕੂਲ ਚੁਣੇ ਹਨ:\n\n🏫 *ਸਿਫ਼ਾਰਸ਼ ਕੀਤੇ ਸਕੂਲ ਅਤੇ ਫੀਸ ਢਾਂਚਾ*\n\n${schoolLines}\n\nਕੀ ਤੁਸੀਂ ਇਹਨਾਂ ਸਕੂਲਾਂ, ਇਹਨਾਂ ਦੀਆਂ ਸਹੂਲਤਾਂ, ਦਾਖਲਾ ਪ੍ਰਕਿਰਿਆ ਅਤੇ ਫੀਸ ਬਾਰੇ ਹੋਰ ਜਾਣਨਾ ਚਾਹੋਗੇ?\n\nਸਾਨੂੰ ਤੁਹਾਡੀ ਮਦਦ ਕਰਨ ਵਿੱਚ ਖੁਸ਼ੀ ਹੋਵੇਗੀ! 😊\n\nਨਿੱਘੀਆਂ ਸ਼ੁਭਕਾਮਨਾਵਾਂ,\n*${counsellorName}*\nBoardingEdu – ਸਕੂਲ ਦਾਖਲਾ ਕਾਉਂਸਲਿੰਗ ਟੀਮ`;
+      return `ਸਤਿ ਸ਼੍ਰੀ ਅਕਾਲ ${parentName} ਜੀ,\nBoardingEdu ਵੱਲੋਂ ਸ਼ੁਭਕਾਮਨਾਵਾਂ!\n\n${studentName} (ਜਮਾਤ ${cleanGradeNum} – ${board}) ਦੇ ਦਾਖਲੇ ਲਈ ਸਾਡੀ ਕਾਉਂਸਲਿੰਗ ਟੀਮ ਨੇ ਇਹ ਬੋਰਡਿੰਗ ਸਕੂਲ ਚੁਣੇ ਹਨ:\n\n*ਸਿਫ਼ਾਰਸ਼ ਕੀਤੇ ਸਕੂਲ ਅਤੇ ਫੀਸ ਢਾਂਚਾ*\n\n${schoolLines}\n\nਕੀ ਤੁਸੀਂ ਇਹਨਾਂ ਸਕੂਲਾਂ, ਇਹਨਾਂ ਦੀਆਂ ਸਹੂਲਤਾਂ, ਦਾਖਲਾ ਪ੍ਰਕਿਰਿਆ ਅਤੇ ਫੀਸ ਬਾਰੇ ਹੋਰ ਜਾਣਨਾ ਚਾਹੋਗੇ?\n\nਸਾਨੂੰ ਤੁਹਾਡੀ ਮਦਦ ਕਰਨ ਵਿੱਚ ਖੁਸ਼ੀ ਹੋਵੇਗੀ!\n\nਨਿੱਘੀਆਂ ਸ਼ੁਭਕਾਮਨਾਵਾਂ,\n*${counsellorName}*\nBoardingEdu – ਸਕੂਲ ਦਾਖਲਾ ਕਾਉਂਸਲਿੰਗ ਟੀਮ`;
     }
 
     if (lang === 'te') {
-      return `నమస్తే ${parentName} గారు 🙏\nBoardingEdu తరపున శుభాకాంక్షలు!\n\n${studentName} (${cleanGradeNum}వ తరగతి – ${board}) ప్రవేశం కోసం మా కౌన్సెలింగ్ బృందం క్రింది బోర్డింగ్ పాఠశాలలను షార్ట్‌లిస్ట్ చేసింది:\n\n🏫 *సిఫార్సు చేయబడిన పాఠశాలలు & ఫీజు వివరాలు*\n\n${schoolLines}\n\nఈ పాఠశాలలు, సౌకర్యాలు, ప్రవేశ ప్రక్రియ మరియు ఫీజు వివరాల గురించి మీరు మరింత తెలుసుకోవాలనుకుంటున్నారా?\n\nమీకు సహాయం చేయడానికి మేము సంతోషిస్తాము! 😊\n\nశుభాకాంక్షలతో,\n*${counsellorName}*\nBoardingEdu – స్కూల్ అడ్మిషన్ కౌన్సెలింగ్ టీమ్`;
+      return `నమస్తే ${parentName} గారు,\nBoardingEdu తరపున శుభాకాంక్షలు!\n\n${studentName} (${cleanGradeNum}వ తరగతి – ${board}) ప్రవేశం కోసం మా కౌన్సెలింగ్ బృందం క్రింది బోర్డింగ్ పాఠశాలలను షార్ట్‌లిస్ట్ చేసింది:\n\n*సిఫార్సు చేయబడిన పాఠశాలలు & ఫీజు వివరాలు*\n\n${schoolLines}\n\nఈ పాఠశాలలు, సౌకర్యాలు, ప్రవేశ ప్రక్రియ మరియు ఫీజు వివరాల గురించి మీరు మరింత తెలుసుకోవాలనుకుంటున్నారా?\n\nమీకు సహాయం చేయడానికి మేము సంతోషిస్తాము!\n\nశుభాకాంక్షలతో,\n*${counsellorName}*\nBoardingEdu – స్కూల్ అడ్మిషన్ కౌన్సెలింగ్ టీమ్`;
     }
 
     if (lang === 'ta') {
-      return `வணக்கம் ${parentName} அவர்களே 🙏\nBoardingEdu சார்பாக வாழ்த்துக்கள்!\n\n${studentName} (வகுப்பு ${cleanGradeNum} – ${board}) சேர்க்கைக்காக எங்கள் ஆலோசனைக் குழு பின்வரும் உறைவிடப் பள்ளிகளைத் தேர்ந்தெடுத்துள்ளது:\n\n🏫 *பரிந்துரைக்கப்பட்ட பள்ளிகள் & கட்டண விவரம்*\n\n${schoolLines}\n\nஇந்தப் பள்ளிகள், வசதிகள், சேர்க்கை முறை மற்றும் கட்டண விவரங்கள் பற்றி மேலும் அறிய விரும்புகிறீர்களா?\n\nஉங்களுக்கு உதவ நாங்கள் மகிழ்ச்சியடைகிறோம்! 😊\n\nஅன்புடன்,\n*${counsellorName}*\nBoardingEdu – பள்ளி சேர்க்கை ஆலோசனைக் குழு`;
+      return `வணக்கம் ${parentName} அவர்களே,\nBoardingEdu சார்பாக வாழ்த்துக்கள்!\n\n${studentName} (வகுப்பு ${cleanGradeNum} – ${board}) சேர்க்கைக்காக எங்கள் ஆலோசனைக் குழு பின்வரும் உறைவிடப் பள்ளிகளைத் தேர்ந்தெடுத்துள்ளது:\n\n*பரிந்துரைக்கப்பட்ட பள்ளிகள் & கட்டண விவரம்*\n\n${schoolLines}\n\nஇந்தப் பள்ளிகள், வசதிகள், சேர்க்கை முறை மற்றும் கட்டண விவரங்கள் பற்றி மேலும் அறிய விரும்புகிறீர்களா?\n\nஉங்களுக்கு உதவ நாங்கள் மகிழ்ச்சியடைகிறோம்!\n\nஅன்புடன்,\n*${counsellorName}*\nBoardingEdu – பள்ளி சேர்க்கை ஆலோசனைக் குழு`;
     }
 
     // Default clean English
@@ -749,7 +745,7 @@ export default function LeadReportModal({
     // Student teacher ratio
     const ratio = s.details?.student_teacher_ratio || '5:1';
 
-    return `Hello ${parentName}! 👋 Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nAs requested, here is the complete official prospectus and detailed fee & campus dossier for *${schoolName}* for *${studentName} (Class ${classGrade.replace(/^class\s*/i, '')} – ${board})*:\n\n🏫 *${schoolName.toUpperCase()} – COMPREHENSIVE SCHOOL DOSSIER*\n\n📍 *Location:* ${location}\n🌳 *Campus Area:* ${campusSize} (Lush Green Pollution-Free Campus)\n🏆 *Rankings & Recognition:*\n   • *State Ranking:* #${stateRank} Top Boarding School in ${state}\n   • *National Ranking:* ${nationalRank} Residential School in India\n📚 *Affiliation & Boards:* ${s.board || 'CBSE & Cambridge'} | ${s.genderType || s.gender || 'Co-Ed Boarding'} | Classes: ${s.details?.classes || '4 to 12'}\n\n💰 *Annual Fee Structure:*\n   • *Total Annual Fee:* ${feeText}\n   • *Fee Inclusions:* Academic Tuition, AC Boarding Hostel, Wholesome Meals, Laundry, Professional Sports Coaching, 24/7 Medical Care.\n\n🥗 *Food & Dining (Pure Veg & Non-Veg):*\n   • Separate hygienic kitchen & dining sections for 100% Pure Vegetarian and Non-Vegetarian food.\n   • 4 balanced, nutritionist-planned meals daily (Breakfast, Lunch, High Tea & Snacks, Dinner).\n   • Jain food and special dietary requirements provided on request.\n\n🏊 *World-Class Facilities & Sports Infrastructure:*\n   • *Sports:* International-standard Swimming Pool, Cricket Oval, Football Field, Tennis & Basketball Courts, Indoor Badminton & Table Tennis.\n   • *Boarding Hostels:* Modern Air-Conditioned dorms with 24/7 resident House Parents & security.\n   • *Mentorship:* ${ratio} Student-to-Teacher Ratio for personalized academic attention.\n   • *Healthcare:* 24/7 On-Campus Infirmary with full-time resident Doctor & nursing staff.\n   • *Co-Curricular:* Advanced Robotics Lab, Modern Science Labs, Music, Dance & Fine Arts Studios.\n\n📝 *Admission Process for Class ${classGrade.replace(/^class\s*/i, '')}:*\n   1. Online Registration & Application Form\n   2. Student Interaction & Skill Assessment\n   3. Offer Letter Issuance & Seat Confirmation\n\nWould you like to schedule a campus tour or arrange a direct interaction with the ${schoolName} Admission Committee?\n\nWarm Regards,\n*${counsellorName}*\nBoardingEdu – School Admission Counselling Team\n📞 Helpline / WhatsApp: +91 7249417658`;
+    return `Hello ${parentName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nAs requested, here is the complete official prospectus and detailed fee & campus dossier for *${schoolName}* for *${studentName} (Class ${classGrade.replace(/^class\s*/i, '')} – ${board})*:\n\n*${schoolName.toUpperCase()} – COMPREHENSIVE SCHOOL DOSSIER*\n\n• *Location:* ${location}\n• *Campus Area:* ${campusSize} (Lush Green Pollution-Free Campus)\n• *Rankings & Recognition:*\n   - *State Ranking:* #${stateRank} Top Boarding School in ${state}\n   - *National Ranking:* ${nationalRank} Residential School in India\n• *Affiliation & Boards:* ${s.board || 'CBSE & Cambridge'} | ${s.genderType || s.gender || 'Co-Ed Boarding'} | Classes: ${s.details?.classes || '4 to 12'}\n\n*Annual Fee Structure:*\n   • *Total Annual Fee:* ${feeText}\n   • *Fee Inclusions:* Academic Tuition, AC Boarding Hostel, Wholesome Meals, Laundry, Professional Sports Coaching, 24/7 Medical Care.\n\n*Food & Dining (Pure Veg & Non-Veg):*\n   • Separate hygienic kitchen & dining sections for 100% Pure Vegetarian and Non-Vegetarian food.\n   • 4 balanced, nutritionist-planned meals daily (Breakfast, Lunch, High Tea & Snacks, Dinner).\n   • Jain food and special dietary requirements provided on request.\n\n*World-Class Facilities & Sports Infrastructure:*\n   • *Sports:* International-standard Swimming Pool, Cricket Oval, Football Field, Tennis & Basketball Courts, Indoor Badminton & Table Tennis.\n   • *Boarding Hostels:* Modern Air-Conditioned dorms with 24/7 resident House Parents & security.\n   • *Mentorship:* ${ratio} Student-to-Teacher Ratio for personalized academic attention.\n   • *Healthcare:* 24/7 On-Campus Infirmary with full-time resident Doctor & nursing staff.\n   • *Co-Curricular:* Advanced Robotics Lab, Modern Science Labs, Music, Dance & Fine Arts Studios.\n\n*Admission Process for Class ${classGrade.replace(/^class\s*/i, '')}:*\n   1. Online Registration & Application Form\n   2. Student Interaction & Skill Assessment\n   3. Offer Letter Issuance & Seat Confirmation\n\nWould you like to schedule a campus tour or arrange a direct interaction with the ${schoolName} Admission Committee?\n\nWarm Regards,\n*${counsellorName}*\nBoardingEdu – School Admission Counselling Team\nHelpline / WhatsApp: +91 7249417658`;
   };
 
   // Open Dossier Modal
@@ -1455,8 +1451,8 @@ export default function LeadReportModal({
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
-                      <div style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A' }}>
-                        🔍 Search &amp; Add School Manually (All Document Schools):
+                      <div style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <CrmIcon name="search" size={14} color="#2563EB" /> Search &amp; Add School Manually (All Document Schools):
                       </div>
                       <span style={{ fontSize: '11px', color: '#059669', fontWeight: 700, backgroundColor: '#DCFCE7', padding: '2px 8px', borderRadius: '4px' }}>
                         Showing {filteredManualSchools.length} of {masterSchoolsList.length} Schools
@@ -1489,10 +1485,12 @@ export default function LeadReportModal({
                               fontSize: '13px',
                               fontWeight: 700,
                               padding: '2px 4px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
                             }}
                             title="Clear search"
                           >
-                            ✕
+                            <CrmIcon name="x" size={13} />
                           </button>
                         )}
                       </div>
@@ -1872,9 +1870,12 @@ export default function LeadReportModal({
                       color: '#16A34A',
                       marginTop: '6px',
                       letterSpacing: '0.4px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
                     }}
                   >
-                    🟢 HIGH PRIORITY
+                    <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#16A34A' }} /> HIGH PRIORITY
                   </div>
                 </div>
 
@@ -2209,7 +2210,7 @@ export default function LeadReportModal({
                   onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#F1F5F9')}
                   onMouseOut={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
                 >
-                  ✕
+                  <CrmIcon name="x" size={16} />
                 </button>
               </div>
 
@@ -2259,7 +2260,7 @@ export default function LeadReportModal({
                             gap: '5px',
                           }}
                         >
-                          {showWaAddSchool ? '✕ Close Picker' : '+ Add School'}
+                          {showWaAddSchool ? <><CrmIcon name="x" size={12} /> Close Picker</> : <><CrmIcon name="plus" size={12} /> Add School</>}
                         </button>
                       </div>
                     </div>
@@ -2825,7 +2826,7 @@ export default function LeadReportModal({
                       fontSize: '22px',
                     }}
                   >
-                    📖
+                    <CrmIcon name="book-open" size={20} color="#1D4ED8" />
                   </div>
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -2869,7 +2870,7 @@ export default function LeadReportModal({
                     justifyContent: 'center',
                   }}
                 >
-                  ✕
+                  <CrmIcon name="x" size={16} />
                 </button>
               </div>
 
@@ -2995,7 +2996,7 @@ export default function LeadReportModal({
                             fontSize: '14px',
                           }}
                         >
-                          👤
+                          <CrmIcon name="user" size={15} color="#008069" />
                         </div>
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ fontSize: '13px', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -3045,7 +3046,7 @@ export default function LeadReportModal({
                             }}
                           >
                             <span>Just now</span>
-                            <span style={{ color: '#53BDEB' }}>✓✓</span>
+                            <CrmIcon name="check" size={12} color="#53BDEB" />
                           </div>
                         </div>
                       </div>
@@ -3313,9 +3314,12 @@ export default function LeadReportModal({
                     fontSize: '18px',
                     cursor: 'pointer',
                     flexShrink: 0,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                   }}
                 >
-                  ✕
+                  <CrmIcon name="x" size={16} />
                 </button>
               </div>
 
@@ -3335,9 +3339,13 @@ export default function LeadReportModal({
                       border: visitMode === 'ONLINE_ZOOM' ? '2px solid #4F46E5' : '1px solid #CBD5E1',
                       backgroundColor: visitMode === 'ONLINE_ZOOM' ? '#EEF2FF' : '#FFFFFF',
                       color: visitMode === 'ONLINE_ZOOM' ? '#3730A3' : '#475569',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
                     }}
                   >
-                    🎥 Online Visit (Zoom / Meet)
+                    <CrmIcon name="video" size={15} /> Online Visit (Zoom / Meet)
                   </button>
                   <button
                     type="button"
@@ -3351,9 +3359,13 @@ export default function LeadReportModal({
                       border: visitMode === 'OFFLINE_CAMPUS' ? '2px solid #16A34A' : '1px solid #CBD5E1',
                       backgroundColor: visitMode === 'OFFLINE_CAMPUS' ? '#F0FDF4' : '#FFFFFF',
                       color: visitMode === 'OFFLINE_CAMPUS' ? '#166534' : '#475569',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
                     }}
                   >
-                    🏫 Offline Campus Visit
+                    <CrmIcon name="school" size={15} /> Offline Campus Visit
                   </button>
                 </div>
 
@@ -3432,11 +3444,16 @@ export default function LeadReportModal({
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
-                    <span style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A' }}>
-                      🕒 Manager &amp; Parent Available Time Slots ({visitDate})
+                    <span style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                      <CrmIcon name="clock" size={13} color="#2563EB" /> Manager &amp; Parent Available Time Slots ({visitDate})
                     </span>
-                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#15803D' }}>
-                      🟢 Free ({visitSlots.filter((s: any) => s.available).length}) &nbsp; 🔴 Booked ({visitSlots.filter((s: any) => !s.available).length})
+                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#15803D', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#16A34A', display: 'inline-block' }} /> Free ({visitSlots.filter((s: any) => s.available).length})
+                      </span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#DC2626' }}>
+                        <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#DC2626', display: 'inline-block' }} /> Booked ({visitSlots.filter((s: any) => !s.available).length})
+                      </span>
                     </span>
                   </div>
 
@@ -3536,9 +3553,12 @@ export default function LeadReportModal({
                       padding: '8px 12px',
                       fontSize: '12px',
                       fontWeight: 700,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
                     }}
                   >
-                    ✅ Visit slot saved in CRM! Click &ldquo;Google Calendar&rdquo; to block calendar &amp; &ldquo;WhatsApp (Manual)&rdquo; to share with parent.
+                    <CrmIcon name="check-circle" size={15} color="#166534" /> Visit slot saved in CRM! Click &ldquo;Google Calendar&rdquo; to block calendar &amp; &ldquo;WhatsApp (Manual)&rdquo; to share with parent.
                   </div>
                 )}
               </div>
