@@ -63,18 +63,20 @@ async function bootstrap() {
     }),
   );
 
-  // Swagger OpenAPI documentation at /api/docs (non-fatal)
-  try {
-    const swaggerConfig = new DocumentBuilder()
-      .setTitle('BoardingEdu Enterprise CRM API')
-      .setDescription('Unified Student CRM & Boarding School Admissions REST API (/api and /v1)')
-      .setVersion('3.0')
-      .addBearerAuth()
-      .build();
-    const document = SwaggerModule.createDocument(app, swaggerConfig);
-    SwaggerModule.setup('api/docs', app, document);
-  } catch (swaggerErr: any) {
-    console.warn('[Boot] Swagger setup skipped:', swaggerErr?.message || swaggerErr);
+  // Swagger OpenAPI documentation at /api/docs (skip in production to save ~50MB RAM on 512MB Render containers)
+  if (process.env.NODE_ENV !== 'production' || process.env.ENABLE_SWAGGER === 'true') {
+    try {
+      const swaggerConfig = new DocumentBuilder()
+        .setTitle('BoardingEdu Enterprise CRM API')
+        .setDescription('Unified Student CRM & Boarding School Admissions REST API (/api and /v1)')
+        .setVersion('3.0')
+        .addBearerAuth()
+        .build();
+      const document = SwaggerModule.createDocument(app, swaggerConfig);
+      SwaggerModule.setup('api/docs', app, document);
+    } catch (swaggerErr: any) {
+      console.warn('[Boot] Swagger setup skipped:', swaggerErr?.message || swaggerErr);
+    }
   }
 
   // Serve school_images from Documents/school_images at /school-images
@@ -139,6 +141,18 @@ async function bootstrap() {
   }
 
   console.log(`🚀 BoardingEdu Enterprise CRM Backend listening on 0.0.0.0:${port} (Health: /health or /api/health, Docs: /api/docs, v1: /v1)`);
+
+  // Keep Render Free/Starter instance warm (prevents 15-min idle sleep -> HTTP 503 cold-start)
+  const externalUrl = (process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
+  if (externalUrl) {
+    const pingHealth = () => {
+      fetch(`${externalUrl}/api/health`, {
+        method: 'GET',
+        signal: AbortSignal.timeout(8000),
+      }).catch(() => {});
+    };
+    setInterval(pingHealth, 10 * 60 * 1000).unref();
+  }
 }
 bootstrap().catch((err) => {
   console.error('[FATAL BOOTSTRAP ERROR]', err);
