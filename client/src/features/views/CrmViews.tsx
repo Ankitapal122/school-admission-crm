@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import CrmIcon from '../../components/CrmIcon';
 import WhatsAppBotModal from '../../components/WhatsAppBotModal';
 import { apiCall } from '../../lib/api';
+import { useAuthStore } from '../../stores/authStore';
 
 export { LeadsView, CreateLeadModal } from './LeadsWorkspaceView';
 export { CommissionsView, AdmissionsView, SchoolsView, BulkImportModal } from './FinanceAndSchoolsView';
@@ -89,6 +90,44 @@ export function TeamsView({
     }
   };
 
+  const { user: currentUser } = useAuthStore();
+  const isSuperAdmin = String(currentUser?.role || '').toUpperCase().includes('ADMIN');
+  const [deletingTeamId, setDeletingTeamId] = useState<string | null>(null);
+  const [editingTeam, setEditingTeam] = useState<any | null>(null);
+  const [editTeamName, setEditTeamName] = useState('');
+  const [editTeamRegion, setEditTeamRegion] = useState('');
+  const [isSavingTeamEdit, setIsSavingTeamEdit] = useState(false);
+
+  const handleOpenEditTeam = (team: any) => {
+    setEditingTeam(team);
+    setEditTeamName(team.name || '');
+    setEditTeamRegion(team.region || team.description || 'Uttarakhand');
+  };
+
+  const handleSaveTeamEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTeam) return;
+    if (!editTeamName.trim()) {
+      onShowToast('Team name cannot be empty.', 'warning');
+      return;
+    }
+    setIsSavingTeamEdit(true);
+    try {
+      const id = editingTeam.id || editingTeam._id;
+      await apiCall(`/teams/${id}`, 'PUT', {
+        name: editTeamName.trim(),
+        region: editTeamRegion.trim() || 'Uttarakhand',
+      });
+      onShowToast(`Team renamed to "${editTeamName.trim()}" successfully!`, 'success');
+      setEditingTeam(null);
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to rename team.', 'danger');
+    } finally {
+      setIsSavingTeamEdit(false);
+    }
+  };
+
   const handleToggleTeam = async (id: string) => {
     try {
       await apiCall(`/teams/${id}/toggle-status`, 'PATCH', {});
@@ -96,6 +135,25 @@ export function TeamsView({
       onRefresh();
     } catch (err: any) {
       onShowToast(err?.message || 'Failed to toggle team.', 'danger');
+    }
+  };
+
+  const handleDeleteTeam = async (team: any) => {
+    const id = team.id || team._id;
+    if (!id) return;
+    const confirmed = window.confirm(
+      `Permanently delete team "${team.name}"${team.teamId ? ` (${team.teamId})` : ''}?\n\nMembers and leads will remain safe (only unlinked from this team).`
+    );
+    if (!confirmed) return;
+    setDeletingTeamId(id);
+    try {
+      await apiCall(`/teams/${id}`, 'DELETE');
+      onShowToast(`Team "${team.name}" permanently deleted.`, 'success');
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to delete team.', 'danger');
+    } finally {
+      setDeletingTeamId(null);
     }
   };
 
@@ -322,7 +380,29 @@ export function TeamsView({
                           {t.name ? t.name.slice(0, 2).toUpperCase() : 'TM'}
                         </div>
                         <div>
-                          <strong>{t.name}</strong>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <strong>{t.name}</strong>
+                            {isSuperAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditTeam(t)}
+                                title="Edit / Rename team name"
+                                aria-label={`Rename ${t.name}`}
+                                style={{
+                                  background: '#F8FAFC',
+                                  border: '1px solid #CBD5E1',
+                                  color: '#475569',
+                                  borderRadius: '5px',
+                                  padding: '2px 5px',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                }}
+                              >
+                                <CrmIcon name="edit" size={11} />
+                              </button>
+                            )}
+                          </div>
                           {t.teamId && (
                             <div style={{ fontSize: '11px', color: '#94A3B8' }}>{t.teamId}</div>
                           )}
@@ -331,30 +411,23 @@ export function TeamsView({
                     </td>
                     <td>{t.region || t.description || 'Uttarakhand'}</td>
                     <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span
-                          style={{
-                            background: members.length > 0 ? '#EFF6FF' : '#F1F5F9',
-                            color: members.length > 0 ? '#1D4ED8' : '#64748B',
-                            padding: '3px 9px',
-                            borderRadius: '999px',
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                          }}
-                        >
-                          <CrmIcon name="users" size={13} />
-                          {members.length} {members.length === 1 ? 'Counsellor' : 'Counsellors'}
-                        </span>
-                        {members.length > 0 && (
-                          <span style={{ fontSize: '11px', color: '#64748B' }}>
-                            ({members.slice(0, 2).map((m: any) => m.fullName || m.name).join(', ')}
-                            {members.length > 2 ? ` +${members.length - 2} more` : ''})
-                          </span>
-                        )}
-                      </div>
+                      <span
+                        style={{
+                          background: members.length > 0 ? '#EFF6FF' : '#F1F5F9',
+                          color: members.length > 0 ? '#1D4ED8' : '#64748B',
+                          padding: '4px 10px',
+                          borderRadius: '999px',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        <CrmIcon name="users" size={13} />
+                        {members.length} {members.length === 1 ? 'Counsellor' : 'Counsellors'}
+                      </span>
                     </td>
                     <td>
                       <span className={`badge ${t.isActive !== false ? 'badge-success' : 'badge-warning'}`}>
@@ -362,22 +435,34 @@ export function TeamsView({
                       </span>
                     </td>
                     <td>
-                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'nowrap' }}>
                         <button
                           className="btn btn-sm btn-primary"
                           onClick={() => setManagingTeam(t)}
-                          style={{ fontSize: '12px', padding: '4px 10px' }}
+                          style={{ fontSize: '12px', padding: '4px 10px', whiteSpace: 'nowrap' }}
                           title="View and transfer members of this team"
                         >
                           <CrmIcon name="users" size={14} /> Manage Members
                         </button>
+                        {isSuperAdmin && (
+                          <button
+                            className="btn btn-sm btn-danger"
+                            disabled={deletingTeamId === (t.id || t._id)}
+                            onClick={() => handleDeleteTeam(t)}
+                            style={{ fontSize: '12px', padding: '5px 8px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
+                            title="Permanently delete this team"
+                            aria-label="Delete team"
+                          >
+                            <CrmIcon name="trash" size={14} />
+                          </button>
+                        )}
                         <button
                           className="btn btn-sm btn-outline"
                           onClick={() => {
                             setNewCounsellorTeamId(t.id || t._id);
                             setShowCreateCounsellor(true);
                           }}
-                          style={{ fontSize: '12px', padding: '4px 8px' }}
+                          style={{ fontSize: '12px', padding: '4px 8px', whiteSpace: 'nowrap' }}
                           title="Add a new counsellor directly to this team"
                         >
                           <CrmIcon name="user-plus" size={14} /> Add
@@ -385,7 +470,7 @@ export function TeamsView({
                         <button
                           className="btn btn-sm btn-outline"
                           onClick={() => handleToggleTeam(t.id || t._id)}
-                          style={{ fontSize: '12px', padding: '4px 8px' }}
+                          style={{ fontSize: '12px', padding: '4px 8px', whiteSpace: 'nowrap' }}
                           title="Toggle Active / Inactive"
                         >
                           <CrmIcon name="play" size={13} /> Toggle
@@ -458,6 +543,54 @@ export function TeamsView({
       </>
         );
       })()}
+
+      {/* Modal 0: Rename / Edit Team */}
+      {editingTeam && (
+        <div className="modal-overlay" onClick={() => setEditingTeam(null)}>
+          <div className="modal-content" style={{ maxWidth: '420px', width: '95%' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', margin: 0 }}>
+                <CrmIcon name="edit" size={16} color="#2563EB" /> Rename / Edit Team
+              </h3>
+              <button type="button" className="btn btn-icon" onClick={() => setEditingTeam(null)}>
+                <CrmIcon name="x" size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveTeamEdit}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Team Name *</label>
+                  <input
+                    className="form-control"
+                    required
+                    value={editTeamName}
+                    onChange={(e) => setEditTeamName(e.target.value)}
+                    placeholder="Enter new team name"
+                    autoFocus
+                  />
+                </div>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Region / Description</label>
+                  <input
+                    className="form-control"
+                    value={editTeamRegion}
+                    onChange={(e) => setEditTeamRegion(e.target.value)}
+                    placeholder="e.g. Dehradun / Custom Admin Team"
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-outline" onClick={() => setEditingTeam(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={isSavingTeamEdit}>
+                  {isSavingTeamEdit ? 'Saving...' : 'Save Team Name'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Modal 1: Manage Team Members (Transfer / Add Member) */}
       {activeManagingTeam && (

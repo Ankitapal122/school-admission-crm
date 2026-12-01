@@ -644,6 +644,9 @@ export function UsersView({
   const [selectedTeamIdForAssign, setSelectedTeamIdForAssign] = useState<string>('');
   const [selectedManagerIdForAssign, setSelectedManagerIdForAssign] = useState<string>('');
   const [isSavingTeamAssignment, setIsSavingTeamAssignment] = useState(false);
+  const [isRenamingTeamInModal, setIsRenamingTeamInModal] = useState(false);
+  const [renameTeamInput, setRenameTeamInput] = useState('');
+  const [isSavingTeamRename, setIsSavingTeamRename] = useState(false);
 
   useEffect(() => {
     if (selectedStaffDetail) {
@@ -656,12 +659,36 @@ export function UsersView({
 
   const handleAssignTeamSelect = (teamIdVal: string) => {
     setSelectedTeamIdForAssign(teamIdVal);
+    setIsRenamingTeamInModal(false);
     const chosenTeam = teams.find((t: any) => (t.id || t._id) === teamIdVal);
     if (chosenTeam) {
+      setRenameTeamInput(chosenTeam.name || '');
       const mgrId = chosenTeam.managerId?.id || chosenTeam.managerId || chosenTeam.manager?.id;
       if (mgrId) {
         setSelectedManagerIdForAssign(mgrId);
       }
+    } else {
+      setRenameTeamInput('');
+    }
+  };
+
+  const handleRenameSelectedTeam = async () => {
+    if (!selectedTeamIdForAssign || !renameTeamInput.trim()) {
+      onShowToast('Please enter a valid team name.', 'warning');
+      return;
+    }
+    setIsSavingTeamRename(true);
+    try {
+      await apiCall(`/teams/${selectedTeamIdForAssign}`, 'PUT', {
+        name: renameTeamInput.trim(),
+      });
+      onShowToast(`Team renamed to "${renameTeamInput.trim()}" successfully!`, 'success');
+      setIsRenamingTeamInModal(false);
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to rename team.', 'danger');
+    } finally {
+      setIsSavingTeamRename(false);
     }
   };
 
@@ -1350,7 +1377,7 @@ export function UsersView({
                 }}
               >
                 <CrmIcon name="arrow-left" size={16} color="#FFFFFF" />
-                <span>← Back to All Managers / Counsellors</span>
+                <span>Back to All Managers / Counsellors</span>
               </button>
               <div style={{ fontSize: '13.5px', color: '#1E3A8A', fontWeight: 700 }}>
                 Viewing Counsellors under Manager:{' '}
@@ -1515,7 +1542,7 @@ export function UsersView({
                   <td>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
                       {resolvedTeamName ? (
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'nowrap' }}>
                           <button
                             type="button"
                             onClick={() => setSelectedStaffDetail(u)}
@@ -1531,6 +1558,7 @@ export function UsersView({
                               fontSize: '12px',
                               fontWeight: 700,
                               cursor: 'pointer',
+                              whiteSpace: 'nowrap',
                             }}
                             title="Click to view full staff details"
                           >
@@ -1559,6 +1587,7 @@ export function UsersView({
                                 fontSize: '11.5px',
                                 fontWeight: 700,
                                 cursor: 'pointer',
+                                whiteSpace: 'nowrap',
                               }}
                               title="Change team or reporting manager"
                             >
@@ -2481,7 +2510,8 @@ export function UsersView({
             <div
               className="modal-header"
               style={{
-                background: 'linear-gradient(135deg, #1E3A8A 0%, #2563EB 100%)',
+                backgroundColor: '#1E3A8A',
+                backgroundImage: 'linear-gradient(135deg, #1E3A8A 0%, #2563EB 100%)',
                 color: '#FFFFFF',
                 padding: '14px 18px',
                 display: 'flex',
@@ -2524,9 +2554,36 @@ export function UsersView({
               </div>
 
               <div className="form-group">
-                <label className="form-label" style={{ fontWeight: 700, fontSize: '12.5px', marginBottom: '6px', display: 'block' }}>
-                  Assign to Team
-                </label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                  <label className="form-label" style={{ fontWeight: 700, fontSize: '12.5px', margin: 0 }}>
+                    Assign to Team
+                  </label>
+                  {selectedTeamIdForAssign && hasRole(currentUser?.role, 'SUPER_ADMIN') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const current = teams.find((t: any) => (t.id || t._id) === selectedTeamIdForAssign);
+                        setRenameTeamInput(current?.name || '');
+                        setIsRenamingTeamInModal((prev) => !prev);
+                      }}
+                      style={{
+                        background: '#EFF6FF',
+                        border: '1px solid #93C5FD',
+                        color: '#1D4ED8',
+                        borderRadius: '6px',
+                        padding: '2px 8px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                      }}
+                    >
+                      <CrmIcon name="edit" size={11} /> {isRenamingTeamInModal ? 'Cancel' : 'Rename Team'}
+                    </button>
+                  )}
+                </div>
                 <select
                   className="form-control"
                   value={selectedTeamIdForAssign}
@@ -2540,6 +2597,39 @@ export function UsersView({
                     </option>
                   ))}
                 </select>
+                {isRenamingTeamInModal && selectedTeamIdForAssign && (
+                  <div
+                    style={{
+                      marginTop: '8px',
+                      padding: '10px',
+                      background: '#F8FAFC',
+                      border: '1px solid #CBD5E1',
+                      borderRadius: '8px',
+                      display: 'flex',
+                      gap: '6px',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={renameTeamInput}
+                      onChange={(e) => setRenameTeamInput(e.target.value)}
+                      placeholder="Enter new team name"
+                      style={{ fontSize: '12.5px', flex: 1 }}
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={isSavingTeamRename}
+                      onClick={handleRenameSelectedTeam}
+                      style={{ whiteSpace: 'nowrap' }}
+                    >
+                      {isSavingTeamRename ? 'Saving...' : 'Save Name'}
+                    </button>
+                  </div>
+                )}
                 <small style={{ color: '#64748B', fontSize: '11px', marginTop: '4px', display: 'block' }}>
                   Selecting a team will automatically recommend that team&apos;s manager.
                 </small>

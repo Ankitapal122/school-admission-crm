@@ -231,6 +231,13 @@ export class CrmCoreController {
     return this.crmCoreService.toggleTeamStatus(id);
   }
 
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('super_admin')
+  @Delete('teams/:id')
+  deleteTeam(@Param('id') id: string, @Req() req: any) {
+    return this.crmCoreService.deleteTeam(id, req.user);
+  }
+
   // ============================================================================
   // FOLLOW-UPS & TASKS (/follow-ups/* & legacy /followups)
   // ============================================================================

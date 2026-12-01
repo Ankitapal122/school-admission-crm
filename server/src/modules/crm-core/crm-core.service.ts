@@ -1500,6 +1500,38 @@ export class CrmCoreService implements OnModuleInit {
     return apiEnvelope(updated, `Team status changed to ${newStatus}`, { team: updated });
   }
 
+  async deleteTeam(id: string, actor: any) {
+    const team = await this.prisma.team.findFirst({
+      where: { OR: [{ id }, { teamCode: id }] },
+    });
+    if (!team) throw new NotFoundException('Team not found');
+
+    // Safely unlink members, leads, admissions & commissions before permanent deletion
+    await this.prisma.$transaction([
+      this.prisma.user.updateMany({ where: { teamId: team.id }, data: { teamId: null } }),
+      this.prisma.lead.updateMany({ where: { teamId: team.id }, data: { teamId: null } }),
+      this.prisma.admission.updateMany({ where: { teamId: team.id }, data: { teamId: null } }),
+      this.prisma.commission.updateMany({ where: { teamId: team.id }, data: { teamId: null } }),
+      this.prisma.team.delete({ where: { id: team.id } }),
+    ]);
+
+    await this.prisma.auditLog.create({
+      data: {
+        userId: actor?.id || null,
+        userName: actor?.fullName || 'Super Admin',
+        userRole: actor?.role || 'super_admin',
+        action: 'DELETE',
+        module: 'teams',
+        entity: 'Team',
+        entityId: team.id,
+        details: { teamCode: team.teamCode, name: team.name },
+      },
+    }).catch(() => {});
+
+    this.clearCaches();
+    return apiEnvelope({ id: team.id, name: team.name }, `Team "${team.name}" permanently deleted.`);
+  }
+
   // ============================================================================
   // FOLLOW-UPS & TASKS (/follow-ups/*, /followups/*, /tasks/*)
   // ============================================================================
