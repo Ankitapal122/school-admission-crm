@@ -666,3 +666,28 @@ img, svg {
     min-height: 40px !important;
   }
 }
+
+
+/* Admin Individual Dashboard Switcher: Desktop inline-right, Mobile full-width 2-col below title */
+.admin-inspect-btns {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.admin-inspect-btns > button {
+  width: auto;
+}
+@media (max-width: 768px) {
+  .admin-inspect-btns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 8px;
+  }
+  .admin-inspect-btns > button {
+    width: 100%;
+    padding: 9px 8px;
+    font-size: 12px;
+  }
+}

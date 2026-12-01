@@ -22,16 +22,26 @@ export interface User {
   lastLoginAt?: string;
 }
 
+export interface PreviewUserTarget {
+  id: string;
+  fullName: string;
+  email?: string;
+  role: CanonicalRole;
+  employeeId?: string;
+}
+
 interface AuthState {
   user: User | null;
   accessToken: string | null;
   refreshToken: string | null;
   isAuthenticated: boolean; // Starts locked out: Requires manual email & password entry
   previewRole: CanonicalRole | null;
+  previewUser: PreviewUserTarget | null;
   rememberMe: boolean;
   lastActivityAt: number;
   setUser: (user: User) => void;
   setPreviewRole: (role: CanonicalRole | null) => void;
+  setPreviewUser: (target: PreviewUserTarget | null) => void;
   setTokens: (accessToken: string, refreshToken?: string | null) => void;
   touchActivity: () => void;
   login: (user: any, accessToken?: string, refreshToken?: string, rememberMe?: boolean, serverExpiresAt?: string | number) => void;
@@ -137,6 +147,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   refreshToken: initialAuth.refreshToken,
   isAuthenticated: initialAuth.isAuthenticated,
   previewRole: null,
+  previewUser: null,
   rememberMe: initialAuth.rememberMe,
   lastActivityAt: Date.now(),
 
@@ -150,7 +161,17 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ user });
   },
 
-  setPreviewRole: (previewRole) => set({ previewRole }),
+  setPreviewRole: (previewRole) =>
+    set((state) => ({
+      previewRole,
+      previewUser: previewRole === null || previewRole === 'SUPER_ADMIN' ? null : state.previewUser,
+    })),
+
+  setPreviewUser: (target) =>
+    set({
+      previewUser: target,
+      previewRole: target ? target.role : null,
+    }),
 
   setTokens: (accessToken, refreshToken) => {
     try {

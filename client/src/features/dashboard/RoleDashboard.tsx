@@ -24,8 +24,9 @@ export default function RoleDashboard({
   teams = [],
   kpiStats = {},
 }: RoleDashboardProps) {
-  const { user, previewRole, setPreviewRole } = useAuthStore();
-  const effectiveRole = previewRole || user?.role || 'SUPER_ADMIN';
+  const { user, previewRole, setPreviewRole, previewUser, setPreviewUser } = useAuthStore();
+  const isActualSuperAdmin = normalizeRoleKey(user?.role || user?.rawRole) === 'super_admin';
+  const effectiveRole = previewUser?.role || previewRole || user?.role || 'SUPER_ADMIN';
   const normKey = normalizeRoleKey(effectiveRole);
   const role: 'admin' | 'manager' | 'counsellor' =
     normKey === 'super_admin' ? 'admin' : normKey === 'manager' ? 'manager' : 'counsellor';
@@ -105,6 +106,8 @@ export default function RoleDashboard({
   const [mgrSelectedTeam, setMgrSelectedTeam] = useState('North Team');
   const [counsellorPage, setCounsellorPage] = useState(1);
   const [selectedReportLead, setSelectedReportLead] = useState<any | null>(null);
+  const [staffSearchQuery, setStaffSearchQuery] = useState('');
+  const [showStaffDirectory, setShowStaffDirectory] = useState(false);
 
   const showToast = (text: string, type: 'success' | 'warning' | 'danger' = 'success') => {
     setToastMsg({ text, type });
@@ -131,10 +134,12 @@ export default function RoleDashboard({
         const res = await apiCall('/dashboard/admin').catch(() => null);
         setAdminData(res?.data || res);
       } else if (role === 'manager') {
-        const res = await apiCall('/dashboard/sr').catch(() => null);
+        const qs = previewUser?.id ? `?userId=${encodeURIComponent(previewUser.id)}` : '';
+        const res = await apiCall(`/dashboard/sr${qs}`).catch(() => null);
         setSrData(res?.data || res);
       } else {
-        const res = await apiCall('/dashboard/jr').catch(() => null);
+        const qs = previewUser?.id ? `?userId=${encodeURIComponent(previewUser.id)}` : '';
+        const res = await apiCall(`/dashboard/jr${qs}`).catch(() => null);
         setJrData(res?.data || res);
       }
     } finally {
@@ -148,7 +153,7 @@ export default function RoleDashboard({
       fetchDashboardData();
     }, 30000);
     return () => clearInterval(interval);
-  }, [role]);
+  }, [role, previewUser?.id]);
 
   // Real presence (heartbeat-based). Admin sees everyone, Manager sees own team.
   const [presenceRows, setPresenceRows] = useState<any[]>([]);
@@ -520,6 +525,364 @@ export default function RoleDashboard({
           <span>{toastMsg.text}</span>
         </div>
       )}
+
+      {/* Admin Role-Isolated Staff Dashboard Switcher (Strictly Separate: Manager-Only vs Counsellor-Only, 500+ Searchable & Responsive) */}
+      {isActualSuperAdmin && (() => {
+        const isMgrMode = role === 'manager';
+        const isCouMode = role === 'counsellor';
+        const activePool = isMgrMode ? adminManagerList : isCouMode ? adminCounsellorList : [];
+        const q = staffSearchQuery.trim().toLowerCase();
+        const filteredPool = activePool.filter((person: any) => {
+          if (!q) return true;
+          const hay = `${person.fullName || ''} ${person.name || ''} ${person.email || ''} ${person.employeeId || ''} ${person.team?.name || person.teamName || ''}`.toLowerCase();
+          return hay.includes(q);
+        });
+
+        const getPersonStats = (person: any, mode: 'manager' | 'counsellor') => {
+          const teamMemberIds =
+            mode === 'manager'
+              ? new Set([
+                  person.id,
+                  ...adminCounsellorList
+                    .filter((c: any) => c.managerId === person.id || (person.teamId && c.teamId === person.teamId))
+                    .map((c: any) => c.id),
+                ])
+              : new Set([person.id]);
+
+          const personLeads = leads.filter((l: any) => {
+            const cId = l.assignedCounsellorId || l.assignedCounsellor?.id || l.createdById;
+            const mId = l.assignedManagerId || l.assignedManager?.id;
+            if (mode === 'manager') {
+              return mId === person.id || (cId && teamMemberIds.has(cId));
+            }
+            return cId === person.id;
+          });
+
+          const confirmedCount = personLeads.filter((l: any) =>
+            ['admission_done', 'admitted', 'confirmed', 'enrolled'].includes(String(l.status || '').toLowerCase())
+          ).length;
+
+          const personComm = commissions
+            .filter((cm: any) => cm.beneficiaryId === person.id || cm.beneficiary?.id === person.id)
+            .reduce((sum: number, cm: any) => sum + Number(cm.amount || cm.srAmount || cm.jrAmount || 0), 0);
+
+          const teamName = person.team?.name || person.teamName || (mode === 'manager' ? 'Assigned Team' : person.manager?.fullName || 'Team Member');
+          return {
+            leadsCount: personLeads.length,
+            confirmedCount,
+            commissionTotal: personComm,
+            teamLabel: teamName,
+          };
+        };
+
+        return (
+          <div style={{ marginBottom: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {/* Top Control Strip */}
+            <div
+              style={{
+                background:
+                  role === 'admin'
+                    ? '#FFFFFF'
+                    : isMgrMode
+                      ? 'linear-gradient(95deg, #0F294A 0%, #1D4ED8 100%)'
+                      : 'linear-gradient(95deg, #064E3B 0%, #059669 100%)',
+                color: role === 'admin' ? '#0F172A' : '#FFFFFF',
+                border: role === 'admin' ? '1px solid #E2E8F0' : 'none',
+                borderRadius: '14px',
+                padding: '12px 16px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px',
+                boxShadow: '0 4px 14px rgba(15, 23, 42, 0.07)',
+              }}
+            >
+              {/* Left Title / Active Staff Pill */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    fontSize: '12.5px',
+                    fontWeight: 800,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    color: role === 'admin' ? '#1E3A8A' : '#FFFFFF',
+                  }}
+                >
+                  <CrmIcon name="users" size={16} color={role === 'admin' ? '#1D4ED8' : '#FFFFFF'} />
+                  {role === 'admin'
+                    ? 'Inspect Individual Dashboards:'
+                    : isMgrMode
+                      ? `Manager Dashboard Mode (${adminManagerList.length} Managers)`
+                      : `Counsellor Dashboard Mode (${adminCounsellorList.length} Counsellors)`}
+                </span>
+                {previewUser && (
+                  <span
+                    style={{
+                      background: 'rgba(255,255,255,0.18)',
+                      border: '1px solid rgba(255,255,255,0.35)',
+                      color: '#FFFFFF',
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      fontSize: '12px',
+                      fontWeight: 800,
+                    }}
+                  >
+                    {previewUser.fullName} {previewUser.employeeId ? `(${previewUser.employeeId})` : ''}
+                  </span>
+                )}
+              </div>
+
+              {/* Right Controls: Strictly Isolated by Mode */}
+              {role === 'admin' ? (
+                <div className="admin-inspect-btns">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    style={{
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                    }}
+                    onClick={() => {
+                      setPreviewUser(null);
+                      setPreviewRole('SENIOR_MANAGER');
+                      setStaffSearchQuery('');
+                      setShowStaffDirectory(true);
+                    }}
+                  >
+                    👔 Managers Dashboard ({adminManagerList.length})
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-success"
+                    style={{
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                    }}
+                    onClick={() => {
+                      setPreviewUser(null);
+                      setPreviewRole('COUNSELLOR');
+                      setStaffSearchQuery('');
+                      setShowStaffDirectory(true);
+                    }}
+                  >
+                    🎧 Counsellors Dashboard ({adminCounsellorList.length})
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: '1 1 auto', justifyContent: 'flex-end' }}>
+                    {/* Searchable input for 500+ Managers OR 500+ Counsellors ONLY */}
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder={
+                        isMgrMode
+                          ? 'Search Manager by name, team, ID...'
+                          : 'Search Counsellor by name, email, ID...'
+                      }
+                      value={staffSearchQuery}
+                      onFocus={() => setShowStaffDirectory(true)}
+                      onChange={(e) => {
+                        setStaffSearchQuery(e.target.value);
+                        setShowStaffDirectory(true);
+                      }}
+                      style={{
+                        width: '100%',
+                        maxWidth: '250px',
+                        minWidth: '170px',
+                        height: '34px',
+                        fontSize: '12.5px',
+                        background: '#FFFFFF',
+                        color: '#0F172A',
+                        border: '1px solid rgba(255,255,255,0.4)',
+                        borderRadius: '8px',
+                        padding: '4px 10px',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{
+                        background: 'rgba(255,255,255,0.18)',
+                        color: '#FFFFFF',
+                        border: '1px solid rgba(255,255,255,0.35)',
+                        fontWeight: 700,
+                        height: '34px',
+                        padding: '0 12px',
+                      }}
+                      onClick={() => setShowStaffDirectory((v) => !v)}
+                    >
+                      {showStaffDirectory
+                        ? `Hide ${isMgrMode ? 'Managers' : 'Counsellors'} List`
+                        : `All ${isMgrMode ? 'Managers' : 'Counsellors'} (${activePool.length})`}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{
+                        background: '#FFFFFF',
+                        color: '#0F294A',
+                        border: 'none',
+                        fontWeight: 800,
+                        height: '34px',
+                        padding: '0 12px',
+                      }}
+                      onClick={() => {
+                        setPreviewUser(null);
+                        setPreviewRole(null);
+                        setStaffSearchQuery('');
+                        setShowStaffDirectory(false);
+                      }}
+                    >
+                      ← Back to Admin
+                    </button>
+                </div>
+              )}
+            </div>
+
+            {/* Responsive Searchable Directory Panel (ONLY Managers when in Manager mode, ONLY Counsellors when in Counsellor mode) */}
+            {role !== 'admin' && showStaffDirectory && (
+              <div
+                style={{
+                  background: '#FFFFFF',
+                  border: '1px solid #CBD5E1',
+                  borderRadius: '14px',
+                  padding: '14px 16px',
+                  boxShadow: '0 8px 24px rgba(15, 23, 42, 0.08)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                    marginBottom: '12px',
+                  }}
+                >
+                  <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F294A' }}>
+                    {isMgrMode
+                      ? `All Managers Directory (${filteredPool.length} of ${adminManagerList.length})`
+                      : `All Counsellors Directory (${filteredPool.length} of ${adminCounsellorList.length})`}
+                  </div>
+                  <span style={{ fontSize: '11.5px', color: '#64748B' }}>
+                    Click any {isMgrMode ? 'Manager' : 'Counsellor'} to view their individual dashboard (Leads, Admissions &amp; Commission)
+                  </span>
+                </div>
+
+                {filteredPool.length === 0 ? (
+                  <div style={{ padding: '20px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
+                    No {isMgrMode ? 'managers' : 'counsellors'} found matching &quot;{staffSearchQuery}&quot;.
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))',
+                      gap: '10px',
+                      maxHeight: '340px',
+                      overflowY: 'auto',
+                      paddingRight: '4px',
+                    }}
+                  >
+                    {filteredPool.map((person: any) => {
+                      const stats = getPersonStats(person, isMgrMode ? 'manager' : 'counsellor');
+                      const isSelected = previewUser?.id === person.id;
+                      return (
+                        <div
+                          key={person.id}
+                          onClick={() => {
+                            setPreviewUser({
+                              id: person.id,
+                              fullName: person.fullName || person.name || (isMgrMode ? 'Manager' : 'Counsellor'),
+                              email: person.email,
+                              role: isMgrMode ? 'SENIOR_MANAGER' : 'COUNSELLOR',
+                              employeeId: person.employeeId,
+                            });
+                            setShowStaffDirectory(false);
+                          }}
+                          style={{
+                            border: isSelected
+                              ? `2px solid ${isMgrMode ? '#1D4ED8' : '#059669'}`
+                              : '1px solid #E2E8F0',
+                            background: isSelected ? (isMgrMode ? '#EFF6FF' : '#ECFDF5') : '#F8FAFC',
+                            borderRadius: '10px',
+                            padding: '12px',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '8px',
+                            transition: 'transform 0.12s ease',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '6px' }}>
+                            <div>
+                              <div style={{ fontWeight: 800, fontSize: '13.5px', color: '#0F172A' }}>
+                                {person.fullName || person.name}
+                              </div>
+                              <div style={{ fontSize: '11px', color: '#64748B' }}>
+                                {person.employeeId || person.email} &bull; {stats.teamLabel}
+                              </div>
+                            </div>
+                            <span
+                              style={{
+                                fontSize: '10px',
+                                fontWeight: 800,
+                                padding: '2px 7px',
+                                borderRadius: '999px',
+                                background: isMgrMode ? '#DBEAFE' : '#D1FAE5',
+                                color: isMgrMode ? '#1E40AF' : '#065F46',
+                              }}
+                            >
+                              {isSelected ? 'ACTIVE' : 'OPEN'}
+                            </span>
+                          </div>
+
+                          <div
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: 'repeat(3, 1fr)',
+                              gap: '6px',
+                              background: '#FFFFFF',
+                              border: '1px solid #E2E8F0',
+                              borderRadius: '8px',
+                              padding: '7px 6px',
+                              textAlign: 'center',
+                            }}
+                          >
+                            <div>
+                              <div style={{ fontSize: '13px', fontWeight: 800, color: '#1D4ED8' }}>{stats.leadsCount}</div>
+                              <div style={{ fontSize: '10px', color: '#64748B', fontWeight: 600 }}>Leads</div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '13px', fontWeight: 800, color: '#059669' }}>{stats.confirmedCount}</div>
+                              <div style={{ fontSize: '10px', color: '#64748B', fontWeight: 600 }}>Admissions</div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '12px', fontWeight: 800, color: '#7C3AED' }}>
+                                ₹{stats.commissionTotal.toLocaleString('en-IN')}
+                              </div>
+                              <div style={{ fontSize: '10px', color: '#64748B', fontWeight: 600 }}>Commission</div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* 1. COUNSELLOR DASHBOARD (EXACT REFERENCE DESIGN & LIVE WORKING SYSTEM) */}

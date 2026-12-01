@@ -79,6 +79,18 @@ export default function App() {
     }
   }, [isAuthenticated, user?.id, user?.role]);
 
+  // Listen for programmatic navigation (e.g., Admin clicking "View Individual Dashboard" from Manager/Counsellor list)
+  useEffect(() => {
+    const onNavReset = (e: Event) => {
+      const tab = (e as CustomEvent)?.detail?.tab;
+      if (tab && typeof tab === 'string') {
+        setCurrentTab(tab);
+      }
+    };
+    window.addEventListener('crm-nav-reset', onNavReset);
+    return () => window.removeEventListener('crm-nav-reset', onNavReset);
+  }, []);
+
   // Persistent session + role-based auto-logout (Admin: 1 month, Manager: 1 week, Counsellor: 1 week) + live presence heartbeat every 30s
   // Also enforce mandatory Privacy Policy acceptance on first login
   useEffect(() => {

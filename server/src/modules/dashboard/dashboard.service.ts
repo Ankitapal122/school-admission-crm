@@ -9,6 +9,42 @@ export class DashboardService {
 
   constructor(private prisma: PrismaService) {}
 
+  /**
+   * Allows SUPER_ADMIN (or SENIOR_MANAGER for their own counsellors) to view
+   * any specific Manager's or Counsellor's individual live dashboard by userId.
+   */
+  async resolveImpersonatedUser(actor: any, targetUserId?: string) {
+    if (!targetUserId || targetUserId === actor?.id) return actor;
+    const actorCanon = normalizeCanonicalRole(actor?.role);
+    if (actorCanon !== 'SUPER_ADMIN' && actorCanon !== 'SENIOR_MANAGER') {
+      return actor;
+    }
+
+    const target = await this.prisma.user.findUnique({
+      where: { id: targetUserId },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        role: true,
+        employeeId: true,
+        teamId: true,
+        managerId: true,
+      },
+    });
+    if (!target) return actor;
+
+    // Managers may only inspect their own assigned counsellors
+    if (actorCanon === 'SENIOR_MANAGER') {
+      const targetCanon = normalizeCanonicalRole(target.role);
+      if (targetCanon !== 'COUNSELLOR' || target.managerId !== actor.id) {
+        return actor;
+      }
+    }
+
+    return target;
+  }
+
   async getPendingConfirmations(user: any) {
     const canon = normalizeCanonicalRole(user.role);
     const where: any = { status: { in: ['pending', 'escalated'] } };

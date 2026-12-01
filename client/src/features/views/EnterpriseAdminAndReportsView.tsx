@@ -1755,6 +1755,47 @@ export function UsersView({
                                       onMouseEnter={handleDropdownEnter}
                                       onMouseLeave={handleDropdownLeave}
                                     >
+                                      {!isSuperAdminTarget &&
+                                        String(useAuthStore.getState().user?.role || '')
+                                          .toUpperCase()
+                                          .includes('ADMIN') && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setOpenActionsUserId(null);
+                                            setActionsAnchorRect(null);
+                                            const roleStr = String(u.role || u.canonicalRole || '').toLowerCase();
+                                            const targetRole = roleStr.includes('manager') ? 'SENIOR_MANAGER' : 'COUNSELLOR';
+                                            useAuthStore.getState().setPreviewUser({
+                                              id: u.id,
+                                              fullName: u.fullName || u.name || 'Staff',
+                                              email: u.email,
+                                              role: targetRole,
+                                              employeeId: u.employeeId,
+                                            });
+                                            window.dispatchEvent(new CustomEvent('crm-nav-reset', { detail: { tab: 'dashboard' } }));
+                                          }}
+                                          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#EFF6FF')}
+                                          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                                          style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: '8px',
+                                            width: '100%',
+                                            padding: '7px 10px',
+                                            border: 'none',
+                                            background: 'transparent',
+                                            borderRadius: '6px',
+                                            fontSize: '12.5px',
+                                            fontWeight: 700,
+                                            color: '#1D4ED8',
+                                            cursor: 'pointer',
+                                            textAlign: 'left',
+                                          }}
+                                        >
+                                          <CrmIcon name="bar-chart" size={14} color="#1D4ED8" /> View Individual Dashboard
+                                        </button>
+                                      )}
                                       {!isSuperAdminTarget && (
                                         <button
                                           type="button"
@@ -1887,6 +1928,50 @@ export function UsersView({
                                       >
                                         <CrmIcon name="logout" size={14} /> Force Logout
                                       </button>
+                                      {!isSuperAdminTarget &&
+                                        String(useAuthStore.getState().user?.role || '')
+                                          .toUpperCase()
+                                          .includes('ADMIN') && (
+                                          <button
+                                            type="button"
+                                            onClick={async () => {
+                                              setOpenActionsUserId(null);
+                                              setActionsAnchorRect(null);
+                                              const confirmed = window.confirm(
+                                                `Are you sure you want to delete "${u.fullName}" (${u.email})? They will be removed from active staff and immediately logged out.`
+                                              );
+                                              if (!confirmed) return;
+                                              try {
+                                                await apiCall(`/users/${u.id}`, 'DELETE');
+                                                onShowToast(`Deleted account for ${u.fullName}.`, 'success');
+                                                onRefresh();
+                                              } catch (err: any) {
+                                                onShowToast(err?.message || 'Failed to delete user.', 'danger');
+                                              }
+                                            }}
+                                            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#FEF2F2')}
+                                            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                                            style={{
+                                              display: 'flex',
+                                              alignItems: 'center',
+                                              gap: '8px',
+                                              width: '100%',
+                                              padding: '7px 10px',
+                                              border: 'none',
+                                              background: 'transparent',
+                                              borderRadius: '6px',
+                                              fontSize: '12.5px',
+                                              fontWeight: 700,
+                                              color: '#DC2626',
+                                              cursor: 'pointer',
+                                              textAlign: 'left',
+                                              borderTop: '1px solid #FEE2E2',
+                                              marginTop: '2px',
+                                            }}
+                                          >
+                                            <CrmIcon name="trash" size={14} color="#DC2626" /> Delete Account
+                                          </button>
+                                        )}
                                       <button
                                         type="button"
                                         onClick={() => {
@@ -2125,15 +2210,31 @@ export function UsersView({
       {/* Create User Modal */}
       {showCreateModal && (
         <div className="modal-overlay" onClick={() => setShowCreateModal(false)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '460px' }}>
-            <div className="modal-header">
-              <h3 style={{ fontSize: '15px', fontWeight: 800 }}><CrmIcon name="plus" size={16} /> Create Employee Account</h3>
+          <div
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: '480px',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
+          >
+            <div className="modal-header" style={{ flexShrink: 0 }}>
+              <h3 style={{ fontSize: '15px', fontWeight: 800, margin: 0 }}><CrmIcon name="plus" size={16} /> Create Employee Account</h3>
               <button className="btn btn-sm btn-outline" onClick={() => setShowCreateModal(false)}>
                 <CrmIcon name="x" size={16} />
               </button>
             </div>
-            <form onSubmit={handleCreateUser}>
-              <div className="modal-body">
+            <form
+              onSubmit={handleCreateUser}
+              style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}
+            >
+              <div
+                className="modal-body"
+                style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}
+              >
                 <div className="form-group">
                   <label className="form-label">Full Name *</label>
                   <input
@@ -2269,7 +2370,15 @@ export function UsersView({
                   />
                 </div>
               </div>
-              <div className="modal-footer">
+              <div
+                className="modal-footer"
+                style={{
+                  flexShrink: 0,
+                  borderTop: '1px solid #E2E8F0',
+                  background: '#FFFFFF',
+                  padding: '12px 18px',
+                }}
+              >
                 <button type="button" className="btn btn-outline" onClick={() => setShowCreateModal(false)}>
                   Cancel
                 </button>
