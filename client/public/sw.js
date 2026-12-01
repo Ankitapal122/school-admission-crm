@@ -1,5 +1,5 @@
-﻿// BoardingEdu Enterprise CRM - Progressive Web App Service Worker (v7.0)
-const CACHE_NAME = 'boardingedu-crm-shell-v7';
+﻿// BoardingEdu Enterprise CRM - Progressive Web App Service Worker (v8.0)
+const CACHE_NAME = 'boardingedu-crm-shell-v8';
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',

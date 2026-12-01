@@ -8,9 +8,17 @@ import './wireframe-components.css';
 
 // PWA Service Worker Registration (Immediate on startup so beforeinstallprompt fires fast)
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  });
+
   navigator.serviceWorker
-    .register('/sw.js', { scope: '/' })
+    .register('/sw.js', { scope: '/', updateViaCache: 'none' })
     .then((reg) => {
+      reg.update().catch(() => {});
       console.log('[PWA] Service Worker registered with scope:', reg.scope);
 
       reg.onupdatefound = () => {
@@ -18,7 +26,8 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         if (installingWorker) {
           installingWorker.onstatechange = () => {
             if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
-              console.log('[PWA] New version available, dispatching update event');
+              console.log('[PWA] New version available, activating immediately');
+              installingWorker.postMessage({ type: 'SKIP_WAITING' });
               window.dispatchEvent(new CustomEvent('pwa-update-available'));
             }
           };
