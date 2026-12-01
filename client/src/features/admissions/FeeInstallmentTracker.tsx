@@ -300,7 +300,7 @@ export function FeeInstallmentTracker({
   return (
     <div>
       {/* Top summary strip */}
-      <div className="stats-grid" style={{ marginBottom: '18px' }}>
+      <div className="stats-grid fee-summary-3col" style={{ marginBottom: '18px' }}>
         <div className="stat-card blue">
           <div className="stat-card-top">
             <span className="stat-label">Total Agreed Fees</span>
@@ -334,6 +334,7 @@ export function FeeInstallmentTracker({
 
       {/* Controls & View Switcher */}
       <div
+        className="fee-controls-bar"
         style={{
           display: 'flex',
           justifyContent: 'space-between',
@@ -343,7 +344,7 @@ export function FeeInstallmentTracker({
           marginBottom: '16px',
         }}
       >
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="fee-view-tabs" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
           <button
             type="button"
             className={`btn btn-sm ${viewMode === 'students' ? 'btn-navy' : 'btn-outline'}`}
@@ -360,26 +361,28 @@ export function FeeInstallmentTracker({
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', flex: '1 1 260px', justifyContent: 'flex-end' }}>
+        <div className="fee-search-actions" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', flex: '1 1 260px', justifyContent: 'flex-end' }}>
           <input
             type="text"
-            className="form-control"
+            className="form-control fee-search-input"
             style={{ maxWidth: '300px', minWidth: '200px' }}
             placeholder="Search student, school, manager, app #..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
-          <button
-            type="button"
-            className="btn btn-sm btn-outline"
-            style={{ background: '#F0FDF4', borderColor: '#86EFAC', color: '#15803D', fontWeight: 700 }}
-            onClick={handleExportExcel}
-          >
-            <CrmIcon name="download" size={14} /> Export Excel (.xlsx)
-          </button>
-          <button type="button" className="btn btn-sm btn-outline" onClick={onRefresh}>
-            <CrmIcon name="refresh-cw" size={14} /> Refresh
-          </button>
+          <div className="fee-export-row" style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              style={{ background: '#F0FDF4', borderColor: '#86EFAC', color: '#15803D', fontWeight: 700 }}
+              onClick={handleExportExcel}
+            >
+              <CrmIcon name="download" size={14} /> Export Excel (.xlsx)
+            </button>
+            <button type="button" className="btn btn-sm btn-outline" onClick={onRefresh}>
+              <CrmIcon name="refresh-cw" size={14} /> Refresh
+            </button>
+          </div>
         </div>
       </div>
 
@@ -500,7 +503,7 @@ export function FeeInstallmentTracker({
                     </div>
 
                     {/* Fee summary & Action Buttons */}
-                    <div style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px' }}>
+                    <div className="fee-card-right" style={{ textAlign: 'right', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '6px' }}>
                       <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
                         Total Fee: ₹{fee.toLocaleString('en-IN')}
                       </div>
@@ -510,7 +513,7 @@ export function FeeInstallmentTracker({
                           Balance: ₹{balanceRemaining.toLocaleString('en-IN')}
                         </span>
                       </div>
-                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      <div className="fee-card-actions" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                         <button
                           type="button"
                           className="btn btn-sm btn-success"

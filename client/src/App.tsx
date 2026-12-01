@@ -491,7 +491,7 @@ export default function App() {
               />
             )}
 
-            {currentTab === 'ai' && <AIView onShowToast={showToast} />}
+            {currentTab === 'ai' && <AIView leads={leads} onShowToast={showToast} />}
 
             {currentTab === 'whatsapp' && <WhatsAppView onShowToast={showToast} />}
 

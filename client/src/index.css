@@ -692,4 +692,221 @@ img, svg {
     padding: 9px 6px;
     font-size: 11.5px;
   }
+  .ai-match-submit {
+    grid-column: 1 / -1;
+  }
+  .wa-hero-banner {
+    padding: 15px !important;
+    gap: 12px !important;
+  }
+  .wa-hero-info {
+    align-items: flex-start !important;
+    gap: 12px !important;
+  }
+  .wa-hero-icon {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    border-radius: 12px !important;
+  }
+  .wa-hero-title {
+    font-size: 14.5px !important;
+  }
+  .wa-hero-desc {
+    font-size: 12px !important;
+  }
+  .wa-hero-cta {
+    width: 100% !important;
+    padding: 11px 16px !important;
+    font-size: 13px !important;
+  }
+  .wa-new-tpl-btn {
+    width: 100% !important;
+    justify-content: center !important;
+  }
+  .wa-tpl-desktop-table {
+    display: none !important;
+  }
+  .wa-tpl-mobile-list {
+    display: block !important;
+  }
+  /* Fee & Installment Mgmt Mobile Layout (Desktop untouched) */
+  .stats-grid.fee-summary-3col {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  .stats-grid.fee-summary-3col .stat-card {
+    padding: 9px 6px !important;
+    min-width: 0 !important;
+    width: auto !important;
+  }
+  .stats-grid.fee-summary-3col .stat-card-top {
+    gap: 3px !important;
+    margin-bottom: 4px !important;
+  }
+  .stats-grid.fee-summary-3col .stat-label {
+    font-size: 8.5px !important;
+    line-height: 1.15 !important;
+  }
+  .stats-grid.fee-summary-3col .stat-icon {
+    width: 20px !important;
+    height: 20px !important;
+    flex-shrink: 0 !important;
+  }
+  .stats-grid.fee-summary-3col .stat-value {
+    font-size: 11.5px !important;
+    line-height: 1.2 !important;
+    word-break: break-word !important;
+  }
+  .stats-grid.fee-summary-3col .stat-trend {
+    font-size: 8.5px !important;
+    line-height: 1.2 !important;
+  }
+  .fee-controls-bar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+  .fee-view-tabs {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    width: 100% !important;
+    gap: 8px !important;
+  }
+  .fee-view-tabs > button {
+    width: 100% !important;
+    justify-content: center !important;
+    font-size: 11.5px !important;
+    padding: 7px 6px !important;
+  }
+  .fee-search-actions {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    width: 100% !important;
+    flex: none !important;
+    gap: 8px !important;
+  }
+  .fee-search-input {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+  .fee-export-row {
+    display: grid !important;
+    grid-template-columns: 1fr auto !important;
+    width: 100% !important;
+    gap: 8px !important;
+  }
+  .fee-export-row > button {
+    justify-content: center !important;
+  }
+  .fee-card-right {
+    text-align: left !important;
+    align-items: flex-start !important;
+    width: 100% !important;
+  }
+  .fee-card-actions {
+    justify-content: flex-start !important;
+    width: 100% !important;
+  }
+  /* Commission Ledger 4 KPI Cards in 1 compact row on mobile (Desktop untouched) */
+  .comm-kpi-4col {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    margin-bottom: 14px !important;
+  }
+  .comm-kpi-4col > div {
+    padding: 8px 6px !important;
+    border-left-width: 3px !important;
+    border-radius: 8px !important;
+    min-width: 0 !important;
+  }
+  .comm-kpi-4col > div > div:first-child {
+    font-size: 13px !important;
+    line-height: 1.2 !important;
+    word-break: break-word !important;
+  }
+  .comm-kpi-4col > div > div:last-child {
+    font-size: 8px !important;
+    margin-top: 3px !important;
+    letter-spacing: 0.2px !important;
+    line-height: 1.2 !important;
+  }
+  /* Settings Algorithm Weight Boxes — Compact 2-Column Mobile Grid (Desktop untouched) */
+  .algo-weights-grid {
+    gap: 7px !important;
+  }
+  .algo-weight-box {
+    padding: 7px 8px !important;
+    gap: 4px !important;
+  }
+  .algo-weight-label {
+    font-size: 10.5px !important;
+    line-height: 1.2 !important;
+  }
+  .algo-weight-box input {
+    width: 42px !important;
+    padding: 3px 4px !important;
+    font-size: 11.5px !important;
+  }
+  /* Data Privacy & Compliance — 4 Compact KPI Cards in 1 Row on Mobile (Desktop untouched) */
+  .privacy-kpi-4col {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 5px !important;
+  }
+  .privacy-kpi-4col > div {
+    padding: 8px 5px !important;
+    border-radius: 10px !important;
+    min-width: 0 !important;
+  }
+  .privacy-kpi-4col > div > div:first-child {
+    gap: 3px !important;
+    align-items: flex-start !important;
+  }
+  .privacy-kpi-4col > div > div:first-child > span {
+    font-size: 7.5px !important;
+    line-height: 1.15 !important;
+    letter-spacing: 0.01em !important;
+    word-break: break-word !important;
+  }
+  .privacy-kpi-4col > div > div:first-child > div {
+    width: 18px !important;
+    height: 18px !important;
+    border-radius: 6px !important;
+    flex-shrink: 0 !important;
+  }
+  .privacy-kpi-4col > div > div:nth-child(2) {
+    font-size: 11px !important;
+    margin-top: 5px !important;
+    line-height: 1.15 !important;
+    word-break: break-word !important;
+  }
+  .privacy-kpi-4col > div > div:nth-child(3),
+  .privacy-kpi-4col > div > div:nth-child(4) {
+    font-size: 8px !important;
+    line-height: 1.2 !important;
+    margin-top: 4px !important;
+  }
+  .privacy-tabs-3col {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 5px !important;
+    padding: 5px !important;
+  }
+  .privacy-tabs-3col > button {
+    padding: 7px 5px !important;
+    font-size: 10px !important;
+    line-height: 1.2 !important;
+    gap: 4px !important;
+    flex: none !important;
+    min-width: 0 !important;
+    text-align: center !important;
+    flex-direction: column !important;
+  }
+}
+
+.wa-tpl-mobile-list {
+  display: none;
 }

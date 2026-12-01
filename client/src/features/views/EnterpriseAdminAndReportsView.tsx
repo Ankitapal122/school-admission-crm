@@ -3445,12 +3445,13 @@ export function SettingsView({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5 algo-weights-grid">
               {Object.entries(scoringWeights).map(([k, v]) => {
                 const conf = SCORING_LABELS_MAP[k] || { label: k, icon: 'target' };
                 return (
                   <div
                     key={k}
+                    className="algo-weight-box"
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -3463,8 +3464,8 @@ export function SettingsView({
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                       <CrmIcon name={conf.icon} size={15} color="#2563EB" />
-                      <div>
-                        <div style={{ fontSize: '12px', fontWeight: 700, color: '#1E293B' }}>{conf.label}</div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="algo-weight-label" style={{ fontSize: '12px', fontWeight: 700, color: '#1E293B' }}>{conf.label}</div>
                         <div style={{ fontSize: '10px', color: '#94A3B8' }}>Weight</div>
                       </div>
                     </div>
@@ -3473,7 +3474,7 @@ export function SettingsView({
                         type="number"
                         min={0}
                         max={100}
-                        className="form-control"
+                        className="form-control algo-weight-input"
                         style={{
                           width: '58px',
                           textAlign: 'center',
@@ -3494,7 +3495,7 @@ export function SettingsView({
               })}
 
               <div
-                className="col-span-1 sm:col-span-2"
+                className="col-span-2"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -3564,12 +3565,13 @@ export function SettingsView({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5 algo-weights-grid">
               {Object.entries(matchingWeights).map(([k, v]) => {
                 const conf = MATCHING_LABELS_MAP[k] || { label: k, icon: 'school' };
                 return (
                   <div
                     key={k}
+                    className="algo-weight-box"
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -3582,8 +3584,8 @@ export function SettingsView({
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                       <CrmIcon name={conf.icon} size={15} color="#2563EB" />
-                      <div>
-                        <div style={{ fontSize: '12px', fontWeight: 700, color: '#1E293B' }}>{conf.label}</div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="algo-weight-label" style={{ fontSize: '12px', fontWeight: 700, color: '#1E293B' }}>{conf.label}</div>
                         <div style={{ fontSize: '10px', color: '#94A3B8' }}>Weight</div>
                       </div>
                     </div>

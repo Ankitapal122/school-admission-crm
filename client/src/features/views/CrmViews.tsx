@@ -1170,8 +1170,10 @@ export function FollowUpsView({
 }
 
 export function AIView({
+  leads = [],
   onShowToast,
 }: {
+  leads?: any[];
   onShowToast: (m: string, t?: 'success' | 'danger' | 'warning') => void;
 }) {
   const [board, setBoard] = useState('CBSE');
@@ -1182,29 +1184,54 @@ export function AIView({
   const [schoolType, setSchoolType] = useState('boarding');
   const [matches, setMatches] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
-  const [myLeads, setMyLeads] = useState<any[]>([]);
+  const [myLeads, setMyLeads] = useState<any[]>(Array.isArray(leads) ? leads : []);
   const [selectedLeadId, setSelectedLeadId] = useState('');
+  const [leadDropdownOpen, setLeadDropdownOpen] = useState(false);
+  const [leadDropdownSearch, setLeadDropdownSearch] = useState('');
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showCompareModal, setShowCompareModal] = useState(false);
   const [profileSchool, setProfileSchool] = useState<any | null>(null);
 
   useEffect(() => {
-    apiCall('/leads?limit=50')
+    if (Array.isArray(leads) && leads.length > 0) {
+      setMyLeads(leads);
+    }
+  }, [leads]);
+
+  useEffect(() => {
+    apiCall('/leads?limit=200')
       .then((res) => {
-        const list = res?.leads || res?.data?.leads || res?.data || [];
-        setMyLeads(Array.isArray(list) ? list : []);
+        const list =
+          res?.items ||
+          res?.data?.items ||
+          res?.leads ||
+          res?.data?.leads ||
+          (Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : []);
+        if (Array.isArray(list) && list.length > 0) {
+          setMyLeads(list);
+        }
       })
       .catch(() => {});
   }, []);
 
   const handleSelectLeadPreset = (lid: string) => {
     setSelectedLeadId(lid);
-    const l = myLeads.find((x: any) => x.id === lid);
+    const l = myLeads.find((x: any) => (x.id || x._id) === lid);
     if (!l) return;
-    if (l.preferredBoard) setBoard(l.preferredBoard);
-    if (l.preferredLocation || l.city) setCity(l.preferredLocation || l.city);
-    if (l.budgetMax) setBudget(String(l.budgetMax));
-    if (l.applyingForGrade || l.admissionClass) setAdmissionClass(l.applyingForGrade || l.admissionClass);
+    const bVal = l.preferredBoard || l.board;
+    if (bVal) setBoard(bVal);
+    const cVal = l.preferredLocation || l.city;
+    if (cVal) setCity(cVal);
+    const budVal = l.budgetMax || l.maxBudget || l.annualBudget;
+    if (budVal && !Number.isNaN(Number(String(budVal).replace(/[^\d]/g, '')))) {
+      const numericBud = Number(String(budVal).replace(/[^\d]/g, ''));
+      if (numericBud > 0) setBudget(String(numericBud));
+    }
+    const clsVal = l.applyingForGrade || l.admissionClass || l.classGrade;
+    if (clsVal) setAdmissionClass(String(clsVal));
+    const genVal = String(l.gender || l.genderPref || '').toLowerCase();
+    if (genVal.includes('boy') || genVal === 'male') setGenderPref('boys');
+    else if (genVal.includes('girl') || genVal === 'female') setGenderPref('girls');
   };
 
   const handleRunMatch = async (e: React.FormEvent) => {
@@ -1420,29 +1447,157 @@ export function AIView({
         )}
       </div>
 
-      {/* Optional Lead Selector to Auto-Fill & Shortlist */}
-      <div style={{ marginBottom: '12px', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-        <label className="form-label" style={{ margin: 0, whiteSpace: 'nowrap' }}>Link Student Lead (for Shortlist &amp; WhatsApp):</label>
-        <select
-          className="form-control"
-          style={{ maxWidth: '340px' }}
-          value={selectedLeadId}
-          onChange={(e) => handleSelectLeadPreset(e.target.value)}
-        >
-          <option value="">-- Optional: Select Assigned Lead to Auto-Fill --</option>
-          {myLeads.map((l: any) => (
-            <option key={l.id} value={l.id}>
-              {l.leadNumber || l.id.slice(0, 6)} — {l.studentName} ({l.applyingForGrade || l.admissionClass || 'Class'})
-            </option>
-          ))}
-        </select>
+      {/* Optional Lead Selector to Auto-Fill & Shortlist (Compact Responsive Dropdown) */}
+      <div style={{ marginBottom: '12px', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+        <label className="form-label" style={{ margin: 0, lineHeight: 1.35, fontSize: '12px' }}>
+          Link Student Lead (for Shortlist &amp; WhatsApp):
+        </label>
+        <div style={{ position: 'relative', width: '100%', maxWidth: '360px' }}>
+          {(() => {
+            const activeLead = myLeads.find((x: any) => (x.id || x._id) === selectedLeadId);
+            const q = leadDropdownSearch.trim().toLowerCase();
+            const filteredLeads = q
+              ? myLeads.filter((l: any) =>
+                  `${l.leadNumber || ''} ${l.studentName || ''} ${l.parentName || ''} ${l.applyingForGrade || l.admissionClass || ''}`
+                    .toLowerCase()
+                    .includes(q)
+                )
+              : myLeads;
+            return (
+              <>
+                <button
+                  type="button"
+                  className="form-control"
+                  onClick={() => setLeadDropdownOpen((prev) => !prev)}
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    textAlign: 'left',
+                    fontSize: '12.5px',
+                    padding: '7px 10px',
+                    cursor: 'pointer',
+                    background: '#FFFFFF',
+                  }}
+                >
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: activeLead ? '#0F172A' : '#64748B', fontWeight: activeLead ? 600 : 400 }}>
+                    {activeLead
+                      ? `${activeLead.leadNumber || String(activeLead.id || '').slice(0, 6)} — ${activeLead.studentName} (${activeLead.applyingForGrade || activeLead.admissionClass || 'Class'})`
+                      : `Select Assigned Lead (${myLeads.length})`}
+                  </span>
+                  <CrmIcon name="chevron-down" size={14} color="#64748B" />
+                </button>
+
+                {leadDropdownOpen && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: 'calc(100% + 4px)',
+                      left: 0,
+                      right: 0,
+                      width: '100%',
+                      background: '#FFFFFF',
+                      border: '1px solid #CBD5E1',
+                      borderRadius: '10px',
+                      boxShadow: '0 10px 25px rgba(15, 23, 42, 0.14)',
+                      zIndex: 60,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div style={{ padding: '7px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+                      <input
+                        type="text"
+                        className="form-control"
+                        value={leadDropdownSearch}
+                        onChange={(e) => setLeadDropdownSearch(e.target.value)}
+                        placeholder="Search student or LD ID..."
+                        style={{ fontSize: '12px', padding: '5px 8px', height: '30px' }}
+                        autoFocus
+                      />
+                    </div>
+                    <div style={{ maxHeight: '210px', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSelectLeadPreset('');
+                          setLeadDropdownOpen(false);
+                          setLeadDropdownSearch('');
+                        }}
+                        style={{
+                          width: '100%',
+                          textAlign: 'left',
+                          padding: '7px 10px',
+                          border: 'none',
+                          borderBottom: '1px solid #F1F5F9',
+                          background: !selectedLeadId ? '#EFF6FF' : '#FFFFFF',
+                          color: '#64748B',
+                          fontSize: '12px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        -- None (Manual Criteria Only) --
+                      </button>
+                      {filteredLeads.length === 0 ? (
+                        <div style={{ padding: '10px', fontSize: '12px', color: '#64748B', textAlign: 'center' }}>
+                          No matching leads found
+                        </div>
+                      ) : (
+                        filteredLeads.map((l: any) => {
+                          const lid = l.id || l._id;
+                          const isSel = lid === selectedLeadId;
+                          return (
+                            <button
+                              key={lid}
+                              type="button"
+                              onClick={() => {
+                                handleSelectLeadPreset(lid);
+                                setLeadDropdownOpen(false);
+                                setLeadDropdownSearch('');
+                              }}
+                              style={{
+                                width: '100%',
+                                textAlign: 'left',
+                                padding: '7px 10px',
+                                border: 'none',
+                                borderBottom: '1px solid #F1F5F9',
+                                background: isSel ? '#EFF6FF' : '#FFFFFF',
+                                color: isSel ? '#1D4ED8' : '#0F172A',
+                                fontWeight: isSel ? 700 : 500,
+                                fontSize: '12px',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '6px',
+                              }}
+                            >
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                <strong>{l.leadNumber || String(lid || '').slice(0, 6)}</strong> &mdash; {l.studentName}
+                              </span>
+                              <span style={{ fontSize: '11px', color: '#64748B', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                                {l.applyingForGrade || l.admissionClass || 'Class'}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </div>
       </div>
 
       <form
         onSubmit={handleRunMatch}
+        className="ai-match-form"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
           gap: '10px',
           marginBottom: '16px',
         }}
@@ -1498,15 +1653,31 @@ export function AIView({
             <option value="day_boarding">Day Boarding</option>
           </select>
         </div>
-        <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+        <div className="ai-match-submit" style={{ display: 'flex', alignItems: 'flex-end' }}>
           <button type="submit" className="btn btn-primary" disabled={loading} style={{ width: '100%' }}>
             {loading ? 'Scoring...' : 'Run Match'}
           </button>
         </div>
       </form>
 
-      <div className="table-container">
-        <table className="data-table">
+      {matches.length === 0 ? (
+        <div
+          style={{
+            textAlign: 'center',
+            color: '#64748B',
+            padding: '22px 14px',
+            background: '#F8FAFC',
+            border: '1px dashed #CBD5E1',
+            borderRadius: '10px',
+            fontSize: '13px',
+            lineHeight: 1.5,
+          }}
+        >
+          Click <strong>Run Match</strong> to score schools from the live PostgreSQL master directory.
+        </div>
+      ) : (
+      <div className="table-container" style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+        <table className="data-table" style={{ minWidth: '640px' }}>
           <thead>
             <tr>
               <th style={{ width: '68px', textAlign: 'center' }}>
@@ -1538,14 +1709,7 @@ export function AIView({
             </tr>
           </thead>
           <tbody>
-            {matches.length === 0 ? (
-              <tr>
-                <td colSpan={6} style={{ textAlign: 'center', color: '#64748B', padding: '20px' }}>
-                  Click <strong>Run Match</strong> to score schools from the live PostgreSQL master directory.
-                </td>
-              </tr>
-            ) : (
-              matches.map((m: any, idx: number) => {
+            {matches.map((m: any, idx: number) => {
                 const sId = getSchoolId(m, idx);
                 const s = { ...(m.school || m), id: sId, matchScore: m.matchScore ?? m.score ?? 0 };
                 const isSelected = compareIds.includes(sId);
@@ -1600,11 +1764,11 @@ export function AIView({
                     </td>
                   </tr>
                 );
-              })
-            )}
+              })}
           </tbody>
         </table>
       </div>
+      )}
 
       {/* School Profile Modal */}
       {profileSchool && (
@@ -1841,6 +2005,7 @@ export function WhatsAppView({
     <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
       {/* WhatsApp Bot Connection Card */}
       <div
+        className="wa-hero-banner"
         style={{
           background: botStatus?.isConnected
             ? 'linear-gradient(135deg, #F0FDF4 0%, #DCFCE7 100%)'
@@ -1856,11 +2021,14 @@ export function WhatsAppView({
           boxShadow: '0 4px 15px rgba(0,0,0,0.05)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+        <div className="wa-hero-info" style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: '1 1 260px', minWidth: 0 }}>
           <div
+            className="wa-hero-icon"
             style={{
               width: '52px',
               height: '52px',
+              minWidth: '52px',
+              flexShrink: 0,
               borderRadius: '14px',
               backgroundColor: botStatus?.isConnected ? '#16A34A' : '#D97706',
               color: '#FFFFFF',
@@ -1873,11 +2041,11 @@ export function WhatsAppView({
           >
             {botStatus?.isConnected ? <CrmIcon name="check" size={22} /> : <CrmIcon name="message-square" size={22} />}
           </div>
-          <div>
-            <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
+          <div style={{ minWidth: 0 }}>
+            <div className="wa-hero-title" style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', lineHeight: 1.3 }}>
               WhatsApp Bot &amp; Personal Sender: {botStatus?.isConnected ? 'CONNECTED & ACTIVE' : 'CONNECT PHONE (QR / OTP)'}
             </div>
-            <div style={{ fontSize: '13px', color: '#475569', marginTop: '2px' }}>
+            <div className="wa-hero-desc" style={{ fontSize: '13px', color: '#475569', marginTop: '3px', lineHeight: 1.45 }}>
               {botStatus?.isConnected
                 ? `Active Sender: +${botStatus.activeNumber || '7249417658'} • Every manager and counsellor can connect their personal WhatsApp to message parents directly.`
                 : 'Connect your WhatsApp account to enable direct parent messaging (QR Code Scan or Mobile Number & OTP Verification).'}
@@ -1887,6 +2055,7 @@ export function WhatsAppView({
 
         <button
           type="button"
+          className="wa-hero-cta"
           onClick={() => setShowBotModal(true)}
           style={{
             backgroundColor: botStatus?.isConnected ? '#0F172A' : '#16A34A',
@@ -1900,6 +2069,7 @@ export function WhatsAppView({
             boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
             display: 'inline-flex',
             alignItems: 'center',
+            justifyContent: 'center',
             gap: '8px',
           }}
         >
@@ -1927,7 +2097,7 @@ export function WhatsAppView({
           </div>
           <button
             type="button"
-            className="btn btn-sm btn-primary"
+            className="btn btn-sm btn-primary wa-new-tpl-btn"
             onClick={() => {
               setTplName('');
               setShowNewTpl(true);
@@ -2081,7 +2251,8 @@ export function WhatsAppView({
           </div>
         )}
 
-        <div className="table-container">
+        {/* Desktop Table View (100% Same on Desktop) */}
+        <div className="table-container wa-tpl-desktop-table">
           <table className="data-table">
             <thead>
               <tr>
@@ -2094,7 +2265,7 @@ export function WhatsAppView({
               {filteredTemplates.length === 0 ? (
                 <tr>
                   <td colSpan={3} style={{ textAlign: 'center', padding: '20px', color: '#64748B' }}>
-                    No templates match &ldquo;{tplSearch}&rdquo;.
+                    {tplSearch ? `No templates match "${tplSearch}".` : 'No templates saved yet. Click "+ New Template" to create one.'}
                   </td>
                 </tr>
               ) : (
@@ -2130,6 +2301,67 @@ export function WhatsAppView({
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Mobile Attractive Card List (Only Visible on <= 768px) */}
+        <div className="wa-tpl-mobile-list">
+          <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.4px', marginBottom: '8px' }}>
+            Saved Templates ({filteredTemplates.length})
+          </div>
+          {filteredTemplates.length === 0 ? (
+            <div
+              style={{
+                textAlign: 'center',
+                padding: '18px 12px',
+                background: '#F8FAFC',
+                border: '1px dashed #CBD5E1',
+                borderRadius: '10px',
+                fontSize: '12.5px',
+                color: '#64748B',
+              }}
+            >
+              {tplSearch ? `No templates match "${tplSearch}".` : 'No templates saved yet. Tap "+ New Template" above.'}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {filteredTemplates.map((t: any, i: number) => (
+                <div
+                  key={t.id || i}
+                  onClick={() => {
+                    setSelectedTemplate(t);
+                    setTplSearch(t.name || t.title || '');
+                  }}
+                  style={{
+                    background: '#F8FAFC',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '10px',
+                    padding: '12px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                    <strong style={{ fontSize: '13px', color: '#0F172A' }}>{t.name || t.title}</strong>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      style={{ padding: '4px 10px', fontSize: '11.5px', flexShrink: 0 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const txt = t.content || t.body || t.templateText || '';
+                        navigator.clipboard?.writeText(txt).catch(() => {});
+                        onShowToast(`Copied "${t.name || t.title}"!`, 'success');
+                      }}
+                    >
+                      Copy
+                    </button>
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.45, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                    {t.content || t.body || t.templateText}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

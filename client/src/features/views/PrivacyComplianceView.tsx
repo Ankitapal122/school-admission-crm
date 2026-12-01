@@ -454,6 +454,7 @@ export default function PrivacyComplianceView({
 
       {/* 2. Four Elevated Executive KPI Cards */}
       <div
+        className="privacy-kpi-4col"
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
@@ -588,6 +589,7 @@ export default function PrivacyComplianceView({
 
       {/* 3. Clean Segmented Navigation Bar */}
       <div
+        className="privacy-tabs-3col"
         style={{
           display: 'flex',
           gap: '8px',

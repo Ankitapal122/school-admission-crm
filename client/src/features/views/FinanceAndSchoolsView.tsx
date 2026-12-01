@@ -411,6 +411,7 @@ export function CommissionsView({
       >
         {/* 4 Top Metric KPI Cards */}
         <div
+          className="comm-kpi-4col"
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
