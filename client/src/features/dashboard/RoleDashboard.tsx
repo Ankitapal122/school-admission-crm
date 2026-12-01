@@ -108,6 +108,7 @@ export default function RoleDashboard({
   const [selectedReportLead, setSelectedReportLead] = useState<any | null>(null);
   const [staffSearchQuery, setStaffSearchQuery] = useState('');
   const [showStaffDirectory, setShowStaffDirectory] = useState(false);
+  const [adminDirectoryRole, setAdminDirectoryRole] = useState<'manager' | 'counsellor' | null>(null);
 
   const showToast = (text: string, type: 'success' | 'warning' | 'danger' = 'success') => {
     setToastMsg({ text, type });
@@ -526,11 +527,15 @@ export default function RoleDashboard({
         </div>
       )}
 
-      {/* Admin Role-Isolated Staff Dashboard Switcher (Strictly Separate: Manager-Only vs Counsellor-Only, 500+ Searchable & Responsive) */}
-      {isActualSuperAdmin && (() => {
-        const isMgrMode = role === 'manager';
-        const isCouMode = role === 'counsellor';
-        const activePool = isMgrMode ? adminManagerList : isCouMode ? adminCounsellorList : [];
+      {/* Admin Dashboard ONLY: Inspect Individual Dashboards (Zero bars on Manager or Counsellor Dashboards!) */}
+      {isActualSuperAdmin && role === 'admin' && (() => {
+        const isMgrMode = adminDirectoryRole === 'manager';
+        const activePool =
+          adminDirectoryRole === 'manager'
+            ? adminManagerList
+            : adminDirectoryRole === 'counsellor'
+              ? adminCounsellorList
+              : [];
         const q = staffSearchQuery.trim().toLowerCase();
         const filteredPool = activePool.filter((person: any) => {
           if (!q) return true;
@@ -577,17 +582,11 @@ export default function RoleDashboard({
 
         return (
           <div style={{ marginBottom: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {/* Top Control Strip */}
             <div
               style={{
-                background:
-                  role === 'admin'
-                    ? '#FFFFFF'
-                    : isMgrMode
-                      ? 'linear-gradient(95deg, #0F294A 0%, #1D4ED8 100%)'
-                      : 'linear-gradient(95deg, #064E3B 0%, #059669 100%)',
-                color: role === 'admin' ? '#0F172A' : '#FFFFFF',
-                border: role === 'admin' ? '1px solid #E2E8F0' : 'none',
+                background: '#FFFFFF',
+                color: '#0F172A',
+                border: '1px solid #E2E8F0',
                 borderRadius: '14px',
                 padding: '12px 16px',
                 display: 'flex',
@@ -598,7 +597,6 @@ export default function RoleDashboard({
                 boxShadow: '0 4px 14px rgba(15, 23, 42, 0.07)',
               }}
             >
-              {/* Left Title / Active Staff Pill */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                 <span
                   style={{
@@ -607,148 +605,65 @@ export default function RoleDashboard({
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '6px',
-                    color: role === 'admin' ? '#1E3A8A' : '#FFFFFF',
+                    color: '#1E3A8A',
                   }}
                 >
-                  <CrmIcon name="users" size={16} color={role === 'admin' ? '#1D4ED8' : '#FFFFFF'} />
-                  {role === 'admin'
-                    ? 'Inspect Individual Dashboards:'
-                    : isMgrMode
-                      ? `Manager Dashboard Mode (${adminManagerList.length} Managers)`
-                      : `Counsellor Dashboard Mode (${adminCounsellorList.length} Counsellors)`}
+                  <CrmIcon name="users" size={16} color="#1D4ED8" />
+                  Inspect Individual Dashboards:
                 </span>
-                {previewUser && (
-                  <span
-                    style={{
-                      background: 'rgba(255,255,255,0.18)',
-                      border: '1px solid rgba(255,255,255,0.35)',
-                      color: '#FFFFFF',
-                      padding: '4px 10px',
-                      borderRadius: '999px',
-                      fontSize: '12px',
-                      fontWeight: 800,
-                    }}
-                  >
-                    {previewUser.fullName} {previewUser.employeeId ? `(${previewUser.employeeId})` : ''}
-                  </span>
-                )}
               </div>
 
-              {/* Right Controls: Strictly Isolated by Mode */}
-              {role === 'admin' ? (
-                <div className="admin-inspect-btns">
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-primary"
-                    style={{
-                      fontWeight: 700,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
-                    }}
-                    onClick={() => {
-                      setPreviewUser(null);
-                      setPreviewRole('SENIOR_MANAGER');
+              <div className="admin-inspect-btns">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  style={{
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                  }}
+                  onClick={() => {
+                    if (showStaffDirectory && adminDirectoryRole === 'manager') {
+                      setShowStaffDirectory(false);
+                      setAdminDirectoryRole(null);
+                    } else {
+                      setAdminDirectoryRole('manager');
                       setStaffSearchQuery('');
                       setShowStaffDirectory(true);
-                    }}
-                  >
-                    👔 Managers Dashboard ({adminManagerList.length})
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-success"
-                    style={{
-                      fontWeight: 700,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '6px',
-                    }}
-                    onClick={() => {
-                      setPreviewUser(null);
-                      setPreviewRole('COUNSELLOR');
+                    }
+                  }}
+                >
+                  👔 Managers Dashboard ({adminManagerList.length})
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-success"
+                  style={{
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                  }}
+                  onClick={() => {
+                    if (showStaffDirectory && adminDirectoryRole === 'counsellor') {
+                      setShowStaffDirectory(false);
+                      setAdminDirectoryRole(null);
+                    } else {
+                      setAdminDirectoryRole('counsellor');
                       setStaffSearchQuery('');
                       setShowStaffDirectory(true);
-                    }}
-                  >
-                    🎧 Counsellors Dashboard ({adminCounsellorList.length})
-                  </button>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flex: '1 1 auto', justifyContent: 'flex-end' }}>
-                    {/* Searchable input for 500+ Managers OR 500+ Counsellors ONLY */}
-                    <input
-                      type="text"
-                      className="form-control"
-                      placeholder={
-                        isMgrMode
-                          ? 'Search Manager by name, team, ID...'
-                          : 'Search Counsellor by name, email, ID...'
-                      }
-                      value={staffSearchQuery}
-                      onFocus={() => setShowStaffDirectory(true)}
-                      onChange={(e) => {
-                        setStaffSearchQuery(e.target.value);
-                        setShowStaffDirectory(true);
-                      }}
-                      style={{
-                        width: '100%',
-                        maxWidth: '250px',
-                        minWidth: '170px',
-                        height: '34px',
-                        fontSize: '12.5px',
-                        background: '#FFFFFF',
-                        color: '#0F172A',
-                        border: '1px solid rgba(255,255,255,0.4)',
-                        borderRadius: '8px',
-                        padding: '4px 10px',
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      style={{
-                        background: 'rgba(255,255,255,0.18)',
-                        color: '#FFFFFF',
-                        border: '1px solid rgba(255,255,255,0.35)',
-                        fontWeight: 700,
-                        height: '34px',
-                        padding: '0 12px',
-                      }}
-                      onClick={() => setShowStaffDirectory((v) => !v)}
-                    >
-                      {showStaffDirectory
-                        ? `Hide ${isMgrMode ? 'Managers' : 'Counsellors'} List`
-                        : `All ${isMgrMode ? 'Managers' : 'Counsellors'} (${activePool.length})`}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      style={{
-                        background: '#FFFFFF',
-                        color: '#0F294A',
-                        border: 'none',
-                        fontWeight: 800,
-                        height: '34px',
-                        padding: '0 12px',
-                      }}
-                      onClick={() => {
-                        setPreviewUser(null);
-                        setPreviewRole(null);
-                        setStaffSearchQuery('');
-                        setShowStaffDirectory(false);
-                      }}
-                    >
-                      ← Back to Admin
-                    </button>
-                </div>
-              )}
+                    }
+                  }}
+                >
+                  🎧 Counsellors Dashboard ({adminCounsellorList.length})
+                </button>
+              </div>
             </div>
 
-            {/* Responsive Searchable Directory Panel (ONLY Managers when in Manager mode, ONLY Counsellors when in Counsellor mode) */}
-            {role !== 'admin' && showStaffDirectory && (
+            {showStaffDirectory && adminDirectoryRole && (
               <div
                 style={{
                   background: '#FFFFFF',
@@ -773,9 +688,26 @@ export default function RoleDashboard({
                       ? `All Managers Directory (${filteredPool.length} of ${adminManagerList.length})`
                       : `All Counsellors Directory (${filteredPool.length} of ${adminCounsellorList.length})`}
                   </div>
-                  <span style={{ fontSize: '11.5px', color: '#64748B' }}>
-                    Click any {isMgrMode ? 'Manager' : 'Counsellor'} to view their individual dashboard (Leads, Admissions &amp; Commission)
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder={isMgrMode ? 'Search Manager by name, team, ID...' : 'Search Counsellor by name, email, ID...'}
+                      value={staffSearchQuery}
+                      onChange={(e) => setStaffSearchQuery(e.target.value)}
+                      style={{ width: '230px', height: '32px', fontSize: '12px', padding: '4px 10px' }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      onClick={() => {
+                        setShowStaffDirectory(false);
+                        setAdminDirectoryRole(null);
+                      }}
+                    >
+                      Close
+                    </button>
+                  </div>
                 </div>
 
                 {filteredPool.length === 0 ? (
@@ -795,7 +727,6 @@ export default function RoleDashboard({
                   >
                     {filteredPool.map((person: any) => {
                       const stats = getPersonStats(person, isMgrMode ? 'manager' : 'counsellor');
-                      const isSelected = previewUser?.id === person.id;
                       return (
                         <div
                           key={person.id}
@@ -808,19 +739,17 @@ export default function RoleDashboard({
                               employeeId: person.employeeId,
                             });
                             setShowStaffDirectory(false);
+                            setAdminDirectoryRole(null);
                           }}
                           style={{
-                            border: isSelected
-                              ? `2px solid ${isMgrMode ? '#1D4ED8' : '#059669'}`
-                              : '1px solid #E2E8F0',
-                            background: isSelected ? (isMgrMode ? '#EFF6FF' : '#ECFDF5') : '#F8FAFC',
+                            border: '1px solid #E2E8F0',
+                            background: '#F8FAFC',
                             borderRadius: '10px',
                             padding: '12px',
                             cursor: 'pointer',
                             display: 'flex',
                             flexDirection: 'column',
                             gap: '8px',
-                            transition: 'transform 0.12s ease',
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '6px' }}>
@@ -842,7 +771,7 @@ export default function RoleDashboard({
                                 color: isMgrMode ? '#1E40AF' : '#065F46',
                               }}
                             >
-                              {isSelected ? 'ACTIVE' : 'OPEN'}
+                              OPEN
                             </span>
                           </div>
 
