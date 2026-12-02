@@ -1,5 +1,5 @@
-﻿// BoardingEdu Enterprise CRM - Progressive Web App Service Worker (v9.0)
-const CACHE_NAME = 'boardingedu-crm-shell-v9';
+﻿// BoardingEdu Enterprise CRM - Progressive Web App Service Worker (v10.0)
+const CACHE_NAME = 'boardingedu-crm-shell-v10';
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -148,14 +148,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigation requests: Network-first, fallback to cached /index.html OR branded auto-reconnecting page on 502/503/504
+  // Navigation requests: Network-first, always show branded auto-reconnecting screen on 502/503/504
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
         .then(async (res) => {
           if (res.status >= 500) {
-            const cachedIndex = await caches.match('/index.html');
-            if (cachedIndex) return cachedIndex;
             return buildReconnectingResponse();
           } else if (res.status === 200) {
             const clone = res.clone();
@@ -164,8 +162,7 @@ self.addEventListener('fetch', (event) => {
           return res;
         })
         .catch(async () => {
-          const cachedIndex = await caches.match('/index.html');
-          return cachedIndex || (await caches.match('/')) || buildReconnectingResponse();
+          return buildReconnectingResponse();
         })
     );
     return;

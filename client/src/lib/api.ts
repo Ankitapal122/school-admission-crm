@@ -258,25 +258,46 @@ export async function downloadApiFile(endpoint: string, fallbackFilename = 'expo
   let res!: Response;
   let lastErr: any = null;
 
-  for (let attempt = 1; attempt <= 4; attempt++) {
-    try {
-      res = await doDownload(token);
-      lastErr = null;
-      if (res.status === 502 || res.status === 503 || res.status === 504) {
-        if (attempt < 4) {
-          await new Promise((r) => setTimeout(r, 1500 + attempt * 1000));
+  const fetchWithRetry = async (authToken: string | null) => {
+    let response!: Response;
+    let err: any = null;
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      try {
+        response = await doDownload(authToken);
+        err = null;
+        if (
+          response.status === 429 ||
+          response.status === 502 ||
+          response.status === 503 ||
+          response.status === 504
+        ) {
+          if (attempt < 5) {
+            const retryAfterSec = Number(response.headers.get('Retry-After') || 0);
+            const waitMs =
+              retryAfterSec > 0 && retryAfterSec <= 10
+                ? retryAfterSec * 1000
+                : response.status === 429
+                  ? Math.min(2000 * attempt, 6000)
+                  : 1500 + attempt * 1000;
+            await new Promise((r) => setTimeout(r, waitMs));
+            continue;
+          }
+        }
+        break;
+      } catch (e) {
+        err = e;
+        if (attempt < 5) {
+          await new Promise((r) => setTimeout(r, 1500 * attempt));
           continue;
         }
       }
-      break;
-    } catch (e) {
-      lastErr = e;
-      if (attempt < 4) {
-        await new Promise((r) => setTimeout(r, 1500));
-        continue;
-      }
     }
-  }
+    return { response, err };
+  };
+
+  const firstTry = await fetchWithRetry(token);
+  res = firstTry.response;
+  lastErr = firstTry.err;
 
   if (lastErr) {
     throw new ApiError('Unable to reach server for download. Please retry in a moment.', 0);
@@ -288,17 +309,24 @@ export async function downloadApiFile(endpoint: string, fallbackFilename = 'expo
       useAuthStore.getState().logout(true);
       throw new ApiError('Session expired. Please login again.', 401);
     }
-    res = await doDownload(newToken);
+    const secondTry = await fetchWithRetry(newToken);
+    if (secondTry.err) {
+      throw new ApiError('Unable to reach server for download. Please retry in a moment.', 0);
+    }
+    res = secondTry.response;
   }
 
   if (!res.ok) {
     const errJson = await res.json().catch(() => ({}));
     const isGw = res.status === 502 || res.status === 503 || res.status === 504;
+    const isRate = res.status === 429;
     throw new ApiError(
       errJson?.message ||
         (isGw
           ? 'Server is waking up. Please wait 5 seconds and click download again.'
-          : `Download failed (${res.status})`),
+          : isRate
+            ? 'Server is busy right now. Please wait 3 seconds and tap download again.'
+            : `Download failed (${res.status})`),
       res.status,
       errJson
     );

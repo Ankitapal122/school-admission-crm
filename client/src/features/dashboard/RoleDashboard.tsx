@@ -151,8 +151,9 @@ export default function RoleDashboard({
   useEffect(() => {
     fetchDashboardData();
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       fetchDashboardData();
-    }, 30000);
+    }, 60000);
     return () => clearInterval(interval);
   }, [role, previewUser?.id]);
 
@@ -163,13 +164,14 @@ export default function RoleDashboard({
     if (role === 'counsellor') return;
     let cancelled = false;
     const load = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       const res = await apiCall('/presence/team?limit=500').catch(() => null);
       if (cancelled || !res) return;
       setPresenceRows(Array.isArray(res.rows) ? res.rows : []);
       setPresenceSummary(res.summary || null);
     };
     load();
-    const t = setInterval(load, 15000);
+    const t = setInterval(load, 30000);
     return () => {
       cancelled = true;
       clearInterval(t);

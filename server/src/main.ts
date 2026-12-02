@@ -143,7 +143,10 @@ async function bootstrap() {
   console.log(`🚀 BoardingEdu Enterprise CRM Backend listening on 0.0.0.0:${port} (Health: /health or /api/health, Docs: /api/docs, v1: /v1)`);
 
   // Keep Render Free/Starter instance warm (prevents 15-min idle sleep -> HTTP 503 cold-start)
-  const externalUrl = (process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
+  const externalUrl = (
+    process.env.RENDER_EXTERNAL_URL ||
+    (process.env.NODE_ENV === 'production' ? 'https://school-admission-crm.onrender.com' : '')
+  ).replace(/\/$/, '');
   if (externalUrl) {
     const pingHealth = () => {
       fetch(`${externalUrl}/api/health`, {
@@ -151,7 +154,7 @@ async function bootstrap() {
         signal: AbortSignal.timeout(8000),
       }).catch(() => {});
     };
-    setInterval(pingHealth, 10 * 60 * 1000).unref();
+    setInterval(pingHealth, 8 * 60 * 1000).unref();
   }
 }
 bootstrap().catch((err) => {
