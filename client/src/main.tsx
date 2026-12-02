@@ -6,37 +6,53 @@ import './index.css';
 import './styles-original.css';
 import './wireframe-components.css';
 
-// PWA Service Worker Registration (Immediate on startup so beforeinstallprompt fires fast)
+// PWA Service Worker Registration (Production only; auto-unregister on localhost so dev HMR is never cached)
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  let refreshing = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (refreshing) return;
-    refreshing = true;
-    window.location.reload();
-  });
+  const isLocalhost =
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1' ||
+    window.location.hostname === '[::1]';
 
-  navigator.serviceWorker
-    .register('/sw.js', { scope: '/', updateViaCache: 'none' })
-    .then((reg) => {
-      reg.update().catch(() => {});
-      console.log('[PWA] Service Worker registered with scope:', reg.scope);
-
-      reg.onupdatefound = () => {
-        const installingWorker = reg.installing;
-        if (installingWorker) {
-          installingWorker.onstatechange = () => {
-            if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
-              console.log('[PWA] New version available, activating immediately');
-              installingWorker.postMessage({ type: 'SKIP_WAITING' });
-              window.dispatchEvent(new CustomEvent('pwa-update-available'));
-            }
-          };
-        }
-      };
-    })
-    .catch((err) => {
-      console.warn('[PWA] Service Worker registration failed:', err);
+  if (isLocalhost) {
+    navigator.serviceWorker.getRegistrations().then((regs) => {
+      regs.forEach((r) => r.unregister().catch(() => {}));
+    }).catch(() => {});
+    if ('caches' in window) {
+      caches.keys().then((keys) => {
+        keys.forEach((k) => caches.delete(k).catch(() => {}));
+      }).catch(() => {});
+    }
+  } else {
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
     });
+
+    navigator.serviceWorker
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+      .then((reg) => {
+        reg.update().catch(() => {});
+        console.log('[PWA] Service Worker registered with scope:', reg.scope);
+
+        reg.onupdatefound = () => {
+          const installingWorker = reg.installing;
+          if (installingWorker) {
+            installingWorker.onstatechange = () => {
+              if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                console.log('[PWA] New version available, activating immediately');
+                installingWorker.postMessage({ type: 'SKIP_WAITING' });
+                window.dispatchEvent(new CustomEvent('pwa-update-available'));
+              }
+            };
+          }
+        };
+      })
+      .catch((err) => {
+        console.warn('[PWA] Service Worker registration failed:', err);
+      });
+  }
 }
 
 const queryClient = new QueryClient({

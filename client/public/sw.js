@@ -1,5 +1,5 @@
-﻿// BoardingEdu Enterprise CRM - Progressive Web App Service Worker (v8.0)
-const CACHE_NAME = 'boardingedu-crm-shell-v8';
+﻿// BoardingEdu Enterprise CRM - Progressive Web App Service Worker (v9.0)
+const CACHE_NAME = 'boardingedu-crm-shell-v9';
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -126,11 +126,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets (js, css, fonts, images): Cache-first with network fallback
+  // Static hashed build assets only (never cache Vite /src/ dev files)
   if (
     url.pathname.startsWith('/assets/') ||
-    url.pathname.endsWith('.js') ||
-    url.pathname.endsWith('.css') ||
     url.pathname.endsWith('.png') ||
     url.pathname.endsWith('.svg') ||
     url.pathname.endsWith('.woff2')

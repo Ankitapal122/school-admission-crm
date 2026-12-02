@@ -66,6 +66,10 @@ export default function AuditLogViewer({
   const [selectedUser, setSelectedUser] = useState('All');
   const [selectedModule, setSelectedModule] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [moduleMenuOpen, setModuleMenuOpen] = useState(false);
+  const [userSearchText, setUserSearchText] = useState('');
+  const [moduleSearchText, setModuleSearchText] = useState('');
 
   const loadAuditLogs = async () => {
     setLoading(true);
@@ -486,38 +490,236 @@ export default function AuditLogViewer({
             style={{ fontSize: '12px', padding: '7px 12px', borderRadius: '6px', minWidth: '200px', flex: '1 1 220px' }}
           />
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>User:</span>
-            <select
-              className="form-control"
-              value={selectedUser}
-              onChange={(e) => setSelectedUser(e.target.value)}
-              style={{ fontSize: '12px', padding: '6px 12px', borderRadius: '6px', minWidth: '130px' }}
-            >
-              <option value="All">All Users ({uniqueUsers.length})</option>
-              {uniqueUsers.map((u) => (
-                <option key={u} value={u}>
-                  {u}
-                </option>
-              ))}
-            </select>
+          {/* Compact Searchable User Dropdown */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', position: 'relative', flex: '1 1 160px', minWidth: '150px', maxWidth: '240px' }}>
+            <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569', flexShrink: 0 }}>User:</span>
+            <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+              <button
+                type="button"
+                className="form-control"
+                onClick={() => {
+                  setUserMenuOpen((prev) => !prev);
+                  setModuleMenuOpen(false);
+                }}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '6px',
+                  fontSize: '12px',
+                  padding: '6px 10px',
+                  borderRadius: '6px',
+                  background: '#FFFFFF',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: selectedUser !== 'All' ? 700 : 500, color: '#0F172A' }}>
+                  {selectedUser === 'All' ? `All Users (${uniqueUsers.length})` : selectedUser}
+                </span>
+                <CrmIcon name="chevron-down" size={13} color="#64748B" />
+              </button>
+              {userMenuOpen && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 4px)',
+                    left: 0,
+                    right: 0,
+                    minWidth: '185px',
+                    background: '#FFFFFF',
+                    border: '1px solid #CBD5E1',
+                    borderRadius: '10px',
+                    boxShadow: '0 10px 25px rgba(15, 23, 42, 0.14)',
+                    zIndex: 60,
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div style={{ padding: '6px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={userSearchText}
+                      onChange={(e) => setUserSearchText(e.target.value)}
+                      placeholder="Search user..."
+                      style={{ fontSize: '11.5px', padding: '4px 8px', height: '28px' }}
+                      autoFocus
+                    />
+                  </div>
+                  <div style={{ maxHeight: '200px', overflowY: 'auto' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedUser('All');
+                        setUserMenuOpen(false);
+                        setUserSearchText('');
+                      }}
+                      style={{
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: '7px 10px',
+                        border: 'none',
+                        borderBottom: '1px solid #F1F5F9',
+                        background: selectedUser === 'All' ? '#EFF6FF' : '#FFFFFF',
+                        color: selectedUser === 'All' ? '#1D4ED8' : '#0F172A',
+                        fontWeight: selectedUser === 'All' ? 700 : 500,
+                        fontSize: '12px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      All Users ({uniqueUsers.length})
+                    </button>
+                    {uniqueUsers
+                      .filter((u) => !userSearchText.trim() || u.toLowerCase().includes(userSearchText.trim().toLowerCase()))
+                      .map((u) => (
+                        <button
+                          key={u}
+                          type="button"
+                          onClick={() => {
+                            setSelectedUser(u);
+                            setUserMenuOpen(false);
+                            setUserSearchText('');
+                          }}
+                          style={{
+                            width: '100%',
+                            textAlign: 'left',
+                            padding: '7px 10px',
+                            border: 'none',
+                            borderBottom: '1px solid #F1F5F9',
+                            background: selectedUser === u ? '#EFF6FF' : '#FFFFFF',
+                            color: selectedUser === u ? '#1D4ED8' : '#0F172A',
+                            fontWeight: selectedUser === u ? 700 : 500,
+                            fontSize: '12px',
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {u}
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>Module:</span>
-            <select
-              className="form-control"
-              value={selectedModule}
-              onChange={(e) => setSelectedModule(e.target.value)}
-              style={{ fontSize: '12px', padding: '6px 12px', borderRadius: '6px', minWidth: '130px' }}
-            >
-              <option value="All">All Modules ({uniqueModules.length})</option>
-              {uniqueModules.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
+          {/* Compact Searchable Module Dropdown */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', position: 'relative', flex: '1 1 160px', minWidth: '150px', maxWidth: '240px' }}>
+            <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569', flexShrink: 0 }}>Module:</span>
+            <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+              <button
+                type="button"
+                className="form-control"
+                onClick={() => {
+                  setModuleMenuOpen((prev) => !prev);
+                  setUserMenuOpen(false);
+                }}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '6px',
+                  fontSize: '12px',
+                  padding: '6px 10px',
+                  borderRadius: '6px',
+                  background: '#FFFFFF',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: selectedModule !== 'All' ? 700 : 500, color: '#0F172A' }}>
+                  {selectedModule === 'All' ? `All Modules (${uniqueModules.length})` : selectedModule}
+                </span>
+                <CrmIcon name="chevron-down" size={13} color="#64748B" />
+              </button>
+              {moduleMenuOpen && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 4px)',
+                    left: 0,
+                    right: 0,
+                    minWidth: '185px',
+                    background: '#FFFFFF',
+                    border: '1px solid #CBD5E1',
+                    borderRadius: '10px',
+                    boxShadow: '0 10px 25px rgba(15, 23, 42, 0.14)',
+                    zIndex: 60,
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div style={{ padding: '6px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+                    <input
+                      type="text"
+                      className="form-control"
+                      value={moduleSearchText}
+                      onChange={(e) => setModuleSearchText(e.target.value)}
+                      placeholder="Search module..."
+                      style={{ fontSize: '11.5px', padding: '4px 8px', height: '28px' }}
+                      autoFocus
+                    />
+                  </div>
+                  <div style={{ maxHeight: '200px', overflowY: 'auto' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedModule('All');
+                        setModuleMenuOpen(false);
+                        setModuleSearchText('');
+                      }}
+                      style={{
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: '7px 10px',
+                        border: 'none',
+                        borderBottom: '1px solid #F1F5F9',
+                        background: selectedModule === 'All' ? '#EFF6FF' : '#FFFFFF',
+                        color: selectedModule === 'All' ? '#1D4ED8' : '#0F172A',
+                        fontWeight: selectedModule === 'All' ? 700 : 500,
+                        fontSize: '12px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      All Modules ({uniqueModules.length})
+                    </button>
+                    {uniqueModules
+                      .filter((m) => !moduleSearchText.trim() || m.toLowerCase().includes(moduleSearchText.trim().toLowerCase()))
+                      .map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => {
+                            setSelectedModule(m);
+                            setModuleMenuOpen(false);
+                            setModuleSearchText('');
+                          }}
+                          style={{
+                            width: '100%',
+                            textAlign: 'left',
+                            padding: '7px 10px',
+                            border: 'none',
+                            borderBottom: '1px solid #F1F5F9',
+                            background: selectedModule === m ? '#EFF6FF' : '#FFFFFF',
+                            color: selectedModule === m ? '#1D4ED8' : '#0F172A',
+                            fontWeight: selectedModule === m ? 700 : 500,
+                            fontSize: '12px',
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           <button

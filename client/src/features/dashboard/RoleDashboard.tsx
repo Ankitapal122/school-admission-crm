@@ -121,7 +121,7 @@ export default function RoleDashboard({
       const [queueRes, outcomesRes, usersRes] = await Promise.all([
         apiCall('/pending-logging-queue').catch(() => ({ items: [] })),
         apiCall('/calls/outcomes').catch(() => ({ outcomes: [] })),
-        apiCall('/users').catch(() => ({ users: [] })),
+        apiCall('/users?limit=500').catch(() => ({ users: [] })),
       ]);
       const qList = queueRes?.items || queueRes?.queue || queueRes?.data?.items || [];
       setPendingQueue(Array.isArray(qList) ? qList : []);
@@ -163,13 +163,13 @@ export default function RoleDashboard({
     if (role === 'counsellor') return;
     let cancelled = false;
     const load = async () => {
-      const res = await apiCall('/presence/team?limit=200').catch(() => null);
+      const res = await apiCall('/presence/team?limit=500').catch(() => null);
       if (cancelled || !res) return;
       setPresenceRows(Array.isArray(res.rows) ? res.rows : []);
       setPresenceSummary(res.summary || null);
     };
     load();
-    const t = setInterval(load, 30000);
+    const t = setInterval(load, 15000);
     return () => {
       cancelled = true;
       clearInterval(t);
@@ -503,6 +503,89 @@ export default function RoleDashboard({
     teams.find((t: any) => t.id === (u?.teamId?.id || u?.teamId) || t.managerId === u?.id)?.name ||
     null;
 
+  const formatShortDateTime = (iso?: string | null) => {
+    if (!iso) return null;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    return d.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+  };
+
+  const formatShortTimeOnly = (iso?: string | null) => {
+    if (!iso) return null;
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    return d.toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+  };
+
+  const formatDurationBetween = (startIso?: string | null, endIso?: string | null) => {
+    if (!startIso) return null;
+    const start = new Date(startIso).getTime();
+    const end = endIso ? new Date(endIso).getTime() : Date.now();
+    if (Number.isNaN(start) || Number.isNaN(end) || end < start) return null;
+    const mins = Math.max(1, Math.round((end - start) / 60000));
+    if (mins < 60) return `${mins}m`;
+    const hrs = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return rem > 0 ? `${hrs}h ${rem}m` : `${hrs}h`;
+  };
+
+  const getStaffSessionTiming = (u: any, pres: { status: string }) => {
+    const p = staffPresenceMap.get(u?.id);
+    const loginAt = u?.lastLoginAt || p?.lastLoginAt || null;
+    const logoutAt = u?.lastLogoutAt || p?.lastLogoutAt || null;
+    const lastActiveAt = p?.lastActiveAt || u?.lastActiveAt || null;
+
+    if (pres.status === 'online') {
+      const startRef = loginAt || lastActiveAt;
+      const loginStr = formatShortDateTime(startRef);
+      const dur = formatDurationBetween(startRef, null);
+      return {
+        isLive: true,
+        line: loginStr
+          ? `Login: ${loginStr} → Working Live (${dur || '1m'})`
+          : 'Working Live Now',
+      };
+    }
+
+    if (loginAt && logoutAt && new Date(logoutAt).getTime() >= new Date(loginAt).getTime()) {
+      const loginStr = formatShortDateTime(loginAt);
+      const logoutTimeStr = formatShortTimeOnly(logoutAt);
+      const dur = formatDurationBetween(loginAt, logoutAt);
+      return {
+        isLive: false,
+        line: `Login: ${loginStr} → Logout: ${logoutTimeStr} (${dur || '1m'} online)`,
+      };
+    }
+
+    if (loginAt) {
+      const loginStr = formatShortDateTime(loginAt);
+      const endRef = lastActiveAt && new Date(lastActiveAt).getTime() >= new Date(loginAt).getTime() ? lastActiveAt : null;
+      const endStr = endRef ? formatShortTimeOnly(endRef) : null;
+      const dur = endRef ? formatDurationBetween(loginAt, endRef) : null;
+      return {
+        isLive: false,
+        line: endStr
+          ? `Login: ${loginStr} → Last active: ${endStr} (${dur || '1m'})`
+          : `Login: ${loginStr}`,
+      };
+    }
+
+    return {
+      isLive: false,
+      line: 'Not logged in yet',
+    };
+  };
+
   const adminStaffSource = allEmployees.length > 0 ? allEmployees : (adminData?.presenceMonitor || []);
   const adminManagerList = adminStaffSource.filter((u: any) =>
     String(u?.role || u?.canonicalRole || '').toLowerCase().includes('manager')
@@ -512,8 +595,8 @@ export default function RoleDashboard({
   );
   const onlineManagersCount = adminManagerList.filter((m: any) => getStaffPresence(m).status === 'online').length;
   const onlineCounsellorsCount = adminCounsellorList.filter((c: any) => getStaffPresence(c).status === 'online').length;
-  const totalManagersCount = Number(adminData?.managersCount ?? (adminManagerList.length || 0));
-  const totalCounsellorsCount = Number(adminData?.counsellorsCount ?? (adminCounsellorList.length || 0));
+  const totalManagersCount = Math.max(adminManagerList.length, Number(adminData?.managersCount ?? 0));
+  const totalCounsellorsCount = Math.max(adminCounsellorList.length, Number(adminData?.counsellorsCount ?? 0));
 
   return (
     <div style={{ position: 'relative' }}>
@@ -3763,6 +3846,7 @@ export default function RoleDashboard({
                   {adminManagerList.map((mgr: any) => {
                     const tName = resolveStaffTeamName(mgr);
                     const pres = getStaffPresence(mgr);
+                    const sessionTiming = getStaffSessionTiming(mgr, pres);
                     const memberCount = Array.isArray(mgr.teamMembers)
                       ? mgr.teamMembers.filter((m: any) => m.id !== mgr.id).length
                       : adminCounsellorList.filter(
@@ -3781,8 +3865,8 @@ export default function RoleDashboard({
                           gap: '10px',
                           padding: '10px 12px',
                           borderRadius: '11px',
-                          background: '#F8FAFC',
-                          border: '1px solid #E2E8F0',
+                          background: pres.status === 'online' ? '#F0FDF4' : '#F8FAFC',
+                          border: `1px solid ${pres.status === 'online' ? '#86EFAC' : '#E2E8F0'}`,
                           cursor: 'pointer',
                           transition: 'border-color 0.15s ease, background 0.15s ease',
                         }}
@@ -3823,8 +3907,22 @@ export default function RoleDashboard({
                           </div>
                           <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '3px' }}>
                             {mgr.employeeId || mgr.email} &bull; {memberCount}{' '}
-                            {memberCount === 1 ? 'Counsellor' : 'Counsellors'}{' '}
-                            &bull; <span style={{ color: pres.color, fontWeight: 600 }}>{pres.lastActiveText}</span>
+                            {memberCount === 1 ? 'Counsellor' : 'Counsellors'}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '11px',
+                              marginTop: '3px',
+                              color: sessionTiming.isLive ? '#15803D' : '#475569',
+                              fontWeight: sessionTiming.isLive ? 700 : 600,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <CrmIcon name="clock" size={11} color={sessionTiming.isLive ? '#16A34A' : '#64748B'} />
+                            <span>{sessionTiming.line}</span>
                           </div>
                         </div>
                         <span
@@ -3933,6 +4031,7 @@ export default function RoleDashboard({
                   {adminCounsellorList.map((cou: any) => {
                     const tName = resolveStaffTeamName(cou);
                     const pres = getStaffPresence(cou);
+                    const sessionTiming = getStaffSessionTiming(cou, pres);
                     return (
                       <div
                         key={cou.id}
@@ -3944,8 +4043,8 @@ export default function RoleDashboard({
                           gap: '10px',
                           padding: '10px 12px',
                           borderRadius: '11px',
-                          background: '#F8FAFC',
-                          border: '1px solid #E2E8F0',
+                          background: pres.status === 'online' ? '#F0FDF4' : '#F8FAFC',
+                          border: `1px solid ${pres.status === 'online' ? '#86EFAC' : '#E2E8F0'}`,
                           cursor: 'pointer',
                           transition: 'border-color 0.15s ease, background 0.15s ease',
                         }}
@@ -3985,8 +4084,22 @@ export default function RoleDashboard({
                             </span>
                           </div>
                           <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '3px' }}>
-                            {cou.managerName ? `Manager: ${cou.managerName}` : cou.employeeId || cou.email}{' '}
-                            &bull; <span style={{ color: pres.color, fontWeight: 600 }}>{pres.lastActiveText}</span>
+                            {cou.managerName ? `Manager: ${cou.managerName}` : cou.employeeId || cou.email}
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '11px',
+                              marginTop: '3px',
+                              color: sessionTiming.isLive ? '#15803D' : '#475569',
+                              fontWeight: sessionTiming.isLive ? 700 : 600,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <CrmIcon name="clock" size={11} color={sessionTiming.isLive ? '#16A34A' : '#64748B'} />
+                            <span>{sessionTiming.line}</span>
                           </div>
                         </div>
                         <span
