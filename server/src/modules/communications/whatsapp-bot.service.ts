@@ -141,33 +141,72 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async getLatestWaVersion(forceRefresh = false): Promise<[number, number, number] | undefined> {
+  private async getLatestWaVersion(forceRefresh = false): Promise<[number, number, number]> {
     if (!forceRefresh && this.cachedWaVersion && Date.now() < this.cachedWaVersion.expiresAt) {
       return this.cachedWaVersion.version;
     }
-    try {
-      const wa = await fetchLatestWaWebVersion({});
-      if (wa?.version && Array.isArray(wa.version)) {
-        this.cachedWaVersion = {
-          version: wa.version as [number, number, number],
-          expiresAt: Date.now() + 6 * 60 * 60 * 1000,
-        };
-        this.logger.log(`Cached latest WA Web version: ${wa.version.join('.')}`);
-        return this.cachedWaVersion.version;
-      }
-    } catch {}
+
+    const FALLBACK_VERIFIED_VERSION: [number, number, number] = [2, 3000, 1057683895];
+    const isFreshVersion = (v: any): v is [number, number, number] =>
+      Array.isArray(v) && v.length === 3 && Number(v[2]) >= 1050000000;
+
+    // 1. Try Baileys GitHub version first (works reliably on Render/AWS cloud IPs where web.whatsapp.com blocks datacenter fetches)
     try {
       const b = await fetchLatestBaileysVersion();
-      if (b?.version && Array.isArray(b.version)) {
+      if (b?.isLatest && isFreshVersion(b.version)) {
         this.cachedWaVersion = {
-          version: b.version as [number, number, number],
+          version: b.version,
           expiresAt: Date.now() + 6 * 60 * 60 * 1000,
         };
         this.logger.log(`Cached latest Baileys WA version: ${b.version.join('.')}`);
         return this.cachedWaVersion.version;
       }
     } catch {}
-    return undefined;
+
+    // 2. Try WA Web official sw.js via Baileys helper (only accept if isLatest === true)
+    try {
+      const wa = await fetchLatestWaWebVersion({});
+      if (wa?.isLatest && isFreshVersion(wa.version)) {
+        this.cachedWaVersion = {
+          version: wa.version,
+          expiresAt: Date.now() + 6 * 60 * 60 * 1000,
+        };
+        this.logger.log(`Cached latest WA Web version: ${wa.version.join('.')}`);
+        return this.cachedWaVersion.version;
+      }
+    } catch {}
+
+    // 3. Direct fetch of web.whatsapp.com/sw.js with desktop Chrome User-Agent
+    try {
+      const res = await fetch('https://web.whatsapp.com/sw.js', {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (res.ok) {
+        const text = await res.text();
+        const m = text.match(/client_revision\\?"?\s*:\s*(\d+)/);
+        if (m?.[1] && Number(m[1]) >= 1050000000) {
+          const parsed: [number, number, number] = [2, 3000, Number(m[1])];
+          this.cachedWaVersion = {
+            version: parsed,
+            expiresAt: Date.now() + 6 * 60 * 60 * 1000,
+          };
+          this.logger.log(`Cached direct WA Web sw.js version: ${parsed.join('.')}`);
+          return parsed;
+        }
+      }
+    } catch {}
+
+    // 4. Safe verified modern fallback (never fall back to outdated 2.3000.1043857760 which causes 405!)
+    this.cachedWaVersion = {
+      version: FALLBACK_VERIFIED_VERSION,
+      expiresAt: Date.now() + 30 * 60 * 1000,
+    };
+    this.logger.log(`Using verified fallback WA Web version: ${FALLBACK_VERIFIED_VERSION.join('.')}`);
+    return FALLBACK_VERIFIED_VERSION;
   }
 
   async initSocket() {
