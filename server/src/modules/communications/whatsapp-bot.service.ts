@@ -35,6 +35,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
   private qrAttempts = 0;
   private readonly MAX_QR_ATTEMPTS = 6;
   private consecutiveConnectErrors = 0;
+  private socketSeq = 0;
   private cachedWaVersion: { version: [number, number, number]; expiresAt: number } | null = null;
   private qrWaiters: Array<() => void> = [];
   private reconnectTimeout: NodeJS.Timeout | null = null;
@@ -42,7 +43,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
   private lastRecommendedSchoolsByJid = new Map<string, string[]>();
   private lidToPhoneMap = new Map<string, string>();
   private reminderInterval: NodeJS.Timeout | null = null;
-  private lastPairingCodeByPhone = new Map<string, { code: string; timestamp: number }>();
+  private lastPairingCodeByPhone = new Map<string, { code: string; timestamp: number; socketSeq: number }>();
   private isPairingInProgress = false;
   private isPairingMode = false;
   private pairingTimer: NodeJS.Timeout | null = null;
@@ -186,6 +187,8 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         this.getLatestWaVersion(),
       ]);
 
+      this.socketSeq += 1;
+      const mySocketSeq = this.socketSeq;
       this.sock = makeWASocket({
         ...(waVersion ? { version: waVersion } : {}),
         auth: state,
@@ -208,6 +211,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       });
 
       this.sock.ev.on('connection.update', async (update) => {
+        if (mySocketSeq !== this.socketSeq) return;
         const { connection, lastDisconnect, qr } = update;
 
         if (connection === 'connecting' || qr) {
@@ -260,6 +264,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           }
           if (!isRestart) {
             this.consecutiveConnectErrors += 1;
+            this.lastPairingCodeByPhone.clear();
           }
           const shouldReconnect =
             !isLoggedOut &&
@@ -2287,11 +2292,15 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       return cleaned;
     };
 
-    // 1. Check if a pairing code was generated for this number in the last 60 seconds.
-    // Serving cached code prevents WhatsApp 429 rate limit when user clicks multiple times,
-    // but only if the underlying Baileys socket is still alive and listening.
+    // 1. Reuse cached pairing code ONLY if the EXACT same Baileys socket (same Noise keypair) is still alive
     const cached = this.lastPairingCodeByPhone.get(international);
-    if (cached && Date.now() - cached.timestamp < 60000 && this.sock && !this.isConnected) {
+    if (
+      cached &&
+      cached.socketSeq === this.socketSeq &&
+      Date.now() - cached.timestamp < 55000 &&
+      this.sock &&
+      !this.isConnected
+    ) {
       this.isPairingMode = true;
       if (this.pairingTimer) clearTimeout(this.pairingTimer);
       this.pairingTimer = setTimeout(() => {
@@ -2311,7 +2320,12 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       for (let w = 0; w < 12; w++) {
         await new Promise((r) => setTimeout(r, 500));
         const newlyCached = this.lastPairingCodeByPhone.get(international);
-        if (newlyCached && Date.now() - newlyCached.timestamp < 60000 && this.sock) {
+        if (
+          newlyCached &&
+          newlyCached.socketSeq === this.socketSeq &&
+          Date.now() - newlyCached.timestamp < 55000 &&
+          this.sock
+        ) {
           return newlyCached.code;
         }
         if (!this.isPairingInProgress) break;
@@ -2324,38 +2338,29 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       const ensureFreshUnregisteredSocket = async () => {
         if (this.isConnected) {
           await this.disconnect();
-          await new Promise((r) => setTimeout(r, 1000));
+          await new Promise((r) => setTimeout(r, 800));
         }
 
-        // Clean stale unregistered credentials to prevent mismatched pairing keys
-        const credsFile = path.join(this.authDir, 'creds.json');
-        if (!this.isConnected && fs.existsSync(credsFile)) {
-          try {
-            const raw = JSON.parse(fs.readFileSync(credsFile, 'utf8'));
-            if (!raw?.registered) {
-              this.logger.log('Clearing incomplete/unregistered auth credentials for clean pairing handshake.');
-              this.clearAuthData();
-              this.destroySocket(false);
-            }
-          } catch {
-            this.clearAuthData();
-            this.destroySocket(false);
-          }
-        }
-
+        // ALWAYS tear down any previous QR/stale socket and wipe unregistered creds
+        // so the pairing code is bound to a brand-new, clean Noise keypair (prevents "Wrong code" on phone!)
+        this.destroySocket(false);
+        this.clearAuthData();
+        this.lastPairingCodeByPhone.clear();
+        this.qrCodeDataUrl = null;
         this.qrAttempts = 0;
         this.consecutiveConnectErrors = 0;
         this.isPairingMode = true;
+        this.isInitializing = false;
 
-        if (!this.sock) {
-          await this.initSocket();
-        }
+        await this.initSocket();
 
-        // Wait up to 8 seconds for WhatsApp Noise handshake before requesting pairing code
-        for (let i = 0; i < 16; i++) {
+        // Wait up to 8 seconds for WhatsApp Noise handshake / first connecting or QR readiness
+        for (let i = 0; i < 20; i++) {
           if (this.sock && (this.socketReadyForPairing || (this.sock as any)?.ws?.isOpen)) break;
-          await new Promise((r) => setTimeout(r, 400));
+          await new Promise((r) => setTimeout(r, 350));
         }
+        // Small settle delay so Baileys Noise frame handler is 100% ready before requestPairingCode
+        await new Promise((r) => setTimeout(r, 600));
       };
 
       await ensureFreshUnregisteredSocket();
@@ -2377,9 +2382,13 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         try {
           const rawCode = await (this.sock as any).requestPairingCode(international);
           const formatted = formatCode(rawCode);
-          this.lastPairingCodeByPhone.set(international, { code: formatted, timestamp: Date.now() });
+          this.lastPairingCodeByPhone.set(international, {
+            code: formatted,
+            timestamp: Date.now(),
+            socketSeq: this.socketSeq,
+          });
           armPairingWindow();
-          this.logger.log(`✅ Baileys pairing code generated for +${international}: ${formatted} (socket kept alive for 6 minutes)`);
+          this.logger.log(`✅ Baileys pairing code generated for +${international}: ${formatted} (socketSeq=${this.socketSeq}, kept alive 6m)`);
           return formatted;
         } catch (err: any) {
           const errMsg = String(err?.message || '').toLowerCase();
@@ -2395,9 +2404,13 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             if (this.sock) {
               const rawCode = await (this.sock as any).requestPairingCode(international);
               const formatted = formatCode(rawCode);
-              this.lastPairingCodeByPhone.set(international, { code: formatted, timestamp: Date.now() });
+              this.lastPairingCodeByPhone.set(international, {
+                code: formatted,
+                timestamp: Date.now(),
+                socketSeq: this.socketSeq,
+              });
               armPairingWindow();
-              this.logger.log(`✅ Baileys pairing code generated on retry for +${international}: ${formatted} (socket kept alive for 6 minutes)`);
+              this.logger.log(`✅ Baileys pairing code generated on retry for +${international}: ${formatted} (socketSeq=${this.socketSeq})`);
               return formatted;
             }
           } catch (retryErr: any) {

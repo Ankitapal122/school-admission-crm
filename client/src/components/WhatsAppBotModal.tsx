@@ -74,10 +74,11 @@ export default function WhatsAppBotModal({
 
   const prevConnectedRef = React.useRef<boolean>(false);
 
-  const fetchBotStatus = async (opts?: { waitForQr?: boolean; forceRefresh?: boolean }) => {
+  const fetchBotStatus = async (opts?: { waitForQr?: boolean; forceRefresh?: boolean; passiveOnly?: boolean }) => {
     try {
       const params = new URLSearchParams();
-      if (opts?.waitForQr) params.set('wait', 'true');
+      if (opts?.passiveOnly) params.set('init', 'false');
+      if (opts?.waitForQr && !opts?.passiveOnly) params.set('wait', 'true');
       if (opts?.forceRefresh) params.set('refresh', 'true');
       params.set('_t', String(Date.now()));
       const qs = `?${params.toString()}`;
@@ -178,13 +179,17 @@ export default function WhatsAppBotModal({
     setLoading(true);
     const pollLoop = async (isFirst = false) => {
       if (cancelled) return;
-      const latest = await fetchBotStatus({ waitForQr: isFirst });
+      const isWaitingPhonePair = activeTab === 'manual' && otpSent;
+      const latest = await fetchBotStatus({
+        waitForQr: isFirst && !isWaitingPhonePair,
+        passiveOnly: isWaitingPhonePair,
+      });
       if (isFirst && !cancelled) setLoading(false);
       if (cancelled) return;
-      // Adaptive ultra-fast polling: 700ms while waiting for QR, 1.5s while QR is shown (instant connect!), 15s once connected
+      // Adaptive ultra-fast polling: 700ms while waiting for QR, 1.5s while QR/pairing code is active, 15s once connected
       const nextDelay = latest?.isConnected
         ? 15000
-        : latest?.qrCodeDataUrl
+        : latest?.qrCodeDataUrl || isWaitingPhonePair
           ? 1500
           : 700;
       timer = setTimeout(() => pollLoop(false), nextDelay);
@@ -195,7 +200,7 @@ export default function WhatsAppBotModal({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [isOpen]);
+  }, [isOpen, activeTab, otpSent]);
 
   // Only load budget schools once WhatsApp is actually connected (avoids slowing down QR modal open)
   useEffect(() => {
