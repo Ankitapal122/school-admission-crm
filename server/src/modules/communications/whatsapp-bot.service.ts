@@ -2180,7 +2180,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         if (idx >= 0) this.qrWaiters.splice(idx, 1);
         resolve();
       };
-      const timer = setTimeout(done, Math.min(timeoutMs, 6000));
+      const timer = setTimeout(done, Math.min(timeoutMs, 7000));
       this.qrWaiters.push(done);
     });
   }

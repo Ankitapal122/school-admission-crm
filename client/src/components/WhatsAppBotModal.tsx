@@ -72,30 +72,50 @@ export default function WhatsAppBotModal({
 
   const [refreshingQr, setRefreshingQr] = useState(false);
 
+  const prevConnectedRef = React.useRef<boolean>(false);
+
   const fetchBotStatus = async (opts?: { waitForQr?: boolean; forceRefresh?: boolean }) => {
     try {
       const params = new URLSearchParams();
       if (opts?.waitForQr) params.set('wait', 'true');
       if (opts?.forceRefresh) params.set('refresh', 'true');
-      const qs = params.toString() ? `?${params.toString()}` : '';
+      params.set('_t', String(Date.now()));
+      const qs = `?${params.toString()}`;
 
-      // Fire QR/bot status immediately in parallel with counsellor status so QR appears without waiting for DB
-      const [botRes, cRes] = await Promise.all([
-        apiCall(`/whatsapp/bot/status${qs}`).catch(() => null),
-        opts?.forceRefresh
-          ? Promise.resolve(null)
-          : apiCall('/whatsapp/bot/counsellor/status').catch(() => null),
-      ]);
-
-      const cData = cRes?.data || cRes;
-      if (cData?.isConnected) {
-        setBotStatus(cData);
-        return cData;
+      // 1. Check counsellor DB status in background WITHOUT blocking QR display
+      if (!opts?.forceRefresh) {
+        apiCall('/whatsapp/bot/counsellor/status', 'GET', null, { skipCache: true })
+          .then((cRes) => {
+            const cData = cRes?.data || cRes;
+            if (cData?.isConnected) {
+              setBotStatus(cData);
+            }
+          })
+          .catch(() => {});
       }
 
+      // 2. Fetch QR/socket status immediately & render QR the millisecond it arrives
+      const botRes = await apiCall(`/whatsapp/bot/status${qs}`, 'GET', null, { skipCache: true });
       const data = botRes?.data || botRes;
       if (data) {
-        setBotStatus(data);
+        setBotStatus((prev: any) => {
+          // Never overwrite an already-connected personal session with disconnected global status
+          if (prev?.isConnected && prev?.method !== 'GLOBAL_BOT' && !data.isConnected && !opts?.forceRefresh) {
+            return prev;
+          }
+          return data;
+        });
+        if (data.isConnected && !prevConnectedRef.current) {
+          prevConnectedRef.current = true;
+          if (onShowToast) {
+            onShowToast(
+              `WhatsApp connected successfully${data.activeNumber ? ` (+${data.activeNumber})` : ''}!`,
+              'success',
+            );
+          }
+        } else if (!data.isConnected) {
+          prevConnectedRef.current = false;
+        }
       }
       return data;
     } catch {
@@ -161,12 +181,12 @@ export default function WhatsAppBotModal({
       const latest = await fetchBotStatus({ waitForQr: isFirst });
       if (isFirst && !cancelled) setLoading(false);
       if (cancelled) return;
-      // Adaptive fast polling: 900ms while waiting for QR, 2s while QR is shown, 15s once connected
+      // Adaptive ultra-fast polling: 700ms while waiting for QR, 1.5s while QR is shown (instant connect!), 15s once connected
       const nextDelay = latest?.isConnected
         ? 15000
         : latest?.qrCodeDataUrl
-          ? 2000
-          : 900;
+          ? 1500
+          : 700;
       timer = setTimeout(() => pollLoop(false), nextDelay);
     };
 

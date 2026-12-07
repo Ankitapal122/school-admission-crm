@@ -136,6 +136,10 @@ export default function Sidebar({
 
           <button
             type="button"
+            onMouseEnter={() => {
+              // Pre-warm Baileys QR socket on hover so QR appears instantly when clicked
+              fetch('/api/whatsapp/bot/status?init=true', { credentials: 'include', cache: 'no-store' }).catch(() => {});
+            }}
             onClick={() => {
               if (onCloseMobile) onCloseMobile();
               window.dispatchEvent(new CustomEvent('crm-open-whatsapp-bot'));

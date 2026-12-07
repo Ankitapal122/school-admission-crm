@@ -7,9 +7,11 @@ import {
   Body,
   Query,
   Req,
+  Res,
   UseGuards,
   BadRequestException,
 } from '@nestjs/common';
+import { Response } from 'express';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -28,22 +30,30 @@ export class WhatsappBotController {
     @Query('init') init?: string,
     @Query('wait') wait?: string,
     @Query('refresh') refresh?: string,
+    @Res({ passthrough: true }) res?: Response,
   ) {
+    if (res) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+    }
     const shouldInit = init !== 'false';
     const shouldRefresh = refresh === 'true';
     const waitMs =
       wait === 'true'
-        ? 4500
+        ? 6500
         : wait && !Number.isNaN(Number(wait))
-          ? Math.min(6000, Math.max(0, Number(wait)))
+          ? Math.min(7000, Math.max(0, Number(wait)))
           : 0;
     const status = await this.botService.getStatusFast(shouldInit, waitMs, shouldRefresh);
     return apiEnvelope(status, 'WhatsApp bot status fetched', status);
   }
 
   @Post('refresh-qr')
-  async refreshQr() {
-    const status = await this.botService.getStatusFast(true, 5000, true);
+  async refreshQr(@Res({ passthrough: true }) res?: Response) {
+    if (res) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    }
+    const status = await this.botService.getStatusFast(true, 6500, true);
     return apiEnvelope(status, 'Fresh WhatsApp QR code generated', status);
   }
 
