@@ -93,8 +93,23 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
     const limit = Math.min(200, Math.max(1, Number(query.limit || 50)));
 
     const where: any = { deletedAt: null, isActive: true };
+    const andConditions: any[] = [];
     if (canon === 'SENIOR_MANAGER') {
-      where.managerId = user.id;
+      let actorTeamId = user.teamId || null;
+      if (!actorTeamId && user.id) {
+        const selfRec = await this.prisma.user.findUnique({
+          where: { id: user.id },
+          select: { teamId: true },
+        });
+        actorTeamId = selfRec?.teamId || null;
+      }
+      const mgrOr: any[] = [
+        { managerId: user.id },
+        { team: { managerId: user.id } },
+        { id: user.id },
+      ];
+      if (actorTeamId) mgrOr.push({ teamId: actorTeamId });
+      andConditions.push({ OR: mgrOr });
     } else {
       if (query.managerId) where.managerId = String(query.managerId);
       const roleFilter = String(query.role || '').toLowerCase();
@@ -104,11 +119,16 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
     }
     if (query.search) {
       const q = String(query.search);
-      where.OR = [
-        { fullName: { contains: q, mode: 'insensitive' } },
-        { employeeId: { contains: q, mode: 'insensitive' } },
-        { email: { contains: q, mode: 'insensitive' } },
-      ];
+      andConditions.push({
+        OR: [
+          { fullName: { contains: q, mode: 'insensitive' } },
+          { employeeId: { contains: q, mode: 'insensitive' } },
+          { email: { contains: q, mode: 'insensitive' } },
+        ],
+      });
+    }
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
     }
 
     const [total, users] = await Promise.all([
@@ -127,6 +147,7 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
           managerId: true,
           teamId: true,
           lastLoginAt: true,
+          lastLogoutAt: true,
           lastActiveAt: true,
           manager: { select: { id: true, fullName: true } },
           team: { select: { id: true, name: true } },
@@ -165,7 +186,15 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
     const now = Date.now();
     const rows = users.map((u) => {
       const effectiveLastActive = this.getLastSeenTs(u.id, u.lastActiveAt);
-      const presence = computePresence(effectiveLastActive, now);
+      const loggedOutAfterLogin =
+        Boolean(u.lastLogoutAt) &&
+        (!u.lastLoginAt ||
+          new Date(u.lastLogoutAt).getTime() > new Date(u.lastLoginAt).getTime()) &&
+        (!effectiveLastActive ||
+          new Date(u.lastLogoutAt).getTime() >= effectiveLastActive);
+      const presence: PresenceStatus = loggedOutAfterLogin
+        ? 'offline'
+        : computePresence(effectiveLastActive, now);
       const callsToday = callMap.get(u.id) || 0;
       const waToday = waMap.get(u.id) || 0;
       const leadsToday = leadMap.get(u.id) || 0;
@@ -179,9 +208,11 @@ export class PresenceService implements OnModuleInit, OnModuleDestroy {
         managerName: u.manager?.fullName || null,
         teamName: u.team?.name || null,
         presence,
+        status: presence,
         isOnline: presence === 'online',
         lastActiveAt: effectiveLastActive ? new Date(effectiveLastActive) : u.lastActiveAt,
         lastLoginAt: u.lastLoginAt,
+        lastLogoutAt: u.lastLogoutAt,
         callsToday,
         whatsappToday: waToday,
         leadsToday,

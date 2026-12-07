@@ -77,18 +77,30 @@ export class LeadsService implements OnModuleInit {
       return { deletedAt: null };
     }
     if (canon === 'SENIOR_MANAGER') {
+      let actorTeamId = user.teamId || null;
+      if (!actorTeamId && user.id) {
+        const selfRec = await this.prisma.user.findUnique({
+          where: { id: user.id },
+          select: { teamId: true },
+        });
+        actorTeamId = selfRec?.teamId || null;
+      }
+      const memberOr: any[] = [
+        { managerId: user.id },
+        { team: { managerId: user.id } },
+      ];
+      if (actorTeamId) memberOr.push({ teamId: actorTeamId });
       const teamMembers = await this.prisma.user.findMany({
-        where: { managerId: user.id, deletedAt: null },
+        where: { deletedAt: null, OR: memberOr },
         select: { id: true },
       });
-      const memberIds = [user.id, ...teamMembers.map((u) => u.id)];
+      const memberIds = Array.from(new Set([user.id, ...teamMembers.map((u) => u.id)]));
       return {
         deletedAt: null,
         OR: [
           { assignedManagerId: user.id },
           { assignedCounsellorId: { in: memberIds } },
           { createdById: { in: memberIds } },
-          { assignedCounsellorId: null },
         ],
       };
     }

@@ -279,7 +279,23 @@ export class CrmCoreService implements OnModuleInit {
     const andFilters: any[] = [];
 
     if (actorRole === 'manager' && actor?.id) {
-      andFilters.push({ OR: [{ managerId: actor.id }, { team: { managerId: actor.id } }, { id: actor.id }] });
+      let actorTeamId = actor.teamId || null;
+      if (!actorTeamId) {
+        const selfUser = await this.prisma.user.findUnique({
+          where: { id: actor.id },
+          select: { teamId: true },
+        });
+        actorTeamId = selfUser?.teamId || null;
+      }
+      const managerOr: any[] = [
+        { managerId: actor.id },
+        { team: { managerId: actor.id } },
+        { id: actor.id },
+      ];
+      if (actorTeamId) {
+        managerOr.push({ teamId: actorTeamId });
+      }
+      andFilters.push({ OR: managerOr });
     }
     if (query.role) {
       where.role = { in: matchingRoleVariants(query.role) as Role[] };

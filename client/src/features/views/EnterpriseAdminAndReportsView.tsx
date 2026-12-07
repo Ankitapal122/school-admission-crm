@@ -425,6 +425,28 @@ export function UsersView({
   const { user: currentUser } = useAuthStore();
   const [subTab, setSubTab] = useState<'employees' | 'roles'>('employees');
   const [selectedStaffDetail, setSelectedStaffDetail] = useState<any | null>(null);
+  const [livePresenceById, setLivePresenceById] = useState<Record<string, any>>({});
+
+  // Poll live presence so My Team / Managers / Counsellors instantly reflect who is logged in right now
+  useEffect(() => {
+    let cancelled = false;
+    const loadPresence = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const res = await apiCall('/presence/team?limit=500').catch(() => null);
+      if (cancelled || !res || !Array.isArray(res.rows)) return;
+      const map: Record<string, any> = {};
+      for (const r of res.rows) {
+        if (r?.id) map[r.id] = r;
+      }
+      setLivePresenceById(map);
+    };
+    loadPresence();
+    const timer = setInterval(loadPresence, 10000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [currentUser?.id]);
 
   // Drill-down for Manager -> Counsellors
   const [drilldownManager, setDrilldownManager] = useState<any | null>(null);
@@ -449,25 +471,54 @@ export function UsersView({
   const allManagersList = useMemo(() => userPool.filter(isMgr), [userPool]);
   const allCounsellorsList = useMemo(() => userPool.filter(isCou), [userPool]);
 
-  // Helper to get counsellors for a specific manager
+  // Helper to get counsellors for a specific manager (hydrates from userPool so teamId/managedTeams are always present)
   const getCounsellorsUnderManager = (mgr: any) => {
     if (!mgr) return [];
     const mgrId = mgr.id || mgr._id;
-    const mgrTeamId = mgr.teamId?.id || mgr.teamId || mgr.team?.id;
-    const mgrFullName = (mgr.fullName || '').trim().toLowerCase();
+    const hydratedMgr = userPool.find((u: any) => (u.id || u._id) === mgrId) || mgr;
+    const mgrTeamId =
+      hydratedMgr.teamId?.id ||
+      hydratedMgr.teamId ||
+      hydratedMgr.team?.id ||
+      mgr.teamId?.id ||
+      mgr.teamId ||
+      mgr.team?.id;
+    const mgrTeamName = (
+      hydratedMgr.teamName ||
+      hydratedMgr.team?.name ||
+      mgr.teamName ||
+      mgr.team?.name ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+    const mgrFullName = (hydratedMgr.fullName || mgr.fullName || '').trim().toLowerCase();
 
-    // Find teams managed by this manager
+    // Find teams managed by or assigned to this manager
     const managedTeams = teams.filter((t: any) => {
       const tMgrId = t.managerId?.id || t.managerId || t.manager?.id;
       const tMgrName = (t.managerName || '').trim().toLowerCase();
+      const tName = (t.name || '').trim().toLowerCase();
       return (
         tMgrId === mgrId ||
         (mgrTeamId && (t.id || t._id) === mgrTeamId) ||
+        (mgrTeamName && tName && tName === mgrTeamName) ||
         (mgrFullName && tMgrName && tMgrName === mgrFullName)
       );
     });
-    const managedTeamIds = managedTeams.map((t: any) => t.id || t._id);
-    const managedTeamNames = managedTeams.map((t: any) => (t.name || '').trim().toLowerCase()).filter(Boolean);
+    const managedTeamIds = [
+      ...managedTeams.map((t: any) => t.id || t._id),
+      ...(Array.isArray(hydratedMgr.managedTeams)
+        ? hydratedMgr.managedTeams.map((mt: any) => mt.id || mt._id)
+        : []),
+    ].filter(Boolean);
+    const managedTeamNames = [
+      ...managedTeams.map((t: any) => (t.name || '').trim().toLowerCase()),
+      ...(Array.isArray(hydratedMgr.managedTeams)
+        ? hydratedMgr.managedTeams.map((mt: any) => (mt.name || '').trim().toLowerCase())
+        : []),
+      mgrTeamName,
+    ].filter(Boolean);
 
     return allCounsellorsList.filter((c: any) => {
       const cTeamId = c.teamId?.id || c.teamId || c.team?.id;
@@ -576,7 +627,7 @@ export function UsersView({
         const hay = `${u.fullName || ''} ${u.email || ''} ${u.employeeId || ''} ${u.teamName || ''} ${u.managerName || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
-      if (statusFilter !== 'ALL') {
+      if (!isRealManagerViewer && statusFilter !== 'ALL') {
         const online = u.isOnline === true || u.presenceStatus === 'online' || u.id === currentUser?.id;
         if (statusFilter === 'ONLINE' && !online) return false;
         if (statusFilter === 'OFFLINE' && online) return false;
@@ -1034,14 +1085,40 @@ export function UsersView({
               {viewMode === 'managers'
                 ? 'Manager Management & Assigned Teams'
                 : viewMode === 'counsellors'
-                ? 'Counsellor Management & Team Mapping'
+                ? isRealManagerViewer
+                  ? 'My Team'
+                  : 'Counsellor Management & Team Mapping'
                 : 'Employee Directory & Role Matrix'}
             </h3>
             <span className="card-subtitle">
               {viewMode === 'managers'
                 ? 'Click any Manager to view all Counsellors working under them and inspect team performance'
                 : viewMode === 'counsellors'
-                ? 'Search or filter by Manager to inspect Counsellors, Teams, and Reporting Managers'
+                ? isRealManagerViewer
+                  ? (() => {
+                      const selfHydrated = userPool.find((u: any) => (u.id || u._id) === currentUser?.id) || currentUser;
+                      const myTeamObj =
+                        teams.find(
+                          (t: any) =>
+                            (t.id || t._id) === (selfHydrated?.teamId?.id || selfHydrated?.teamId || selfHydrated?.team?.id) ||
+                            (t.managerId?.id || t.managerId || t.manager?.id) === currentUser?.id
+                        ) || null;
+                      const myTeamName =
+                        selfHydrated?.teamName ||
+                        selfHydrated?.team?.name ||
+                        selfHydrated?.managedTeams?.[0]?.name ||
+                        myTeamObj?.name ||
+                        'Not Assigned';
+                      const myMgrName =
+                        myTeamObj?.manager?.fullName ||
+                        myTeamObj?.managerName ||
+                        selfHydrated?.manager?.fullName ||
+                        selfHydrated?.fullName ||
+                        currentUser?.fullName ||
+                        'Manager';
+                      return `Team: ${myTeamName} • Manager: ${myMgrName}`;
+                    })()
+                  : 'Search or filter by Manager to inspect Counsellors, Teams, and Reporting Managers'
                 : 'Account lifecycle controls: team mapping, unlock, suspend, force-logout, role reassignment & RBAC matrix'}
             </span>
           </div>
@@ -1057,7 +1134,9 @@ export function UsersView({
               : viewMode === 'managers'
               ? `Managers (${isLoading ? '...' : allManagersList.length})`
               : viewMode === 'counsellors'
-              ? `Counsellors (${isLoading ? '...' : allCounsellorsList.length})`
+              ? isRealManagerViewer
+                ? `My Team (${isLoading ? '...' : displayedUsers.length})`
+                : `Counsellors (${isLoading ? '...' : allCounsellorsList.length})`
               : `Employees (${isLoading ? '...' : userPool.length})`}
           </button>
           <button
@@ -1073,6 +1152,94 @@ export function UsersView({
           )}
         </div>
       </div>
+
+      {/* Manager's My Team Banner: Clearly displays Team Name + Manager Name */}
+      {subTab === 'employees' && isRealManagerViewer && viewMode === 'counsellors' && (() => {
+        const selfHydrated = userPool.find((u: any) => (u.id || u._id) === currentUser?.id) || currentUser;
+        const myTeamObj =
+          teams.find(
+            (t: any) =>
+              (t.id || t._id) === (selfHydrated?.teamId?.id || selfHydrated?.teamId || selfHydrated?.team?.id) ||
+              (t.managerId?.id || t.managerId || t.manager?.id) === currentUser?.id
+          ) || null;
+        const myTeamName =
+          selfHydrated?.teamName ||
+          selfHydrated?.team?.name ||
+          selfHydrated?.managedTeams?.[0]?.name ||
+          myTeamObj?.name ||
+          'Not Assigned';
+        const myMgrName =
+          myTeamObj?.manager?.fullName ||
+          myTeamObj?.managerName ||
+          selfHydrated?.manager?.fullName ||
+          selfHydrated?.fullName ||
+          currentUser?.fullName ||
+          'Manager';
+        return (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              flexWrap: 'wrap',
+              padding: '12px 16px',
+              background: 'linear-gradient(90deg, #EFF6FF 0%, #F8FAFC 100%)',
+              borderBottom: '1px solid #DBEAFE',
+            }}
+          >
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                background: '#FFFFFF',
+                border: '1px solid #BFDBFE',
+                borderRadius: '999px',
+                padding: '5px 12px',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                color: '#1E3A8A',
+              }}
+            >
+              <CrmIcon name="users" size={14} color="#2563EB" />
+              Team Name: <span style={{ color: '#2563EB' }}>{myTeamName}</span>
+            </span>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                background: '#FFFFFF',
+                border: '1px solid #BBF7D0',
+                borderRadius: '999px',
+                padding: '5px 12px',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                color: '#14532D',
+              }}
+            >
+              <CrmIcon name="user-check" size={14} color="#16A34A" />
+              Manager: <span style={{ color: '#15803D' }}>{myMgrName}</span>
+            </span>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                background: '#FFFFFF',
+                border: '1px solid #E2E8F0',
+                borderRadius: '999px',
+                padding: '5px 12px',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                color: '#334155',
+              }}
+            >
+              Team Members: {displayedUsers.length}
+            </span>
+          </div>
+        );
+      })()}
 
       {/* Responsive Enterprise Filter Bar (Scales smoothly to 500+ Managers & 5,000+ Counsellors on Mobile & Desktop) */}
       {subTab === 'employees' && (
@@ -1307,17 +1474,19 @@ export function UsersView({
             </div>
           )}
 
-          {/* Status Filter Select */}
-          <select
-            className="form-control"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as any)}
-            style={{ width: 'auto', minWidth: '130px', height: '36px', fontSize: '12.5px', flex: '0 1 auto' }}
-          >
-            <option value="ALL">Status: All</option>
-            <option value="ONLINE">● Online Only</option>
-            <option value="OFFLINE">● Offline Only</option>
-          </select>
+          {/* Status Filter Select (hidden in Manager's My Team view per user request) */}
+          {!isRealManagerViewer && (
+            <select
+              className="form-control"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as any)}
+              style={{ width: 'auto', minWidth: '130px', height: '36px', fontSize: '12.5px', flex: '0 1 auto' }}
+            >
+              <option value="ALL">Status: All</option>
+              <option value="ONLINE">● Online Only</option>
+              <option value="OFFLINE">● Offline Only</option>
+            </select>
+          )}
 
           {/* Reset filters button if any filter active */}
           {(staffSearch || statusFilter !== 'ALL' || selectedManagerFilter !== 'ALL') && (
@@ -1467,10 +1636,15 @@ export function UsersView({
                 </tr>
               ) : (
                 paginatedUsers.map((u: any) => {
+                const liveP = livePresenceById[u.id];
                 const isUserOnline =
-                  u.isOnline === true ||
-                  u.presenceStatus === 'online' ||
+                  liveP?.isOnline === true ||
+                  liveP?.presence === 'online' ||
+                  liveP?.status === 'online' ||
+                  (liveP === undefined && (u.isOnline === true || u.presenceStatus === 'online')) ||
                   u.id === currentUser?.id;
+                const effectiveLoginAt = liveP?.lastLoginAt || u.lastLoginAt;
+                const effectiveLogoutAt = isUserOnline ? null : (liveP?.lastLogoutAt || u.lastLogoutAt);
                 const resolvedTeamName =
                   u.teamName ||
                   u.team?.name ||
@@ -1497,14 +1671,15 @@ export function UsersView({
                         hour12: true,
                       })
                     : null;
-                const loginTimeStr = formatDateTime(u.lastLoginAt);
-                const logoutTimeStr = formatDateTime(u.lastLogoutAt);
+                const loginTimeStr = formatDateTime(effectiveLoginAt);
+                const logoutTimeStr = formatDateTime(effectiveLogoutAt);
+                const isSelfRow = u.id === currentUser?.id;
                 const isSuperAdminTarget =
                   String(u.role || '').toUpperCase().includes('ADMIN') ||
                   String(u.rawRole || '').toUpperCase().includes('ADMIN');
                 const counsellorsUnderThisMgr = isMgr ? getCounsellorsUnderManager(u) : [];
                 return (
-                <tr key={u.id}>
+                <tr key={u.id} style={isUserOnline ? { background: '#F0FDF4' } : undefined}>
                   <td>
                     <button
                       type="button"
@@ -1531,6 +1706,21 @@ export function UsersView({
                       <strong style={{ color: '#0F172A', textDecoration: 'underline', textDecorationColor: '#CBD5E1' }}>
                         {u.fullName}
                       </strong>
+                      {isSelfRow && (
+                        <span
+                          style={{
+                            marginLeft: '6px',
+                            fontSize: '10.5px',
+                            fontWeight: 800,
+                            padding: '1px 6px',
+                            borderRadius: '999px',
+                            background: '#DBEAFE',
+                            color: '#1D4ED8',
+                          }}
+                        >
+                          You
+                        </span>
+                      )}
                       <div style={{ fontSize: '11.5px', color: '#64748B' }}>
                         {u.email} &bull; {u.employeeId || u.employeeCode || u.id.slice(0, 6)}
                       </div>
