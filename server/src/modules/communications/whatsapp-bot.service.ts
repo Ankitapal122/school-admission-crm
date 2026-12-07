@@ -2256,7 +2256,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
 
   async sendMessage(toPhone: string, text: string) {
     if (!this.sock || !this.isConnected) {
-      throw new Error('WhatsApp Bot is not connected. Please scan QR Code first in CRM.');
+      throw new BadRequestException('WhatsApp Bot is not connected. Please scan QR Code or link with Phone Number first.');
     }
 
     const cleanPhone = toPhone.replace(/\D/g, '').slice(-10);
@@ -2344,6 +2344,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         }
 
         this.qrAttempts = 0;
+        this.consecutiveConnectErrors = 0;
         this.isPairingMode = true;
 
         if (!this.sock) {

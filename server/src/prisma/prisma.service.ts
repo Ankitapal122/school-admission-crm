@@ -36,22 +36,25 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     }
   }
 
-  async executeWithRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+  async executeWithRetry<T>(fn: () => Promise<T>, maxRetries = 3): Promise<T> {
     let attempt = 0;
     while (attempt < maxRetries) {
       try {
         return await fn();
       } catch (err: any) {
         attempt++;
+        const code = String(err?.code || '');
         const msg = String(err?.message || '');
         const isConnErr =
+          ['P1001', 'P1002', 'P1008', 'P1017', 'P2024'].includes(code) ||
           msg.includes('Server has closed the connection') ||
           msg.includes('Connection pool timeout') ||
           msg.includes('Timed out fetching a new connection') ||
           msg.includes("Can't reach database server") ||
-          msg.includes('connection is closed');
+          msg.includes('connection is closed') ||
+          msg.includes('ECONNRESET');
         if (isConnErr && attempt < maxRetries) {
-          console.warn(`[PrismaService] Transient DB connection drop. Reconnecting & retrying (attempt ${attempt}/${maxRetries})...`);
+          console.warn(`[PrismaService] Transient DB connection drop (${code || 'conn'}). Reconnecting & retrying (attempt ${attempt}/${maxRetries})...`);
           await this.safeReconnect();
           continue;
         }
@@ -59,6 +62,21 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       }
     }
     return await fn();
+  }
+
+  private async ensureSequences(): Promise<void> {
+    const seqs = [
+      'seq_lead_id',
+      'seq_school_code',
+      'seq_app_id',
+      'seq_commission_id',
+      'seq_wa_log_id',
+      'seq_call_log_id',
+      'seq_lifecycle_log_id',
+    ];
+    for (const s of seqs) {
+      await this.$executeRawUnsafe(`CREATE SEQUENCE IF NOT EXISTS ${s} START 1`).catch(() => {});
+    }
   }
 
   onModuleInit() {
@@ -69,6 +87,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
         try {
           await this.$connect();
           console.log('[PrismaService] Connected to PostgreSQL cleanly.');
+          await this.ensureSequences().catch(() => {});
           break;
         } catch (err: any) {
           retries--;

@@ -160,11 +160,58 @@ async function importAllDocumentsSchools() {
     ...allRawSchools.filter((_, i) => !usedIndices.has(i)),
   ];
 
-  let imported = 0;
+  const forceAll = process.argv.includes('--force');
+  const existingWithDetails = new Set();
+  if (!forceAll) {
+    try {
+      const rows = await prisma.$queryRawUnsafe(
+        `SELECT school_code FROM "schools" WHERE "details" IS NOT NULL AND "deleted_at" IS NULL`,
+      );
+      for (const r of rows || []) {
+        if (r?.school_code) existingWithDetails.add(r.school_code);
+      }
+      if (existingWithDetails.size > 0) {
+        console.log(`⚡ Skipping ${existingWithDetails.size} already-imported schools (pass --force to re-upsert all).`);
+      }
+    } catch {}
+  }
+
+  const withDbRetry = async (fn, retries = 4) => {
+    for (let attempt = 1; attempt <= retries; attempt++) {
+      try {
+        return await fn();
+      } catch (err) {
+        const msg = String(err?.message || '');
+        const code = String(err?.code || '');
+        const isTransient =
+          ['P1001', 'P1002', 'P1008', 'P1017', 'P2024'].includes(code) ||
+          msg.includes('Server has closed the connection') ||
+          msg.includes("Can't reach database server") ||
+          msg.includes('Connection pool timeout');
+        if (isTransient && attempt < retries) {
+          console.warn(`   ↻ Transient DB drop (${code || 'conn'}), reconnecting (attempt ${attempt}/${retries})...`);
+          await prisma.$disconnect().catch(() => {});
+          await new Promise((r) => setTimeout(r, 1200 * attempt));
+          await prisma.$connect().catch(() => {});
+          continue;
+        }
+        throw err;
+      }
+    }
+  };
+
+  let imported = existingWithDetails.size;
+  const BATCH_SIZE = 8;
+  const pendingItems = [];
   for (let i = 0; i < orderedSchools.length; i++) {
-    const { raw, stateSlug } = orderedSchools[i];
     const rankNum = i + 1;
     const schoolCode = `SC${String(rankNum).padStart(3, '0')}`;
+    if (existingWithDetails.has(schoolCode)) continue;
+    pendingItems.push({ index: i, rankNum, schoolCode, item: orderedSchools[i] });
+  }
+
+  const processOne = async ({ rankNum, schoolCode, item }) => {
+    const { raw, stateSlug } = item;
 
     // Extract fee range from fee_min/fee_max or class_fees
     let minFee = Number(raw.fee_min || 0);
@@ -271,76 +318,79 @@ async function importAllDocumentsSchools() {
     const cleanState = String(raw.state || 'Uttarakhand').split('|')[0].trim() || 'Uttarakhand';
     const cleanCity = String(raw.city || 'Dehradun').split('|')[0].trim() || 'Dehradun';
 
-    const schoolRecord = await prisma.school.upsert({
-      where: { schoolCode },
-      update: {
-        name: raw.name,
-        board,
-        genderType,
-        category,
-        state: cleanState,
-        city: cleanCity,
-        rank: rankNum,
-        rating,
-        minFeeAnnual: minFee,
-        maxFeeAnnual: maxFee,
-        feesDisplay,
-        defaultCommission,
-        jrCommission,
-        srCommission,
-        netProfit,
-        phone: raw.phone || null,
-        sports: facilitiesList,
-        hostelQuality: raw.boarding_type || 'Full Boarding',
-        description: raw.about || raw.description || `${raw.name} in ${raw.city}, ${raw.state}`,
-        website: raw.website || null,
-        admissionsEmail: raw.email || null,
-        classesOffered,
-        isPartner: true,
-        status: 'active',
-        deletedAt: null,
-      },
-      create: {
-        schoolCode,
-        name: raw.name,
-        board,
-        genderType,
-        category,
-        state: cleanState,
-        city: cleanCity,
-        rank: rankNum,
-        rating,
-        minFeeAnnual: minFee,
-        maxFeeAnnual: maxFee,
-        feesDisplay,
-        defaultCommission,
-        jrCommission,
-        srCommission,
-        netProfit,
-        paymentTermsDays: 30,
-        whatsappGroupId: `GRP-${schoolCode}`,
-        phone: raw.phone || null,
-        sports: facilitiesList,
-        hostelQuality: raw.boarding_type || 'Full Boarding',
-        description: raw.about || raw.description || `${raw.name} in ${raw.city}, ${raw.state}`,
-        website: raw.website || null,
-        admissionsEmail: raw.email || null,
-        classesOffered,
-        isPartner: true,
-        status: 'active',
-      },
-    });
-
-    await prisma.$executeRawUnsafe(
-      `UPDATE "schools" SET "details" = $1::jsonb WHERE "id" = $2`,
-      JSON.stringify(detailsObj),
-      schoolRecord.id,
+    await withDbRetry(() =>
+      prisma.school.upsert({
+        where: { schoolCode },
+        update: {
+          name: raw.name,
+          board,
+          genderType,
+          category,
+          state: cleanState,
+          city: cleanCity,
+          rank: rankNum,
+          rating,
+          minFeeAnnual: minFee,
+          maxFeeAnnual: maxFee,
+          feesDisplay,
+          defaultCommission,
+          jrCommission,
+          srCommission,
+          netProfit,
+          phone: raw.phone || null,
+          sports: facilitiesList,
+          hostelQuality: raw.boarding_type || 'Full Boarding',
+          description: raw.about || raw.description || `${raw.name} in ${raw.city}, ${raw.state}`,
+          website: raw.website || null,
+          admissionsEmail: raw.email || null,
+          classesOffered,
+          details: detailsObj,
+          isPartner: true,
+          status: 'active',
+          deletedAt: null,
+        },
+        create: {
+          schoolCode,
+          name: raw.name,
+          board,
+          genderType,
+          category,
+          state: cleanState,
+          city: cleanCity,
+          rank: rankNum,
+          rating,
+          minFeeAnnual: minFee,
+          maxFeeAnnual: maxFee,
+          feesDisplay,
+          defaultCommission,
+          jrCommission,
+          srCommission,
+          netProfit,
+          paymentTermsDays: 30,
+          whatsappGroupId: `GRP-${schoolCode}`,
+          phone: raw.phone || null,
+          sports: facilitiesList,
+          hostelQuality: raw.boarding_type || 'Full Boarding',
+          description: raw.about || raw.description || `${raw.name} in ${raw.city}, ${raw.state}`,
+          website: raw.website || null,
+          admissionsEmail: raw.email || null,
+          classesOffered,
+          details: detailsObj,
+          isPartner: true,
+          status: 'active',
+        },
+      }),
     );
 
     imported++;
-    if (imported % 250 === 0 || imported === orderedSchools.length) {
+    if (imported % 150 === 0 || imported === orderedSchools.length) {
       console.log(`   ✅ Upserted ${imported} / ${orderedSchools.length} schools...`);
     }
+  };
+
+  for (let b = 0; b < pendingItems.length; b += BATCH_SIZE) {
+    const chunk = pendingItems.slice(b, b + BATCH_SIZE);
+    await Promise.all(chunk.map((entry) => processOne(entry)));
   }
 
   await prisma
@@ -349,9 +399,10 @@ async function importAllDocumentsSchools() {
     )
     .catch(() => 0);
 
+  await prisma.$executeRawUnsafe(`CREATE SEQUENCE IF NOT EXISTS seq_school_code START 1;`).catch(() => {});
   await prisma.$executeRawUnsafe(
     `SELECT setval('seq_school_code', GREATEST(${orderedSchools.length + 1}, 1400), true);`,
-  );
+  ).catch(() => {});
 
   const totalCount = await prisma.school.count({ where: { deletedAt: null } });
   console.log(`🎉 Successfully imported ${imported} real schools from Documents! Total active in DB: ${totalCount}`);

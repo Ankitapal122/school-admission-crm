@@ -7,6 +7,8 @@ import compression from 'compression';
 import helmet from 'helmet';
 import { Request, Response, NextFunction } from 'express';
 import { AppModule } from './app.module';
+import { PrismaService } from './prisma/prisma.service';
+import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -62,6 +64,7 @@ async function bootstrap() {
       forbidUnknownValues: false,
     }),
   );
+  app.useGlobalFilters(new GlobalExceptionFilter(app.get(PrismaService)));
 
   // Swagger OpenAPI documentation at /api/docs (skip in production to save ~50MB RAM on 512MB Render containers)
   if (process.env.NODE_ENV !== 'production' || process.env.ENABLE_SWAGGER === 'true') {
