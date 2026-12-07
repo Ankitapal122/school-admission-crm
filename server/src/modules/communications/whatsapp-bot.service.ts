@@ -2212,9 +2212,25 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  private clearUnregisteredAuthIfStale() {
+    try {
+      const credsFile = path.join(this.authDir, 'creds.json');
+      if (fs.existsSync(credsFile)) {
+        const raw = JSON.parse(fs.readFileSync(credsFile, 'utf8'));
+        if (!raw?.registered) {
+          this.clearAuthData();
+        }
+      }
+    } catch {
+      this.clearAuthData();
+    }
+  }
+
   async getStatusFast(autoInit = false, waitMs = 0, forceRefresh = false) {
     if (forceRefresh && !this.isConnected) {
       this.destroySocket(true);
+      this.clearUnregisteredAuthIfStale();
+      this.lastPairingCodeByPhone.clear();
       this.qrAttempts = 0;
       this.consecutiveConnectErrors = 0;
       this.qrCodeDataUrl = null;
@@ -2223,6 +2239,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         this.logger.warn(`WhatsApp QR refresh init error: ${err.message}`);
       });
     } else if (autoInit && !this.isConnected && !this.sock && !this.isInitializing) {
+      this.clearUnregisteredAuthIfStale();
       this.qrAttempts = 0;
       this.consecutiveConnectErrors = 0;
       this.initSocket().catch((err) => {
