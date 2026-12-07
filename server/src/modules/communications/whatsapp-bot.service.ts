@@ -3254,7 +3254,13 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       (plan === 'FULL' ? Math.round(totalFee * 0.95) : Math.round(totalFee / 3));
     const remainingBalance = plan === 'FULL' ? 0 : Math.max(0, totalFee - paidAmount);
     const admissionId = `BE-2026-${String(Math.floor(1000 + Math.random() * 9000))}`;
-    const receiptUrl = `https://school-admission-crm.onrender.com/receipt/${admissionId}`;
+    const baseAppUrl = (
+      process.env.APP_URL ||
+      (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '') ||
+      process.env.RENDER_EXTERNAL_URL ||
+      'https://school-admission-crm.onrender.com'
+    ).replace(/\/$/, '');
+    const receiptUrl = `${baseAppUrl}/receipt/${admissionId}`;
 
     if (lead) {
       await this.prisma.lead

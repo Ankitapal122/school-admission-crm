@@ -145,14 +145,11 @@ async function bootstrap() {
 
   console.log(`🚀 BoardingEdu Enterprise CRM Backend listening on 0.0.0.0:${port} (Health: /health or /api/health, Docs: /api/docs, v1: /v1)`);
 
-  // Keep Render Free/Starter instance warm (prevents 15-min idle sleep -> HTTP 503 cold-start)
-  const externalUrl = (
-    process.env.RENDER_EXTERNAL_URL ||
-    (process.env.NODE_ENV === 'production' ? 'https://school-admission-crm.onrender.com' : '')
-  ).replace(/\/$/, '');
-  if (externalUrl) {
+  // Keep Render Free/Starter instance warm (only when running on Render; never ping Render from Railway)
+  const renderExternalUrl = (process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
+  if (renderExternalUrl) {
     const pingHealth = () => {
-      fetch(`${externalUrl}/api/health`, {
+      fetch(`${renderExternalUrl}/api/health`, {
         method: 'GET',
         signal: AbortSignal.timeout(8000),
       }).catch(() => {});
