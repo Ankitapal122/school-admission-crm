@@ -605,6 +605,211 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Extract natural-language school selection index (0-based) from parent reply.
+   * Supports digits ("1", "option 2", "school #3", "number 4"), English ordinals ("first", "1st", "second", "2nd", "third", "last"),
+   * and Hinglish ordinals ("pehla", "dusra", "teesra", "aakhri").
+   */
+  private extractSchoolSelectionIndex(text: string, maxCount: number): number | null {
+    if (!text || maxCount <= 0) return null;
+    const lower = text.toLowerCase().trim();
+
+    // 1. Standalone digit or explicit "option/school/number/# N" anywhere in sentence
+    const explicitNum =
+      lower.match(/^(?:option\s*|school\s*|no\.?\s*|number\s*|#\s*)?(\d{1,2})\s*(?:st|nd|rd|th)?\b/i) ||
+      lower.match(/\b(?:option|school|number|no\.?|#)\s*(\d{1,2})\b/i) ||
+      lower.match(/\b(\d{1,2})(?:st|nd|rd|th)\b/i);
+    if (explicitNum) {
+      const n = parseInt(explicitNum[1], 10);
+      if (n >= 1 && n <= maxCount) return n - 1;
+    }
+
+    // 2. Natural-language English & Hinglish ordinals
+    const ordinalMatchers: Array<{ idx: number; re: RegExp }> = [
+      { idx: 0, re: /\b(first|1st|pehla|pahla|pehli|pahli|one\s+school|no\.?\s*one|number\s*one)\b/i },
+      { idx: 1, re: /\b(second|2nd|dusra|doosra|dusri|doosri|number\s*two)\b/i },
+      { idx: 2, re: /\b(third|3rd|teesra|tisra|teesri|tisri|number\s*three)\b/i },
+      { idx: 3, re: /\b(fourth|4th|chautha|chauthi|number\s*four)\b/i },
+      { idx: 4, re: /\b(fifth|5th|paanchva|panchva|paanchwa|number\s*five)\b/i },
+      { idx: 5, re: /\b(sixth|6th|chhatha|chatha|number\s*six)\b/i },
+      { idx: 6, re: /\b(seventh|7th|saatva|satva|saatwa|number\s*seven)\b/i },
+      { idx: 7, re: /\b(eighth|8th|aathva|athva|aathwa|number\s*eight)\b/i },
+      { idx: 8, re: /\b(ninth|9th|nauva|nauwa|number\s*nine)\b/i },
+      { idx: 9, re: /\b(tenth|10th|dasva|daswa|number\s*ten)\b/i },
+      { idx: maxCount - 1, re: /\b(last\s+school|last\s+one|aakhri|akhri)\b/i },
+    ];
+    for (const item of ordinalMatchers) {
+      if (item.idx >= 0 && item.idx < maxCount && item.re.test(lower)) {
+        return item.idx;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Extract requested Indian city / state / region from parent WhatsApp message
+   * so budget-matched lists respect requested locations (e.g. "in Delhi", "Dehradun", "Pune", "Bangalore").
+   */
+  private extractRequestedLocation(
+    text: string,
+  ): { label: string; states: string[]; cities: string[] } | null {
+    const lower = text.toLowerCase();
+    const locationCatalog: Array<{
+      keywords: string[];
+      label: string;
+      states: string[];
+      cities: string[];
+    }> = [
+      {
+        keywords: ['delhi', 'new delhi', 'ncr', 'gurgaon', 'gurugram', 'noida', 'faridabad', 'ghaziabad'],
+        label: 'Delhi / NCR',
+        states: ['Delhi'],
+        cities: ['Delhi', 'New Delhi', 'Gurgaon', 'Gurugram', 'Noida', 'Greater Noida', 'Faridabad', 'Ghaziabad', 'Sonipat'],
+      },
+      {
+        keywords: ['dehradun', 'doon'],
+        label: 'Dehradun',
+        states: [],
+        cities: ['Dehradun'],
+      },
+      {
+        keywords: ['mussoorie'],
+        label: 'Mussoorie',
+        states: [],
+        cities: ['Mussoorie'],
+      },
+      {
+        keywords: ['nainital', 'ranikhet', 'almora'],
+        label: 'Nainital / Ranikhet',
+        states: [],
+        cities: ['Nainital', 'Ranikhet', 'Almora', 'Bhimtal'],
+      },
+      {
+        keywords: ['uttarakhand', 'uttaranchal'],
+        label: 'Uttarakhand',
+        states: ['Uttarakhand'],
+        cities: ['Dehradun', 'Mussoorie', 'Nainital', 'Ranikhet', 'Almora', 'Haridwar', 'Rishikesh', 'Roorkee', 'Haldwani'],
+      },
+      {
+        keywords: ['pune', 'lonavala', 'panchgani', 'mahabaleshwar'],
+        label: 'Pune / Panchgani',
+        states: [],
+        cities: ['Pune', 'Panchgani', 'Lonavala', 'Mahabaleshwar'],
+      },
+      {
+        keywords: ['mumbai', 'navi mumbai', 'thane', 'panvel'],
+        label: 'Mumbai',
+        states: [],
+        cities: ['Mumbai', 'Navi Mumbai', 'Thane', 'Panvel', 'Karjat'],
+      },
+      {
+        keywords: ['maharashtra'],
+        label: 'Maharashtra',
+        states: ['Maharashtra'],
+        cities: ['Pune', 'Mumbai', 'Panchgani', 'Lonavala', 'Mahabaleshwar', 'Nashik', 'Nagpur', 'Panvel'],
+      },
+      {
+        keywords: ['bangalore', 'bengaluru', 'mysore', 'mysuru', 'coorg'],
+        label: 'Bengaluru / Karnataka',
+        states: ['Karnataka'],
+        cities: ['Bangalore', 'Bengaluru', 'Mysore', 'Mysuru', 'Coorg', 'Mangalore'],
+      },
+      {
+        keywords: ['karnataka'],
+        label: 'Karnataka',
+        states: ['Karnataka'],
+        cities: ['Bangalore', 'Bengaluru', 'Mysore', 'Mysuru'],
+      },
+      {
+        keywords: ['ooty', 'kodaikanal', 'chennai', 'coimbatore', 'tamil nadu', 'tamilnadu'],
+        label: 'Tamil Nadu / Ooty',
+        states: ['Tamil Nadu'],
+        cities: ['Ooty', 'Udhagamandalam', 'Kodaikanal', 'Chennai', 'Coimbatore', 'Yercaud'],
+      },
+      {
+        keywords: ['jaipur', 'ajmer', 'pilani', 'udaipur', 'jodhpur', 'mount abu', 'rajasthan'],
+        label: 'Rajasthan',
+        states: ['Rajasthan'],
+        cities: ['Jaipur', 'Ajmer', 'Pilani', 'Udaipur', 'Jodhpur', 'Mount Abu', 'Sikar', 'Kota'],
+      },
+      {
+        keywords: ['shimla', 'kasauli', 'dalhousie', 'solan', 'dharamshala', 'himachal'],
+        label: 'Himachal Pradesh',
+        states: ['Himachal Pradesh'],
+        cities: ['Shimla', 'Kasauli', 'Dalhousie', 'Solan', 'Dharamshala', 'Sanawar', 'Chamba'],
+      },
+      {
+        keywords: ['chandigarh', 'mohali', 'amritsar', 'ludhiana', 'jalandhar', 'patiala', 'punjab'],
+        label: 'Punjab / Chandigarh',
+        states: ['Punjab', 'Chandigarh'],
+        cities: ['Chandigarh', 'Mohali', 'Amritsar', 'Ludhiana', 'Jalandhar', 'Patiala', 'Nabha'],
+      },
+      {
+        keywords: ['haryana', 'sonipat', 'karnal', 'panchkula', 'ambala', 'hisar', 'rohtak'],
+        label: 'Haryana',
+        states: ['Haryana'],
+        cities: ['Gurgaon', 'Gurugram', 'Faridabad', 'Sonipat', 'Karnal', 'Panchkula', 'Ambala', 'Hisar', 'Rohtak'],
+      },
+      {
+        keywords: ['lucknow', 'agra', 'varanasi', 'kanpur', 'meerut', 'uttar pradesh'],
+        label: 'Uttar Pradesh',
+        states: ['Uttar Pradesh'],
+        cities: ['Lucknow', 'Noida', 'Greater Noida', 'Ghaziabad', 'Agra', 'Varanasi', 'Kanpur', 'Meerut'],
+      },
+      {
+        keywords: ['kolkata', 'darjeeling', 'kalimpong', 'kurseong', 'siliguri', 'west bengal', 'bengal'],
+        label: 'West Bengal / Darjeeling',
+        states: ['West Bengal'],
+        cities: ['Kolkata', 'Darjeeling', 'Kalimpong', 'Kurseong', 'Siliguri'],
+      },
+      {
+        keywords: ['ahmedabad', 'vadodara', 'surat', 'rajkot', 'gujarat'],
+        label: 'Gujarat',
+        states: ['Gujarat'],
+        cities: ['Ahmedabad', 'Vadodara', 'Surat', 'Rajkot', 'Anand', 'Gandhinagar'],
+      },
+      {
+        keywords: ['hyderabad', 'telangana', 'andhra', 'vijayawada', 'visakhapatnam'],
+        label: 'Hyderabad / Telangana & AP',
+        states: ['Telangana', 'Andhra Pradesh'],
+        cities: ['Hyderabad', 'Secunderabad', 'Madanapalle', 'Visakhapatnam', 'Vijayawada'],
+      },
+      {
+        keywords: ['indore', 'bhopal', 'gwalior', 'madhya pradesh'],
+        label: 'Madhya Pradesh',
+        states: ['Madhya Pradesh'],
+        cities: ['Indore', 'Bhopal', 'Gwalior', 'Jabalpur'],
+      },
+      {
+        keywords: ['kerala', 'kochi', 'cochin', 'trivandrum', 'thiruvananthapuram'],
+        label: 'Kerala',
+        states: ['Kerala'],
+        cities: ['Kochi', 'Cochin', 'Thiruvananthapuram', 'Kottayam', 'Thrissur'],
+      },
+      {
+        keywords: ['bihar', 'patna', 'jharkhand', 'ranchi', 'odisha', 'bhubaneswar', 'assam', 'guwahati', 'goa', 'sikkim', 'gangtok'],
+        label: 'Requested State',
+        states: ['Bihar', 'Jharkhand', 'Odisha', 'Assam', 'Goa', 'Sikkim'],
+        cities: ['Patna', 'Ranchi', 'Bhubaneswar', 'Guwahati', 'Gangtok'],
+      },
+    ];
+
+    for (const loc of locationCatalog) {
+      for (const kw of loc.keywords) {
+        const re = new RegExp(`\\b${kw.replace(/\s+/g, '\\s+')}\\b`, 'i');
+        if (re.test(lower)) {
+          // Refine single-state match for the last grouped entry
+          if (loc.label === 'Requested State') {
+            const cap = kw.charAt(0).toUpperCase() + kw.slice(1);
+            return { label: cap, states: [cap], cities: [cap] };
+          }
+          return { label: loc.label, states: loc.states, cities: loc.cities };
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
    * Strict Lead-Aware School Filter:
    * - Respects child's gender (NEVER recommends Boys-only schools like Col. Brown for a girl, or Girls-only for a boy)
    * - Respects class grade (e.g., for Class 1–10, NEVER recommends Junior Colleges / 11–12 only institutions)
@@ -1110,12 +1315,18 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
 
     // STAGE 4: Visit Mode Selection (Online Google Meet/Zoom vs Offline Campus Visit)
     if (convState?.stage === 'AWAITING_VISIT_MODE') {
+      const wantsAnotherSchoolFromList =
+        /\b(school|list|option|show me|tell me about|details? of)\b/i.test(lowerText) &&
+        this.extractSchoolSelectionIndex(lowerText, (this.lastRecommendedSchoolsByJid.get(remoteJid) || []).length) !== null;
+
       const choseOnline =
-        /^1\b/.test(lowerText) ||
-        /\b(online|zoom|google\s*meet|meet|virtual|video)\b/i.test(lowerText);
+        !wantsAnotherSchoolFromList &&
+        (/^1\b/.test(lowerText) ||
+          /\b(online|zoom|google\s*meet|meet|virtual|video|first|1st|pehla)\b/i.test(lowerText));
       const choseOffline =
-        /^2\b/.test(lowerText) ||
-        /\b(offline|physical|campus|in[- ]?person)\b/i.test(lowerText);
+        !wantsAnotherSchoolFromList &&
+        (/^2\b/.test(lowerText) ||
+          /\b(offline|physical|campus|in[- ]?person|second|2nd|dusra|doosra)\b/i.test(lowerText));
 
       if (choseOnline) {
         const schoolName = convState.selectedSchoolName || sortedShortlists[0]?.school?.name || 'Partner Boarding School';
@@ -1262,11 +1473,12 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    // STAGE 2: Automated Budget-Matched School List (Sends up to 10 matching schools)
+    // STAGE 2: Automated Budget & Location-Matched School List (Sends up to 10 matching schools)
     const parsedBudget = this.parseBudgetRangeFromText(
       lowerText,
       convState?.stage === 'AWAITING_BUDGET',
     );
+    const requestedLoc = this.extractRequestedLocation(lowerText);
     const isYesForSchools =
       convState?.stage === 'AWAITING_YES_FOR_SCHOOLS' &&
       /\b(yes|yeah|yep|ok|okay|sure|haan|ha|show|send|please)\b/i.test(lowerText);
@@ -1278,20 +1490,92 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         parsedBudget?.label ||
         `₹${(minB / 100000).toFixed(minB % 100000 === 0 ? 0 : 1)}–${(maxB / 100000).toFixed(maxB % 100000 === 0 ? 0 : 1)} Lakh`;
 
-      let rawBudgetSchools = await this.prisma.school.findMany({
-        where: {
-          deletedAt: null,
-          minFeeAnnual: { lte: maxB },
-          OR: [{ maxFeeAnnual: { gte: minB } }, { minFeeAnnual: { gte: minB } }],
-        },
-        orderBy: [{ isPartner: 'desc' }, { rank: 'asc' }, { name: 'asc' }],
-        take: 60,
-      });
+      const locOrClauses: any[] = [];
+      if (requestedLoc) {
+        for (const st of requestedLoc.states) {
+          locOrClauses.push({ state: { contains: st, mode: 'insensitive' } });
+        }
+        for (const ct of requestedLoc.cities) {
+          locOrClauses.push({ city: { contains: ct, mode: 'insensitive' } });
+        }
+      }
 
-      // Apply strict Lead-Aware Gender & Class filtering & send up to 10 schools
-      let matchedBudgetSchools = this.filterSchoolsForLead(rawBudgetSchools, lead).slice(0, 10);
+      let matchedBudgetSchools: any[] = [];
+      let matchedLocationLabel = '';
 
-      if (matchedBudgetSchools.length < 10) {
+      const targetMid = (minB + maxB) / 2;
+      const sortByBudgetFit = (list: any[]) =>
+        [...list].sort((a, b) => {
+          const aMin = Number(a.minFeeAnnual || a.maxFeeAnnual || 0);
+          const aMax = Number(a.maxFeeAnnual || a.minFeeAnnual || 0);
+          const bMin = Number(b.minFeeAnnual || b.maxFeeAnnual || 0);
+          const bMax = Number(b.maxFeeAnnual || b.minFeeAnnual || 0);
+
+          const aExact = aMin > 0 && aMin <= maxB && aMax >= minB ? 0 : 1;
+          const bExact = bMin > 0 && bMin <= maxB && bMax >= minB ? 0 : 1;
+          if (aExact !== bExact) return aExact - bExact;
+
+          const aMid = aMin > 0 ? (aMin + aMax) / 2 : targetMid * 3;
+          const bMid = bMin > 0 ? (bMin + bMax) / 2 : targetMid * 3;
+          const diffDelta = Math.abs(aMid - targetMid) - Math.abs(bMid - targetMid);
+          if (Math.abs(diffDelta) > 50000) return diffDelta;
+
+          if (Boolean(a.isPartner) !== Boolean(b.isPartner)) return a.isPartner ? -1 : 1;
+          return (a.rank || 999) - (b.rank || 999);
+        });
+
+      // 1. If parent requested a specific city/state (e.g., "in Delhi"), prioritize BOTH location + budget first!
+      if (locOrClauses.length > 0) {
+        const locBudgetRaw = await this.prisma.school.findMany({
+          where: {
+            deletedAt: null,
+            AND: [
+              { OR: locOrClauses },
+              {
+                minFeeAnnual: { lte: maxB * 1.25 },
+                OR: [{ maxFeeAnnual: { gte: minB * 0.75 } }, { minFeeAnnual: { gte: minB * 0.75 } }],
+              },
+            ],
+          },
+          orderBy: [{ isPartner: 'desc' }, { rank: 'asc' }, { name: 'asc' }],
+          take: 60,
+        });
+        matchedBudgetSchools = sortByBudgetFit(this.filterSchoolsForLead(locBudgetRaw, lead)).slice(0, 10);
+
+        // If fewer than 10 in that city/state within budget window, fill with other schools in that SAME city/state closest to budget
+        if (matchedBudgetSchools.length < 10) {
+          const existingIds = new Set(matchedBudgetSchools.map((s) => s.id));
+          const locAllRaw = await this.prisma.school.findMany({
+            where: { deletedAt: null, OR: locOrClauses },
+            orderBy: [{ isPartner: 'desc' }, { rank: 'asc' }, { name: 'asc' }],
+            take: 60,
+          });
+          const locExtras = sortByBudgetFit(
+            this.filterSchoolsForLead(locAllRaw, lead).filter((s) => !existingIds.has(s.id)),
+          );
+          matchedBudgetSchools = [...matchedBudgetSchools, ...locExtras].slice(0, 10);
+        }
+
+        if (matchedBudgetSchools.length > 0) {
+          matchedLocationLabel = requestedLoc!.label;
+        }
+      }
+
+      // 2. If no specific location requested (or zero schools in DB for that location), match by budget across India
+      if (matchedBudgetSchools.length === 0) {
+        const rawBudgetSchools = await this.prisma.school.findMany({
+          where: {
+            deletedAt: null,
+            minFeeAnnual: { lte: maxB },
+            OR: [{ maxFeeAnnual: { gte: minB } }, { minFeeAnnual: { gte: minB } }],
+          },
+          orderBy: [{ isPartner: 'desc' }, { rank: 'asc' }, { name: 'asc' }],
+          take: 80,
+        });
+        matchedBudgetSchools = sortByBudgetFit(this.filterSchoolsForLead(rawBudgetSchools, lead)).slice(0, 10);
+      }
+
+      if (matchedBudgetSchools.length < 10 && !matchedLocationLabel) {
         const existingIds = new Set(matchedBudgetSchools.map((s) => s.id));
         const fallbackPool = await this.prisma.school.findMany({
           where: { deletedAt: null },
@@ -1302,15 +1586,14 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         matchedBudgetSchools = [...matchedBudgetSchools, ...extra].slice(0, 10);
       }
 
-      // Persist updated budget directly to Lead record in PostgreSQL when parent shares/updates budget in chat
-      if (lead && parsedBudget) {
+      // Persist updated budget & preferred location directly to Lead record in PostgreSQL
+      if (lead && (parsedBudget || requestedLoc)) {
         await this.prisma.lead
           .update({
             where: { id: lead.id },
             data: {
-              budgetMin: minB,
-              budgetMax: maxB,
-              annualBudget: budgetLabel,
+              ...(parsedBudget ? { budgetMin: minB, budgetMax: maxB, annualBudget: budgetLabel } : {}),
+              ...(requestedLoc ? { preferredLocation: requestedLoc.label } : {}),
             },
           })
           .catch(() => {});
@@ -1338,10 +1621,11 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         })
         .join('\n\n');
 
+      const locHeader = matchedLocationLabel ? ` in *${matchedLocationLabel}*` : '';
       const stage2Reply =
-        `Here are the top *${matchedBudgetSchools.length} verified schools* matching your *${budgetLabel}* budget${lead ? ` for *${classGrade}*` : ''}:\n\n` +
+        `Here are the top *${matchedBudgetSchools.length} verified schools*${locHeader} matching your *${budgetLabel}* budget${lead ? ` for *${classGrade}*` : ''}:\n\n` +
         `${listLines}\n\n` +
-        `Which school did you like? Reply with the *School Number (1–${matchedBudgetSchools.length})* or *School Name* to get full details! 😊`;
+        `Which school did you like? Reply with the *School Number (1–${matchedBudgetSchools.length})* (e.g. *"1"* or *"first school"*) or *School Name* to get full details! 😊`;
 
       if (lead) {
         await this.prisma.leadRemark
@@ -1350,7 +1634,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
               leadId: lead.id,
               userName: 'AI WhatsApp Bot',
               userRole: 'BOT',
-              content: `🏫 Sent ${matchedBudgetSchools.length} matching schools for budget ${budgetLabel} (${classGrade}).`,
+              content: `🏫 Sent ${matchedBudgetSchools.length} matching schools${matchedLocationLabel ? ` (${matchedLocationLabel})` : ''} for budget ${budgetLabel} (${classGrade}).`,
             },
           })
           .catch(() => {});
@@ -1359,16 +1643,14 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       return await dispatchReply(stage2Reply);
     }
 
-    // STAGE 3: School Selected from Shared List -> Send Full Details + 2 Options (Online Visit vs Offline Visit)
-    if (convState?.stage === 'SCHOOLS_SHARED') {
+    // STAGE 3: School Selected from Shared List (supports "1", "first school", "2nd", "pehla", or School Name)
+    // Also allows picking a different school from the list even if already in AWAITING_VISIT_MODE!
+    if (convState?.stage === 'SCHOOLS_SHARED' || convState?.stage === 'AWAITING_VISIT_MODE') {
       const lastRecs = this.lastRecommendedSchoolsByJid.get(remoteJid) || [];
       let chosenSchool: any = null;
-      const numPick = lowerText.match(/^(?:option\s*|school\s*)?(\d{1,2})\b/i);
-      if (numPick) {
-        const idx = parseInt(numPick[1], 10) - 1;
-        if (lastRecs[idx]) {
-          chosenSchool = await this.prisma.school.findUnique({ where: { id: lastRecs[idx] } });
-        }
+      const pickedIdx = this.extractSchoolSelectionIndex(lowerText, lastRecs.length);
+      if (pickedIdx !== null && lastRecs[pickedIdx]) {
+        chosenSchool = await this.prisma.school.findUnique({ where: { id: lastRecs[pickedIdx] } });
       }
       if (!chosenSchool && lastRecs.length > 0) {
         const recSchools = await this.prisma.school.findMany({ where: { id: { in: lastRecs } } });
@@ -1376,7 +1658,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           const words = s.name
             .toLowerCase()
             .split(/\s+/)
-            .filter((w) => w.length >= 4 && !['school', 'international', 'boarding', 'public', 'academy', 'residential'].includes(w));
+            .filter((w) => w.length >= 4 && !['school', 'international', 'boarding', 'public', 'academy', 'residential', 'college', 'global'].includes(w));
           return lowerText.includes(s.name.toLowerCase()) || words.some((w) => lowerText.includes(w));
         });
       }
@@ -1457,7 +1739,6 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         `✅ *100% Free Counselling:* Zero consultancy charges for parents.\n\n` +
         `Feel free to call us at *+91 7249417658* or reply with any school name to get its complete fee structure & admission process! 😊`;
 
-      await this.sendAutomatedResponse(remoteJid, helplineReply);
       if (lead) {
         try {
           await this.prisma.leadRemark.create({
@@ -1470,7 +1751,32 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           });
         } catch {}
       }
-      return;
+      return await dispatchReply(helplineReply);
+    }
+
+    // Intent A0: Direct Admission Process / Documents / Hostel / Scholarship FAQ (keeps context!)
+    const isAskingAdmissionProcess =
+      /\b(admission\s*process|how\s*to\s*(apply|get\s*admission)|documents?\s*(required|needed)|eligibility|entrance\s*(exam|test)|scholarship|hostel\s*(facility|facilities|details)|mess|food\s*menu)\b/i.test(
+        lowerText,
+      );
+
+    if (isAskingAdmissionProcess) {
+      const activeSchoolName =
+        convState?.selectedSchoolName || sortedShortlists[0]?.school?.name || 'our Partner Boarding Schools';
+      const faqReply =
+        `Here is the *Admission Process & Key Details* for *${activeSchoolName}*: 📋\n\n` +
+        `📝 *Step-by-Step Admission Process:*\n` +
+        `1. *Registration & Application:* Submit student details through BoardingEdu (100% free counselling).\n` +
+        `2. *School Visit / Interaction:* Attend an Online (Zoom/Meet) or Offline Campus Visit + Student Interaction.\n` +
+        `3. *Document Verification:* Birth Certificate, Previous 2 Years Report Cards, Transfer Certificate (TC), Student & Parent Aadhar/Photos.\n` +
+        `4. *Seat Confirmation:* Pay 1st Installment or Full Fee directly to receive your Official Admission Letter & Receipt.\n\n` +
+        `🏠 *Hostel & Mess:* Separate Boys/Girls boarding houses with 24/7 resident house parents, CCTV security, medical infirmary, and 4 hygienic daily meals (Veg & Non-Veg options).\n\n` +
+        `━━━━━━━━━━━━━━━━━━━━\n` +
+        `Would you like to proceed with *${activeSchoolName}*?\n` +
+        `• Reply *Full* or *Installment* for fee payment options\n` +
+        `• Reply *Online* or *Offline* to schedule/update a school visit\n` +
+        `• Or call our Admission Helpline: *+91 7249417658* 😊`;
+      return await dispatchReply(faqReply);
     }
 
     // Intent A1: Asking about Fees / Budget / Fee Structure specifically
@@ -1600,13 +1906,13 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
 
     let matchedSchool: any = null;
 
-    // Intent B: Option Number Selection ("1", "2", "3", "option 1", etc.)
-    const optionMatch = lowerText.match(/^(?:option\s*)?([1-9])\b/i) || lowerText.match(/^([1-9])$/);
-    if (optionMatch) {
-      const optIdx = parseInt(optionMatch[1], 10) - 1;
-      const lastRecs = this.lastRecommendedSchoolsByJid.get(remoteJid);
-      if (lastRecs && lastRecs[optIdx]) {
-        matchedSchool = schools.find((s) => s.id === lastRecs[optIdx]);
+    // Intent B: Option Number or Natural-Language Ordinal Selection ("1", "first", "2nd school", etc.)
+    const lastRecsForOpt = this.lastRecommendedSchoolsByJid.get(remoteJid) || [];
+    const maxOptCount = Math.max(lastRecsForOpt.length, sortedShortlists.length, 10);
+    const optIdx = this.extractSchoolSelectionIndex(lowerText, maxOptCount);
+    if (optIdx !== null) {
+      if (lastRecsForOpt[optIdx]) {
+        matchedSchool = schools.find((s) => s.id === lastRecsForOpt[optIdx]);
       }
       if (!matchedSchool && sortedShortlists[optIdx]?.school) {
         matchedSchool = sortedShortlists[optIdx].school;
@@ -1712,30 +2018,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    // Intent F: Regional / Best School Search (e.g. "best school in Maharashtra", "best school in Pune", "best boarding school")
-    const stateCityMap: { [key: string]: { state?: string; cities?: string[]; name: string } } = {
-      maharashtra: {
-        state: 'Maharashtra',
-        cities: ['Pune', 'Mumbai', 'Panchgani', 'Lonavala', 'Mahabaleshwar', 'Latur', 'Panvel'],
-        name: 'Maharashtra',
-      },
-      pune: { cities: ['Pune'], name: 'Pune' },
-      mumbai: { cities: ['Mumbai', 'Panvel'], name: 'Mumbai' },
-      panchgani: { cities: ['Panchgani'], name: 'Panchgani' },
-      uttarakhand: {
-        state: 'Uttarakhand',
-        cities: ['Dehradun', 'Mussoorie', 'Nainital', 'Ranikhet', 'Almora'],
-        name: 'Uttarakhand',
-      },
-      dehradun: { cities: ['Dehradun'], name: 'Dehradun' },
-      mussoorie: { cities: ['Mussoorie'], name: 'Mussoorie' },
-      nainital: { cities: ['Nainital', 'Ranikhet', 'Almora'], name: 'Nainital & Ranikhet' },
-      ranikhet: { cities: ['Ranikhet', 'Almora'], name: 'Ranikhet' },
-      rajasthan: { state: 'Rajasthan', cities: ['Jaipur', 'Ajmer'], name: 'Rajasthan' },
-      himachal: { state: 'Himachal Pradesh', cities: ['Shimla', 'Kasauli'], name: 'Himachal Pradesh' },
-      shimla: { cities: ['Shimla'], name: 'Shimla' },
-    };
-
+    // Intent F: Regional / Best School Search (handles Delhi/NCR, Uttarakhand, Maharashtra, Karnataka, Punjab, etc.)
     const isAskingBestSchool =
       lowerText.includes('best school') ||
       lowerText.includes('top school') ||
@@ -1743,19 +2026,22 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       lowerText.includes('top boarding') ||
       lowerText.includes('suggest school') ||
       lowerText.includes('accha school') ||
-      lowerText.includes('recommend');
+      lowerText.includes('recommend') ||
+      lowerText.includes('show me school') ||
+      lowerText.includes('schools in');
 
-    const regionMatchedKey = Object.keys(stateCityMap).find((k) => lowerText.includes(k));
-
-    if (!matchedSchool && (regionMatchedKey || isAskingBestSchool)) {
-      const region = regionMatchedKey ? stateCityMap[regionMatchedKey] : null;
-      const regionTitle = region ? region.name : 'India';
+    if (!matchedSchool && (requestedLoc || isAskingBestSchool)) {
+      const regionTitle = requestedLoc ? requestedLoc.label : 'India';
+      const regOr: any[] = [];
+      if (requestedLoc) {
+        for (const st of requestedLoc.states) regOr.push({ state: { contains: st, mode: 'insensitive' } });
+        for (const ct of requestedLoc.cities) regOr.push({ city: { contains: ct, mode: 'insensitive' } });
+      }
 
       let rawTopSchools = await this.prisma.school.findMany({
         where: {
           deletedAt: null,
-          ...(region?.state ? { state: { contains: region.state, mode: 'insensitive' } } : {}),
-          ...(region?.cities ? { city: { in: region.cities } } : {}),
+          ...(regOr.length > 0 ? { OR: regOr } : {}),
         },
         select: {
           id: true,
@@ -1775,13 +2061,30 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         },
         orderBy: [
           { isPartner: 'desc' },
-          { defaultCommission: 'desc' },
+          { rank: 'asc' },
           { rating: 'desc' },
         ],
-        take: 25,
+        take: 30,
       });
 
-      let topSchools = this.filterSchoolsForLead(rawTopSchools, lead).slice(0, 4);
+      let topSchools = this.filterSchoolsForLead(rawTopSchools, lead);
+      // If parent already gave a budget earlier in conversation, prioritize schools closest to that budget in this city/state!
+      if (convState?.budgetMin || convState?.budgetMax) {
+        const bMin = Number(convState.budgetMin || 300000);
+        const bMax = Number(convState.budgetMax || 800000);
+        const bMid = (bMin + bMax) / 2;
+        topSchools = [...topSchools].sort((a, b) => {
+          const aMin = Number(a.minFeeAnnual || a.maxFeeAnnual || 0);
+          const aMax = Number(a.maxFeeAnnual || a.minFeeAnnual || 0);
+          const bMin = Number(b.minFeeAnnual || b.maxFeeAnnual || 0);
+          const bMax = Number(b.maxFeeAnnual || b.minFeeAnnual || 0);
+          const aEx = aMin > 0 && aMin <= bMax && aMax >= bMin ? 0 : 1;
+          const bEx = bMin > 0 && bMin <= bMax && bMax >= bMin ? 0 : 1;
+          if (aEx !== bEx) return aEx - bEx;
+          return Math.abs((aMin + aMax) / 2 - bMid) - Math.abs((bMin + bMax) / 2 - bMid);
+        });
+      }
+      topSchools = topSchools.slice(0, 10);
 
       if (topSchools.length === 0) {
         const fallbackTop = await this.prisma.school.findMany({
@@ -1804,12 +2107,12 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           },
           orderBy: [
             { isPartner: 'desc' },
-            { defaultCommission: 'desc' },
+            { rank: 'asc' },
             { rating: 'desc' },
           ],
           take: 25,
         });
-        topSchools = this.filterSchoolsForLead(fallbackTop, lead).slice(0, 4);
+        topSchools = this.filterSchoolsForLead(fallbackTop, lead).slice(0, 10);
       }
 
       this.lastRecommendedSchoolsByJid.set(
@@ -1860,7 +2163,6 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         `Simply reply with the option number (*"1"*, *"2"*, *"3"*, *"4"*) or the school name! 😊\n\n` +
         `📞 *Direct Helpline:* +91 7249417658`;
 
-      await this.sendAutomatedResponse(remoteJid, regionalReply);
       if (lead) {
         try {
           await this.prisma.leadRemark.create({
@@ -1873,21 +2175,45 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           });
         } catch {}
       }
-      return;
+      return await dispatchReply(regionalReply);
     }
 
-    // Intent G: Fuzzy search all schools by name keywords
+    // Intent G: Fuzzy search all schools by distinctive name keywords (strict whole-word matching to avoid false positives like "admission" -> "mission")
     if (!matchedSchool) {
+      const genericWords = new Set([
+        'school', 'schools', 'international', 'memorial', 'public', 'campus', 'boys', 'girls',
+        'residential', 'academy', 'college', 'global', 'world', 'modern', 'indian', 'india',
+        'national', 'central', 'mission', 'high', 'senior', 'secondary', 'vidya', 'vidyalaya',
+        'english', 'medium', 'boarding', 'convent', 'model', 'saint', 'mount', 'valley',
+        'hill', 'hills', 'green', 'city', 'state', 'delhi', 'doon', 'dehradun', 'pune',
+        'mumbai', 'bangalore', 'bengaluru', 'chennai', 'kolkata', 'hyderabad', 'jaipur',
+        'noida', 'gurgaon', 'gurugram', 'sonipat', 'faridabad', 'nainital', 'mussoorie',
+        'shimla', 'ooty', 'kodaikanal', 'panchgani', 'lonavala', 'ajmer', 'indore', 'lucknow',
+        'chandigarh', 'ludhiana', 'heritage', 'foundation', 'education', 'educational', 'trust',
+        'society', 'institute', 'group', 'centre', 'center', 'future', 'bright', 'royal',
+        'little', 'flower', 'flowers', 'holy', 'child', 'children', 'kids', 'junior', 'primary',
+        'grammar', 'technical', 'science', 'arts', 'commerce', 'vidyapeeth', 'vidyapith',
+        'gurukul', 'ashram', 'niketan', 'bhavan', 'bhawan', 'mandir', 'sadan', 'nikunj',
+        'process', 'admission', 'detail', 'details', 'about', 'want', 'know', 'please', 'tell',
+      ]);
+
+      const escapeRegex = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const hasWholeWord = (haystack: string, word: string) =>
+        new RegExp(`\\b${escapeRegex(word)}\\b`, 'i').test(haystack);
+
       matchedSchool = schools.find((s) => {
-        const parts = s.name
-          .toLowerCase()
+        const fullName = s.name.toLowerCase();
+        if (fullName.length >= 6 && lowerText.includes(fullName)) return true;
+
+        const parts = fullName
+          .replace(/[^a-z0-9\s]/g, ' ')
           .split(/\s+/)
-          .filter(
-            (p) =>
-              p.length >= 4 &&
-              !['school', 'international', 'memorial', 'public', 'campus', 'boys', 'girls', 'residential'].includes(p),
-          );
-        return parts.some((part) => lowerText.includes(part));
+          .filter((p) => p.length >= 5 && !genericWords.has(p));
+
+        if (parts.length === 0) return false;
+        const matchedParts = parts.filter((part) => hasWholeWord(lowerText, part));
+        // Require either 2+ matched distinctive words, or 1 matched distinctive word of length >= 6
+        return matchedParts.length >= 2 || matchedParts.some((p) => p.length >= 6);
       });
     }
 
@@ -1994,8 +2320,6 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         `Warm Regards,\n` +
         `*BoardingEdu Admission Counselling Team*`;
 
-      await this.sendAutomatedResponse(remoteJid, reply);
-
       if (lead) {
         try {
           await this.prisma.leadRemark.create({
@@ -2010,6 +2334,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           // Non-fatal
         }
       }
+      return await dispatchReply(reply);
     } else if (isAskingFees) {
       // Parent asked about fees/budget without naming a specific school (or named a budget)
       let feeSchools: any[] = sortedShortlists.map((sl: any) => sl.school).filter(Boolean);
@@ -2057,7 +2382,6 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         `📞 *Free Admission Guidance Helpline:* +91 7249417658\n` +
         `Warm Regards,\n*BoardingEdu Admission Counselling Team*`;
 
-      await this.sendAutomatedResponse(remoteJid, feeReply);
       if (lead) {
         try {
           await this.prisma.leadRemark.create({
@@ -2070,8 +2394,57 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           });
         } catch {}
       }
+      return await dispatchReply(feeReply);
     } else {
-      // Clean minimal greeting: Greet parent & ask for their annual school budget (then auto-send 10 matching schools)
+      // Context-aware fallback: NEVER reset back to Welcome mid-conversation unless user sends a fresh greeting!
+      const isFreshGreeting = /^(hi+|hello+|hey+|namaste|hii+|good\s*(morning|afternoon|evening)|start|restart|menu)\b[!.\s]*$/i.test(
+        lowerText,
+      );
+
+      if (!isFreshGreeting && convState?.stage === 'SCHOOLS_SHARED') {
+        const count = (this.lastRecommendedSchoolsByJid.get(remoteJid) || []).length || 10;
+        const guideReply =
+          `I'd be happy to share complete details! 😊\n\n` +
+          `• Reply with a *School Number (1–${count})* (e.g., *"1"* or *"first school"*) or type the *School Name*.\n` +
+          `• Or tell me a different *Budget & City* (e.g., *"6 lakh in Dehradun"* or *"8 lakh in Pune"*) to see new options!`;
+        return await dispatchReply(guideReply);
+      }
+
+      if (!isFreshGreeting && convState?.stage === 'AWAITING_VISIT_MODE' && convState.selectedSchoolName) {
+        const visitPrompt =
+          `For *${convState.selectedSchoolName}*, how would you like to proceed? 😊\n\n` +
+          `• Reply *1* (or *Online*) for an *Online Visit (Google Meet / Zoom)*\n` +
+          `• Reply *2* (or *Offline*) for an *Offline Campus Visit*\n` +
+          `• Or reply with *Full* / *Installment* for fee payment options, or any other *School Name / Number*!`;
+        return await dispatchReply(visitPrompt);
+      }
+
+      if (!isFreshGreeting && convState?.stage === 'VISIT_SCHEDULED' && convState.selectedSchoolName) {
+        const postVisitPrompt =
+          `Your *${convState.visitMode === 'OFFLINE' ? 'Offline Campus Visit' : 'Online Visit'}* for *${convState.selectedSchoolName}* is already recorded! ✅\n\n` +
+          `• Reply *Full* or *Installment* to get fee payment options\n` +
+          `• Reply *Online* or *Offline* if you'd like to switch your visit mode\n` +
+          `• Or share another *Budget / City* or *School Name* to explore more schools! 😊`;
+        return await dispatchReply(postVisitPrompt);
+      }
+
+      if (!isFreshGreeting && convState?.stage === 'AWAITING_PAYMENT_MODE' && convState.selectedSchoolName) {
+        const payPrompt =
+          `For *${convState.selectedSchoolName}*, please reply:\n` +
+          `• *Full* — One-time Full Payment (5% early-bird discount)\n` +
+          `• *Installment* — 3 Easy Installments\n\n` +
+          `Need help? Call our Admission Helpline: *+91 7249417658* 😊`;
+        return await dispatchReply(payPrompt);
+      }
+
+      if (!isFreshGreeting && convState?.stage === 'AWAITING_PAYMENT_CONFIRMATION') {
+        const confirmPrompt =
+          `Once your payment is completed, please reply *PAID* to generate your official admission confirmation & receipt immediately.\n\n` +
+          `For assistance, call *+91 7249417658* 😊`;
+        return await dispatchReply(confirmPrompt);
+      }
+
+      // Clean minimal greeting: Greet parent & ask for their annual school budget + preferred city/state
       this.conversationStateByJid.set(remoteJid, {
         ...(convState || { updatedAt: Date.now() }),
         stage: 'AWAITING_BUDGET',
@@ -2081,7 +2454,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
 
       const reply =
         `Hello ${parentName}! 👋 Welcome to *BoardingEdu*.\n\n` +
-        `Please share your *annual school fee budget* (for example: *"3 to 5 Lakh"*, *"5 to 6 Lakh"*, or *"Under 4 Lakh"*) so I can send you the top *10 matching boarding schools* right away! 🏫`;
+        `Please share your *annual school fee budget* and *preferred city/state* (for example: *"8 Lakh in Delhi"*, *"5 to 6 Lakh in Dehradun"*, or *"Under 4 Lakh"*) so I can send you the top *10 matching boarding schools* right away! 🏫`;
       return await dispatchReply(reply);
     }
   }
