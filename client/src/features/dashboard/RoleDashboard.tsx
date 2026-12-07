@@ -115,14 +115,39 @@ export default function RoleDashboard({
     setTimeout(() => setToastMsg(null), 4000);
   };
 
-  const fetchDashboardData = async () => {
-    setLoadingDash(true);
+  const fetchDashboardData = async (silent: unknown = false) => {
+    const isSilent = silent === true;
+    const hasExisting =
+      (role === 'admin' && Boolean(adminData)) ||
+      (role === 'manager' && Boolean(srData)) ||
+      (role === 'counsellor' && Boolean(jrData));
+    if (!isSilent && !hasExisting) {
+      setLoadingDash(true);
+    }
     try {
-      const [queueRes, outcomesRes, usersRes] = await Promise.all([
+      const qs = previewUser?.id ? `?userId=${encodeURIComponent(previewUser.id)}` : '';
+      const dashEndpoint =
+        role === 'admin'
+          ? '/dashboard/admin'
+          : role === 'manager'
+            ? `/dashboard/sr${qs}`
+            : `/dashboard/jr${qs}`;
+
+      // Fetch role dashboard in parallel with auxiliary data (eliminates sequential load waterfall)
+      const [dashRes, queueRes, outcomesRes, usersRes] = await Promise.all([
+        apiCall(dashEndpoint).catch(() => null),
         apiCall('/pending-logging-queue').catch(() => ({ items: [] })),
         apiCall('/calls/outcomes').catch(() => ({ outcomes: [] })),
         apiCall('/users?limit=500').catch(() => ({ users: [] })),
       ]);
+
+      if (dashRes) {
+        const payload = dashRes?.data || dashRes;
+        if (role === 'admin') setAdminData(payload);
+        else if (role === 'manager') setSrData(payload);
+        else setJrData(payload);
+      }
+
       const qList = queueRes?.items || queueRes?.queue || queueRes?.data?.items || [];
       setPendingQueue(Array.isArray(qList) ? qList : []);
       const uList = usersRes?.users || usersRes?.data?.users || usersRes?.data || [];
@@ -130,29 +155,16 @@ export default function RoleDashboard({
       if (Array.isArray(outcomesRes?.outcomes) && outcomesRes.outcomes.length > 0) {
         setCallOutcomes(outcomesRes.outcomes);
       }
-
-      if (role === 'admin') {
-        const res = await apiCall('/dashboard/admin').catch(() => null);
-        setAdminData(res?.data || res);
-      } else if (role === 'manager') {
-        const qs = previewUser?.id ? `?userId=${encodeURIComponent(previewUser.id)}` : '';
-        const res = await apiCall(`/dashboard/sr${qs}`).catch(() => null);
-        setSrData(res?.data || res);
-      } else {
-        const qs = previewUser?.id ? `?userId=${encodeURIComponent(previewUser.id)}` : '';
-        const res = await apiCall(`/dashboard/jr${qs}`).catch(() => null);
-        setJrData(res?.data || res);
-      }
     } finally {
       setLoadingDash(false);
     }
   };
 
   useEffect(() => {
-    fetchDashboardData();
+    fetchDashboardData(false);
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      fetchDashboardData();
+      fetchDashboardData(true);
     }, 60000);
     return () => clearInterval(interval);
   }, [role, previewUser?.id]);

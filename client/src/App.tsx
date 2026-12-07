@@ -166,25 +166,27 @@ export default function App() {
     ['dashboard', 'leads', 'lead-verification', 'admissions', 'school-visits', 'fee-installments', 'followups', 'notifications'].includes(currentTab);
   const needsSchools =
     isLeadModalOpen ||
-    ['dashboard', 'schools', 'leads', 'lead-verification', 'admissions', 'school-visits', 'fee-installments', 'commissions'].includes(currentTab);
+    ['schools', 'leads', 'lead-verification', 'admissions', 'school-visits', 'fee-installments', 'commissions'].includes(currentTab);
   const needsCommissions = ['dashboard', 'commissions'].includes(currentTab);
   const needsFollowUps = ['followups', 'notifications'].includes(currentTab);
   const needsTeams = ['dashboard', 'teams', 'users', 'managers', 'counsellors', 'employee-monitoring', 'roles-permissions'].includes(currentTab);
   const needsAdmissions = ['admissions', 'school-visits', 'fee-installments'].includes(currentTab);
   const needsUsers = ['users', 'managers', 'counsellors', 'teams', 'leads', 'lead-verification', 'commissions', 'employee-monitoring', 'roles-permissions'].includes(currentTab);
 
-  // TanStack Query hooks for live PostgreSQL data (lazy-loaded per tab)
+  // TanStack Query hooks for live PostgreSQL data (lazy-loaded per tab with instant keepPreviousData transitions)
   const { data: statsRes } = useQuery({
     queryKey: ['dashboard-stats', roleParam],
     queryFn: () => apiCall(`/reports/dashboard-stats?role=${roleParam}`),
     enabled: isAuthenticated && needsDashboard,
+    placeholderData: (prev: any) => prev,
   });
 
   const { data: leadsRes } = useQuery({
     queryKey: ['leads'],
     queryFn: () => apiCall('/leads'),
     enabled: isAuthenticated && needsLeads,
-    refetchInterval: currentTab === 'leads' || currentTab === 'lead-verification' ? 30000 : false,
+    refetchInterval: currentTab === 'leads' || currentTab === 'lead-verification' ? 45000 : false,
+    placeholderData: (prev: any) => prev,
   });
 
   const {
@@ -198,42 +200,47 @@ export default function App() {
     queryFn: () => apiCall('/schools?limit=2000'),
     enabled: isAuthenticated && needsSchools,
     staleTime: 1000 * 60 * 15,
+    placeholderData: (prev: any) => prev,
   });
 
   const { data: commissionsRes } = useQuery({
     queryKey: ['commissions'],
     queryFn: () => apiCall('/commissions'),
     enabled: isAuthenticated && needsCommissions,
+    placeholderData: (prev: any) => prev,
   });
 
   const { data: followUpsRes } = useQuery({
     queryKey: ['followups'],
     queryFn: () => apiCall('/followups'),
     enabled: isAuthenticated && needsFollowUps,
+    placeholderData: (prev: any) => prev,
   });
 
   const { data: teamsRes, isLoading: teamsLoading } = useQuery({
     queryKey: ['teams'],
     queryFn: () => apiCall('/teams'),
     enabled: isAuthenticated && needsTeams,
+    placeholderData: (prev: any) => prev,
   });
 
   const { data: admissionsRes } = useQuery({
     queryKey: ['admissions'],
     queryFn: () => apiCall('/admissions'),
     enabled: isAuthenticated && needsAdmissions,
+    placeholderData: (prev: any) => prev,
   });
 
   const { data: usersRes, isLoading: usersLoading } = useQuery({
     queryKey: ['users'],
     queryFn: () => apiCall('/users'),
     enabled: isAuthenticated && needsUsers,
+    placeholderData: (prev: any) => prev,
   });
 
   const refreshAll = () => {
     queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
     queryClient.invalidateQueries({ queryKey: ['leads'] });
-    queryClient.invalidateQueries({ queryKey: ['schools'] });
     queryClient.invalidateQueries({ queryKey: ['commissions'] });
     queryClient.invalidateQueries({ queryKey: ['followups'] });
     queryClient.invalidateQueries({ queryKey: ['teams'] });

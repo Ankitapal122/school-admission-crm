@@ -12,6 +12,8 @@ import { NotificationsService } from '../notifications/notifications.service';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   useMultiFileAuthState,
   WASocket,
 } from '@whiskeysockets/baileys';
@@ -31,7 +33,10 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
   private isInitializing = false;
   private socketReadyForPairing = false;
   private qrAttempts = 0;
-  private readonly MAX_QR_ATTEMPTS = 3;
+  private readonly MAX_QR_ATTEMPTS = 6;
+  private consecutiveConnectErrors = 0;
+  private cachedWaVersion: { version: [number, number, number]; expiresAt: number } | null = null;
+  private qrWaiters: Array<() => void> = [];
   private reconnectTimeout: NodeJS.Timeout | null = null;
   private lastSentSchoolByJid = new Map<string, string>();
   private lastRecommendedSchoolsByJid = new Map<string, string[]>();
@@ -88,6 +93,8 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     if (!fs.existsSync(this.authDir)) {
       fs.mkdirSync(this.authDir, { recursive: true });
     }
+    // Pre-warm latest WhatsApp Web protocol version in background so opening QR scanner is instant & avoids 405
+    this.getLatestWaVersion().catch(() => {});
     // Only auto-start Baileys on boot if a linked session already exists (saves RAM & prevents 502 OOM on 512MB tier)
     const hasSavedSession = fs.existsSync(path.join(this.authDir, 'creds.json'));
     if (hasSavedSession) {
@@ -133,6 +140,35 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private async getLatestWaVersion(forceRefresh = false): Promise<[number, number, number] | undefined> {
+    if (!forceRefresh && this.cachedWaVersion && Date.now() < this.cachedWaVersion.expiresAt) {
+      return this.cachedWaVersion.version;
+    }
+    try {
+      const wa = await fetchLatestWaWebVersion({});
+      if (wa?.version && Array.isArray(wa.version)) {
+        this.cachedWaVersion = {
+          version: wa.version as [number, number, number],
+          expiresAt: Date.now() + 6 * 60 * 60 * 1000,
+        };
+        this.logger.log(`Cached latest WA Web version: ${wa.version.join('.')}`);
+        return this.cachedWaVersion.version;
+      }
+    } catch {}
+    try {
+      const b = await fetchLatestBaileysVersion();
+      if (b?.version && Array.isArray(b.version)) {
+        this.cachedWaVersion = {
+          version: b.version as [number, number, number],
+          expiresAt: Date.now() + 6 * 60 * 60 * 1000,
+        };
+        this.logger.log(`Cached latest Baileys WA version: ${b.version.join('.')}`);
+        return this.cachedWaVersion.version;
+      }
+    } catch {}
+    return undefined;
+  }
+
   async initSocket() {
     if (this.isInitializing) return;
     this.isInitializing = true;
@@ -145,15 +181,22 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         fs.mkdirSync(this.authDir, { recursive: true });
       }
 
-      const { state, saveCreds } = await useMultiFileAuthState(this.authDir);
+      const [{ state, saveCreds }, waVersion] = await Promise.all([
+        useMultiFileAuthState(this.authDir),
+        this.getLatestWaVersion(),
+      ]);
 
       this.sock = makeWASocket({
+        ...(waVersion ? { version: waVersion } : {}),
         auth: state,
         logger: pino({ level: 'silent' }),
         printQRInTerminal: false,
-        browser: ['Ubuntu', 'Chrome', '20.0.04'],
-        connectTimeoutMs: 60000,
+        browser: Browsers.ubuntu('Chrome'),
+        connectTimeoutMs: 30000,
         keepAliveIntervalMs: 25000,
+        syncFullHistory: false,
+        markOnlineOnConnect: false,
+        generateHighQualityLinkPreview: false,
       });
 
       this.sock.ev.on('creds.update', async () => {
@@ -185,13 +228,15 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           }
           try {
             this.qrCodeDataUrl = await QRCode.toDataURL(qr, {
-              margin: 2,
-              width: 320,
+              margin: 1,
+              width: 260,
               color: {
                 dark: '#0F172A',
                 light: '#FFFFFF',
               },
             });
+            this.consecutiveConnectErrors = 0;
+            this.notifyQrWaiters();
             this.logger.log(`WhatsApp QR Code generated for CRM linking (attempt ${this.qrAttempts}/${this.MAX_QR_ATTEMPTS}, pairingMode=${this.isPairingMode})`);
           } catch (err: any) {
             this.logger.error(`Failed to generate QR data URL: ${err.message}`);
@@ -210,8 +255,15 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             statusCode === 428;
           const hasCreds = fs.existsSync(path.join(this.authDir, 'creds.json'));
           const isLoggedOut = statusCode === DisconnectReason.loggedOut || statusCode === 401;
+          if (statusCode === 405) {
+            this.cachedWaVersion = null;
+          }
+          if (!isRestart) {
+            this.consecutiveConnectErrors += 1;
+          }
           const shouldReconnect =
             !isLoggedOut &&
+            this.consecutiveConnectErrors <= 4 &&
             (hasCreds || this.isPairingMode || isRestart || this.qrAttempts < this.MAX_QR_ATTEMPTS);
 
           this.logger.warn(
@@ -241,9 +293,11 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             this.pairingTimer = null;
           }
           this.qrAttempts = 0;
+          this.consecutiveConnectErrors = 0;
           this.qrCodeDataUrl = null;
           const rawId = this.sock?.user?.id || '';
           this.activeNumber = rawId.split(':')[0]?.replace(/\D/g, '') || rawId.split('@')[0]?.replace(/\D/g, '') || null;
+          this.notifyQrWaiters();
           this.logger.log(`✅ WhatsApp Bot connected successfully! Active Number: +${this.activeNumber}`);
         }
       });
@@ -2102,6 +2156,35 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     }, 60000);
   }
 
+  private notifyQrWaiters() {
+    if (this.qrWaiters.length === 0) return;
+    const waiters = this.qrWaiters.splice(0, this.qrWaiters.length);
+    for (const resolve of waiters) {
+      try {
+        resolve();
+      } catch {}
+    }
+  }
+
+  private waitForQrOrConnect(timeoutMs: number): Promise<void> {
+    if (this.isConnected || this.qrCodeDataUrl || timeoutMs <= 0) {
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const idx = this.qrWaiters.indexOf(done);
+        if (idx >= 0) this.qrWaiters.splice(idx, 1);
+        resolve();
+      };
+      const timer = setTimeout(done, Math.min(timeoutMs, 6000));
+      this.qrWaiters.push(done);
+    });
+  }
+
   // Public Methods
   getStatus(autoInit = false) {
     if (autoInit && !this.isConnected && !this.sock && !this.isInitializing) {
@@ -2122,6 +2205,31 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             ? 'INITIALIZING'
             : 'IDLE',
     };
+  }
+
+  async getStatusFast(autoInit = false, waitMs = 0, forceRefresh = false) {
+    if (forceRefresh && !this.isConnected) {
+      this.destroySocket(true);
+      this.qrAttempts = 0;
+      this.consecutiveConnectErrors = 0;
+      this.qrCodeDataUrl = null;
+      this.isInitializing = false;
+      this.initSocket().catch((err) => {
+        this.logger.warn(`WhatsApp QR refresh init error: ${err.message}`);
+      });
+    } else if (autoInit && !this.isConnected && !this.sock && !this.isInitializing) {
+      this.qrAttempts = 0;
+      this.consecutiveConnectErrors = 0;
+      this.initSocket().catch((err) => {
+        this.logger.warn(`On-demand WhatsApp init error: ${err.message}`);
+      });
+    }
+
+    if (waitMs > 0 && !this.isConnected && !this.qrCodeDataUrl) {
+      await this.waitForQrOrConnect(waitMs);
+    }
+
+    return this.getStatus(false);
   }
 
   async disconnect() {

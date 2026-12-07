@@ -41,7 +41,7 @@ export class SchoolsController {
       return;
     }
     const data = await this.schoolsService.findAll(query);
-    return apiEnvelope(data, undefined, data);
+    return { success: true, ...data };
   }
 
   @Roles('SUPER_ADMIN')

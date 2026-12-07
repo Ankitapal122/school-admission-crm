@@ -11,6 +11,12 @@ import * as XLSX from 'xlsx';
 
 @Injectable()
 export class SchoolsService {
+  private readonly listCache = new Map<string, { data: any; expiresAt: number }>();
+
+  public clearCache() {
+    this.listCache.clear();
+  }
+
   constructor(
     private prisma: PrismaService,
     private notifications: NotificationsService,
@@ -31,6 +37,21 @@ export class SchoolsService {
     page?: any;
     limit?: any;
   }) {
+    const cacheKey = JSON.stringify({
+      city: query.city || '',
+      state: query.state || '',
+      board: query.board || '',
+      category: query.category || '',
+      status: query.status || '',
+      search: query.search || '',
+      page: query.page || 1,
+      limit: query.limit || 1500,
+    });
+    const cached = this.listCache.get(cacheKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.data;
+    }
+
     const where: any = { deletedAt: null };
     if (query.city) where.city = { contains: query.city, mode: 'insensitive' };
     if (query.state) where.state = { contains: query.state, mode: 'insensitive' };
@@ -56,6 +77,38 @@ export class SchoolsService {
         orderBy: [{ rank: 'asc' }, { name: 'asc' }],
         skip,
         take: limit,
+        select: {
+          id: true,
+          schoolCode: true,
+          name: true,
+          board: true,
+          genderType: true,
+          category: true,
+          state: true,
+          city: true,
+          rank: true,
+          rating: true,
+          minFeeAnnual: true,
+          maxFeeAnnual: true,
+          feesDisplay: true,
+          defaultCommission: true,
+          jrCommission: true,
+          srCommission: true,
+          netProfit: true,
+          paymentTermsDays: true,
+          whatsappGroupId: true,
+          phone: true,
+          sports: true,
+          hostelQuality: true,
+          website: true,
+          admissionsEmail: true,
+          isPartner: true,
+          status: true,
+          classesOffered: true,
+          version: true,
+          createdAt: true,
+          updatedAt: true,
+        },
       }),
       this.prisma.school.count({ where }),
       this.prisma.$queryRawUnsafe<any[]>(`
@@ -89,7 +142,7 @@ export class SchoolsService {
       summaryMap.set(row.id, row);
     }
 
-    return {
+    const result = {
       schools: schools.map((s) => {
         const meta = summaryMap.get(s.id) || {};
         return {
@@ -120,6 +173,12 @@ export class SchoolsService {
       page,
       limit,
     };
+
+    if (this.listCache.size > 30) {
+      this.listCache.clear();
+    }
+    this.listCache.set(cacheKey, { data: result, expiresAt: Date.now() + 10 * 60 * 1000 });
+    return result;
   }
 
   async findOne(idOrCode: string) {
@@ -227,6 +286,7 @@ export class SchoolsService {
         newValue: created,
       },
     });
+    this.clearCache();
     return created;
   }
 
@@ -339,6 +399,7 @@ export class SchoolsService {
         newValue: updated,
       },
     });
+    this.clearCache();
     return updated;
   }
 
@@ -378,6 +439,7 @@ export class SchoolsService {
         entityId: existing.id,
       },
     });
+    this.clearCache();
     return updated;
   }
 

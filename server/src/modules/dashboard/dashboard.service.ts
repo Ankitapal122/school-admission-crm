@@ -6,6 +6,7 @@ import { matchingRoleVariants, normalizeCanonicalRole } from '../../common/utils
 export class DashboardService {
   private adminDashCache: { data: any; expiresAt: number } | null = null;
   private srDashCache = new Map<string, { data: any; expiresAt: number }>();
+  private jrDashCache = new Map<string, { data: any; expiresAt: number }>();
 
   constructor(private prisma: PrismaService) {}
 
@@ -91,6 +92,12 @@ export class DashboardService {
   }
 
   async getJrDashboard(user: any) {
+    const jrKey = String(user?.id || 'anon');
+    const cachedJr = this.jrDashCache.get(jrKey);
+    if (cachedJr && Date.now() < cachedJr.expiresAt) {
+      return cachedJr.data;
+    }
+
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const endOfToday = new Date(startOfToday.getTime() + 86_400_000);
@@ -292,7 +299,7 @@ export class DashboardService {
         ? Math.round((totalWeeklyComms / (totalWeeklyComms + weeklyPendingQueueCount)) * 100)
         : 100;
 
-    return {
+    const jrPayload = {
       totalLeads: myLeadsCount,
       todayNewLeads,
       todayFollowUps,
@@ -320,9 +327,18 @@ export class DashboardService {
       admissionProgressList: myAdmissions.slice(0, 8),
       pendingInstallments: pendingInstallments.slice(0, 8),
     };
+    if (this.jrDashCache.size > 100) this.jrDashCache.clear();
+    this.jrDashCache.set(jrKey, { data: jrPayload, expiresAt: Date.now() + 20_000 });
+    return jrPayload;
   }
 
   async getSrDashboard(user: any) {
+    const srKey = `${normalizeCanonicalRole(user?.role)}:${user?.id || 'anon'}`;
+    const cachedSr = this.srDashCache.get(srKey);
+    if (cachedSr && Date.now() < cachedSr.expiresAt) {
+      return cachedSr.data;
+    }
+
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const endOfToday = new Date(startOfToday.getTime() + 86_400_000);
@@ -479,39 +495,83 @@ export class DashboardService {
       0,
     );
 
-    // Real per-counsellor Team Performance breakdown
-    const teamPerformance = await Promise.all(
-      teamMembers.map(async (m) => {
-        const [assigned, newL, qualified, shortlisted, apps, adms, calls, wa] = await Promise.all([
-          this.prisma.lead.count({ where: { assignedCounsellorId: m.id, deletedAt: null } }),
-          this.prisma.lead.count({ where: { assignedCounsellorId: m.id, deletedAt: null, status: 'new' } }),
-          this.prisma.lead.count({ where: { assignedCounsellorId: m.id, deletedAt: null, status: 'qualified' } }),
-          this.prisma.lead.count({ where: { assignedCounsellorId: m.id, deletedAt: null, status: 'shortlisted' } }),
-          this.prisma.admission.count({ where: { counsellorId: m.id, deletedAt: null } }),
-          this.prisma.admission.count({ where: { counsellorId: m.id, deletedAt: null, stage: { in: ['admission_done', 'commission_received'] } } }),
-          this.prisma.callLog.count({ where: { calledBy: m.id } }),
-          this.prisma.whatsappLog.count({ where: { sentBy: m.id } }),
-        ]);
-        const conversionPct = assigned > 0 ? Math.round((adms / assigned) * 100) : 0;
-        return {
-          id: m.id,
-          fullName: m.fullName,
-          teamName: m.team?.name || '—',
-          isOnline: m.isOnline,
-          assignedLeads: assigned,
-          newLeads: newL,
-          qualifiedLeads: qualified,
-          shortlistedLeads: shortlisted,
-          applications: apps,
-          admissionsCompleted: adms,
-          conversionPct,
-          callsCount: calls,
-          whatsappCount: wa,
-        };
-      }),
+    // Batched per-counsellor Team Performance breakdown (4 groupBy queries instead of 8*N queries)
+    const tmIds = teamMembers.map((m) => m.id);
+    const [leadsByCounsellorStatus, admsByCounsellorStage, callsByCounsellor, waByCounsellor] =
+      tmIds.length > 0
+        ? await Promise.all([
+            this.prisma.lead.groupBy({
+              by: ['assignedCounsellorId', 'status'],
+              where: { assignedCounsellorId: { in: tmIds }, deletedAt: null },
+              _count: { id: true },
+            }),
+            this.prisma.admission.groupBy({
+              by: ['counsellorId', 'stage'],
+              where: { counsellorId: { in: tmIds }, deletedAt: null },
+              _count: { id: true },
+            }),
+            this.prisma.callLog.groupBy({
+              by: ['calledBy'],
+              where: { calledBy: { in: tmIds } },
+              _count: { id: true },
+            }),
+            this.prisma.whatsappLog.groupBy({
+              by: ['sentBy'],
+              where: { sentBy: { in: tmIds } },
+              _count: { id: true },
+            }),
+          ])
+        : [[], [], [], []];
+
+    const callMap = new Map<string, number>(
+      (callsByCounsellor as any[]).map((r) => [r.calledBy, r._count.id]),
+    );
+    const waMap = new Map<string, number>(
+      (waByCounsellor as any[]).map((r) => [r.sentBy, r._count.id]),
     );
 
-    return {
+    const teamPerformance = teamMembers.map((m) => {
+      let assigned = 0;
+      let newL = 0;
+      let qualified = 0;
+      let shortlisted = 0;
+      for (const r of leadsByCounsellorStatus as any[]) {
+        if (r.assignedCounsellorId !== m.id) continue;
+        assigned += r._count.id;
+        if (r.status === 'new') newL += r._count.id;
+        else if (r.status === 'qualified') qualified += r._count.id;
+        else if (r.status === 'shortlisted') shortlisted += r._count.id;
+      }
+      let apps = 0;
+      let adms = 0;
+      for (const r of admsByCounsellorStage as any[]) {
+        if (r.counsellorId !== m.id) continue;
+        apps += r._count.id;
+        if (r.stage === 'admission_done' || r.stage === 'commission_received') {
+          adms += r._count.id;
+        }
+      }
+      const calls = callMap.get(m.id) || 0;
+      const wa = waMap.get(m.id) || 0;
+      const conversionPct = assigned > 0 ? Math.round((adms / assigned) * 100) : 0;
+      return {
+        id: m.id,
+        fullName: m.fullName,
+        teamName: m.team?.name || '—',
+        isOnline: m.isOnline,
+        assignedLeads: assigned,
+        newLeads: newL,
+        qualifiedLeads: qualified,
+        shortlistedLeads: shortlisted,
+        applications: apps,
+        admissionsCompleted: adms,
+        conversionPct,
+        callsCount: calls,
+        whatsappCount: wa,
+      };
+    });
+
+    const srPayload = {
       totalLeads: totalTeamLeads,
       newLeadsToday,
       pendingVerification,
@@ -537,6 +597,9 @@ export class DashboardService {
       pendingQueueAlerts: pendingQueue,
       pendingConfirmations,
     };
+    if (this.srDashCache.size > 100) this.srDashCache.clear();
+    this.srDashCache.set(srKey, { data: srPayload, expiresAt: Date.now() + 20_000 });
+    return srPayload;
   }
 
   async getAdminDashboard(user: any) {

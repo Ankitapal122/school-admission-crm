@@ -24,10 +24,27 @@ export class WhatsappBotController {
   constructor(private readonly botService: WhatsappBotService) {}
 
   @Get('status')
-  getBotStatus(@Query('init') init?: string) {
+  async getBotStatus(
+    @Query('init') init?: string,
+    @Query('wait') wait?: string,
+    @Query('refresh') refresh?: string,
+  ) {
     const shouldInit = init !== 'false';
-    const status = this.botService.getStatus(shouldInit);
+    const shouldRefresh = refresh === 'true';
+    const waitMs =
+      wait === 'true'
+        ? 4500
+        : wait && !Number.isNaN(Number(wait))
+          ? Math.min(6000, Math.max(0, Number(wait)))
+          : 0;
+    const status = await this.botService.getStatusFast(shouldInit, waitMs, shouldRefresh);
     return apiEnvelope(status, 'WhatsApp bot status fetched', status);
+  }
+
+  @Post('refresh-qr')
+  async refreshQr() {
+    const status = await this.botService.getStatusFast(true, 5000, true);
+    return apiEnvelope(status, 'Fresh WhatsApp QR code generated', status);
   }
 
   @Post('disconnect')

@@ -63,11 +63,13 @@ export class CrmCoreService implements OnModuleInit {
   private cachedTeamsData: any = null;
   private cachedTeamsExpiresAt = 0;
   private readonly cachedUsersData = new Map<string, { data: any; expiresAt: number }>();
+  private readonly cachedDashboardStats = new Map<string, { data: any; expiresAt: number }>();
 
   public clearCaches() {
     this.cachedTeamsData = null;
     this.cachedTeamsExpiresAt = 0;
     this.cachedUsersData.clear();
+    this.cachedDashboardStats.clear();
   }
 
   constructor(
@@ -1368,20 +1370,32 @@ export class CrmCoreService implements OnModuleInit {
     const teams = await this.prisma.team.findMany({
       orderBy: { createdAt: 'asc' },
       include: {
-        manager: true,
+        manager: { select: { id: true, fullName: true, email: true } },
         members: {
-          include: {
-            assignedLeads: true,
-            admissionsCreated: true,
-            commissionsBeneficiary: true,
+          where: { deletedAt: null },
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            employeeId: true,
+            _count: {
+              select: {
+                assignedLeads: { where: { deletedAt: null } },
+                admissionsCreated: { where: { deletedAt: null } },
+              },
+            },
+            commissionsBeneficiary: {
+              where: { deletedAt: null },
+              select: { status: true, amount: true },
+            },
           },
         },
       },
     });
 
     const formatted = teams.map((t) => {
-      const totalLeads = t.members.reduce((sum, c) => sum + c.assignedLeads.length, 0);
-      const totalAdmissions = t.members.reduce((sum, c) => sum + c.admissionsCreated.length, 0);
+      const totalLeads = t.members.reduce((sum, c) => sum + (c._count?.assignedLeads || 0), 0);
+      const totalAdmissions = t.members.reduce((sum, c) => sum + (c._count?.admissionsCreated || 0), 0);
       const totalCommission = t.members.reduce(
         (sum, c) =>
           sum +
@@ -1792,20 +1806,48 @@ export class CrmCoreService implements OnModuleInit {
       ? toBlueprintRole(previewRole)
       : toBlueprintRole(user?.role);
 
-    const [allLeads, allAdmissions, allCommissions, allUsers, allTeams, allFollowUps, allSchools] =
+    const cacheKey = `${effectiveCanon}:${user?.id || 'anon'}`;
+    const cached = this.cachedDashboardStats.get(cacheKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.data;
+    }
+
+    const [allLeads, allAdmissions, allCommissions, allUsers, allTeams, followUpCount, topSchools] =
       await Promise.all([
-        this.prisma.lead.findMany({ where: { deletedAt: null } }),
-        this.prisma.admission.findMany({ where: { deletedAt: null }, include: { school: true, lead: true } }),
-        this.prisma.commission.findMany({ where: { deletedAt: null } }),
-        this.prisma.user.findMany({ where: { deletedAt: null } }),
-        this.prisma.team.findMany(),
-        this.prisma.followUp.findMany(),
-        this.prisma.school.findMany({ where: { deletedAt: null } }),
+        this.prisma.lead.findMany({
+          where: { deletedAt: null },
+          select: {
+            preferredSchoolId: true,
+            verificationStatus: true,
+            status: true,
+            assignedCounsellorId: true,
+          },
+        }),
+        this.prisma.admission.findMany({
+          where: { deletedAt: null },
+          select: { status: true, feeAgreed: true, counsellorId: true },
+        }),
+        this.prisma.commission.findMany({
+          where: { deletedAt: null },
+          select: { amount: true, status: true, jrAmount: true, srAmount: true, beneficiaryId: true },
+        }),
+        this.prisma.user.findMany({
+          where: { deletedAt: null },
+          select: { id: true, role: true },
+        }),
+        this.prisma.team.findMany({ select: { status: true } }),
+        this.prisma.followUp.count(),
+        this.prisma.school.findMany({
+          where: { deletedAt: null },
+          select: { id: true, name: true },
+          orderBy: [{ rank: 'asc' }, { name: 'asc' }],
+          take: 50,
+        }),
       ]);
 
-    const schoolNameById = new Map(allSchools.map((s) => [s.id, s.name]));
+    const schoolNameById = new Map(topSchools.map((s) => [s.id, s.name]));
     const schoolDistribution: Record<string, number> = {};
-    for (const s of allSchools.slice(0, 15)) schoolDistribution[s.name] = 0;
+    for (const s of topSchools.slice(0, 15)) schoolDistribution[s.name] = 0;
     for (const l of allLeads) {
       if (l.preferredSchoolId && schoolNameById.has(l.preferredSchoolId)) {
         const nm = schoolNameById.get(l.preferredSchoolId)!;
@@ -1822,8 +1864,9 @@ export class CrmCoreService implements OnModuleInit {
       .filter((c) => c.amount > 0 && ['paid_out', 'PAID'].includes(String(c.status)))
       .reduce((s, c) => s + Number(c.jrAmount || 0) + Number(c.srAmount || 0), 0);
 
+    let result: any;
     if (effectiveCanon === 'super_admin') {
-      return {
+      result = {
         success: true,
         role: 'admin',
         stats: {
@@ -1846,10 +1889,8 @@ export class CrmCoreService implements OnModuleInit {
           schoolDistribution,
         },
       };
-    }
-
-    if (effectiveCanon === 'manager') {
-      return {
+    } else if (effectiveCanon === 'manager') {
+      result = {
         success: true,
         role: 'manager',
         stats: {
@@ -1868,43 +1909,49 @@ export class CrmCoreService implements OnModuleInit {
           schoolDistribution,
         },
       };
+    } else {
+      const myLeads =
+        toBlueprintRole(user?.role) === 'jr_counsellor'
+          ? allLeads.filter((l) => l.assignedCounsellorId === user.id)
+          : allLeads;
+      const myAdmissions =
+        toBlueprintRole(user?.role) === 'jr_counsellor'
+          ? confirmedAdmissions.filter((a) => a.counsellorId === user.id)
+          : confirmedAdmissions;
+      const myCommissions = allCommissions.filter(
+        (c) =>
+          (toBlueprintRole(user?.role) !== 'jr_counsellor' || c.beneficiaryId === user.id) &&
+          !['reversed', 'REVERSED'].includes(String(c.status)),
+      );
+      const earnedCommission = myCommissions.reduce((s, c) => s + Number(c.jrAmount || 0), 0);
+      const paidCounsellor = myCommissions
+        .filter((c) => ['paid_out', 'PAID'].includes(String(c.status)))
+        .reduce((s, c) => s + Number(c.jrAmount || 0), 0);
+
+      result = {
+        success: true,
+        role: 'counsellor',
+        stats: {
+          assignedLeads: myLeads.length,
+          inProgressLeads: myLeads.filter((l) => l.status === LeadStatus.contacted).length,
+          pendingVerification: myLeads.filter(
+            (l) => l.verificationStatus === VerificationStatus.PENDING_VERIFICATION,
+          ).length,
+          todayFollowUps: followUpCount,
+          confirmedAdmissions: myAdmissions.length,
+          earnedCommission,
+          paidCommission: paidCounsellor,
+          pendingCommission: Math.max(0, earnedCommission - paidCounsellor),
+          schoolDistribution,
+        },
+      };
     }
 
-    const myLeads =
-      toBlueprintRole(user?.role) === 'jr_counsellor'
-        ? allLeads.filter((l) => l.assignedCounsellorId === user.id)
-        : allLeads;
-    const myAdmissions =
-      toBlueprintRole(user?.role) === 'jr_counsellor'
-        ? confirmedAdmissions.filter((a) => a.counsellorId === user.id)
-        : confirmedAdmissions;
-    const myCommissions = allCommissions.filter(
-      (c) =>
-        (toBlueprintRole(user?.role) !== 'jr_counsellor' || c.beneficiaryId === user.id) &&
-        !['reversed', 'REVERSED'].includes(String(c.status)),
-    );
-    const earnedCommission = myCommissions.reduce((s, c) => s + Number(c.jrAmount || 0), 0);
-    const paidCounsellor = myCommissions
-      .filter((c) => ['paid_out', 'PAID'].includes(String(c.status)))
-      .reduce((s, c) => s + Number(c.jrAmount || 0), 0);
-
-    return {
-      success: true,
-      role: 'counsellor',
-      stats: {
-        assignedLeads: myLeads.length,
-        inProgressLeads: myLeads.filter((l) => l.status === LeadStatus.contacted).length,
-        pendingVerification: myLeads.filter(
-          (l) => l.verificationStatus === VerificationStatus.PENDING_VERIFICATION,
-        ).length,
-        todayFollowUps: allFollowUps.length,
-        confirmedAdmissions: myAdmissions.length,
-        earnedCommission,
-        paidCommission: paidCounsellor,
-        pendingCommission: Math.max(0, earnedCommission - paidCounsellor),
-        schoolDistribution,
-      },
-    };
+    if (this.cachedDashboardStats.size > 50) {
+      this.cachedDashboardStats.clear();
+    }
+    this.cachedDashboardStats.set(cacheKey, { data: result, expiresAt: Date.now() + 20_000 });
+    return result;
   }
 
   async generateAiMessage(body: any) {

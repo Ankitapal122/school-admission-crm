@@ -70,21 +70,46 @@ export default function WhatsAppBotModal({
   const [testMessage, setTestMessage] = useState('Hello from BoardingEdu Admission Team!');
   const [sendingTest, setSendingTest] = useState(false);
 
-  const fetchBotStatus = async () => {
+  const [refreshingQr, setRefreshingQr] = useState(false);
+
+  const fetchBotStatus = async (opts?: { waitForQr?: boolean; forceRefresh?: boolean }) => {
     try {
-      // First try counsellor-specific status, fallback to bot status
-      const cRes = await apiCall('/whatsapp/bot/counsellor/status').catch(() => null);
+      const params = new URLSearchParams();
+      if (opts?.waitForQr) params.set('wait', 'true');
+      if (opts?.forceRefresh) params.set('refresh', 'true');
+      const qs = params.toString() ? `?${params.toString()}` : '';
+
+      // Fire QR/bot status immediately in parallel with counsellor status so QR appears without waiting for DB
+      const [botRes, cRes] = await Promise.all([
+        apiCall(`/whatsapp/bot/status${qs}`).catch(() => null),
+        opts?.forceRefresh
+          ? Promise.resolve(null)
+          : apiCall('/whatsapp/bot/counsellor/status').catch(() => null),
+      ]);
+
       const cData = cRes?.data || cRes;
       if (cData?.isConnected) {
         setBotStatus(cData);
-        return;
+        return cData;
       }
 
-      const res = await apiCall('/whatsapp/bot/status');
-      const data = res?.data || res;
-      setBotStatus(data);
+      const data = botRes?.data || botRes;
+      if (data) {
+        setBotStatus(data);
+      }
+      return data;
     } catch {
       // Non-fatal polling error
+      return null;
+    }
+  };
+
+  const handleRefreshQr = async () => {
+    setRefreshingQr(true);
+    try {
+      await fetchBotStatus({ waitForQr: true, forceRefresh: true });
+    } finally {
+      setRefreshingQr(false);
     }
   };
 
@@ -127,14 +152,36 @@ export default function WhatsAppBotModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    setLoading(true);
-    fetchBotStatus().finally(() => setLoading(false));
-    fetchSchoolsForBudget(selectedBudget, studentNameInput);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
-    // Poll every 3 seconds for connection or QR updates
-    const interval = setInterval(fetchBotStatus, 3000);
-    return () => clearInterval(interval);
-  }, [isOpen, selectedBudget]);
+    setLoading(true);
+    const pollLoop = async (isFirst = false) => {
+      if (cancelled) return;
+      const latest = await fetchBotStatus({ waitForQr: isFirst });
+      if (isFirst && !cancelled) setLoading(false);
+      if (cancelled) return;
+      // Adaptive fast polling: 900ms while waiting for QR, 2s while QR is shown, 15s once connected
+      const nextDelay = latest?.isConnected
+        ? 15000
+        : latest?.qrCodeDataUrl
+          ? 2000
+          : 900;
+      timer = setTimeout(() => pollLoop(false), nextDelay);
+    };
+
+    pollLoop(true);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [isOpen]);
+
+  // Only load budget schools once WhatsApp is actually connected (avoids slowing down QR modal open)
+  useEffect(() => {
+    if (!isOpen || !botStatus?.isConnected) return;
+    fetchSchoolsForBudget(selectedBudget, studentNameInput);
+  }, [isOpen, botStatus?.isConnected, selectedBudget]);
 
   const handleSendBudgetBrochure = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -847,11 +894,44 @@ export default function WhatsAppBotModal({
                         style={{ width: '230px', height: '230px', display: 'block' }}
                       />
                     ) : (
-                      <div style={{ color: '#64748B', fontSize: '12px' }}>
-                        {loading ? 'Generating QR Code...' : 'Generating QR Code... (Please wait a moment)'}
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', color: '#475569', fontSize: '12px', fontWeight: 600 }}>
+                        <div
+                          style={{
+                            width: '32px',
+                            height: '32px',
+                            border: '3px solid #E2E8F0',
+                            borderTopColor: '#16A34A',
+                            borderRadius: '50%',
+                            animation: 'spin 0.8s linear infinite',
+                          }}
+                        />
+                        <span>{refreshingQr ? 'Refreshing QR Code...' : loading ? 'Generating QR Code...' : 'Connecting to WhatsApp...'}</span>
                       </div>
                     )}
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={handleRefreshQr}
+                    disabled={refreshingQr}
+                    style={{
+                      marginBottom: '14px',
+                      padding: '6px 14px',
+                      borderRadius: '8px',
+                      border: '1px solid #CBD5E1',
+                      backgroundColor: '#F8FAFC',
+                      color: '#0F172A',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: refreshingQr ? 'wait' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <CrmIcon name="refresh" size={13} />
+                    <span>{refreshingQr ? 'Generating...' : 'Refresh QR Code'}</span>
+                  </button>
 
                   {/* QR Instructions */}
                   <div

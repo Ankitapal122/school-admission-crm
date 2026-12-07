@@ -70,7 +70,20 @@ function buildHeaders(token: string | null, isFormData: boolean, extra?: Record<
 }
 
 const OFFLINE_AUTH_PREFIXES = ['/auth/', '/security/'];
+const NO_MEM_CACHE_PREFIXES = ['/auth/', '/security/', '/whatsapp/bot/', '/presence/', '/health', '/ping'];
 const inFlightGets = new Map<string, Promise<any>>();
+const memGetCache = new Map<string, { data: any; expiresAt: number }>();
+
+export function clearApiGetCache() {
+  memGetCache.clear();
+}
+
+function getMemCacheTtlMs(endpoint: string): number {
+  if (NO_MEM_CACHE_PREFIXES.some((p) => endpoint.startsWith(p))) return 0;
+  if (endpoint.startsWith('/schools') || endpoint.startsWith('/calls/outcomes')) return 10 * 60 * 1000;
+  if (endpoint.startsWith('/teams') || endpoint.startsWith('/users')) return 45_000;
+  return 20_000;
+}
 
 function parseRetryAfterMs(res: Response, attempt: number): number {
   const retryAfter = res.headers.get('Retry-After');
@@ -87,9 +100,15 @@ export async function apiCall<T = any>(
   endpoint: string,
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET',
   body: any = null,
-  opts?: { skipOfflineQueue?: boolean; headers?: Record<string, string> }
+  opts?: { skipOfflineQueue?: boolean; headers?: Record<string, string>; skipCache?: boolean }
 ): Promise<T> {
   if (method === 'GET' && !opts?.headers) {
+    if (!opts?.skipCache) {
+      const memCached = memGetCache.get(endpoint);
+      if (memCached && Date.now() < memCached.expiresAt) {
+        return memCached.data as T;
+      }
+    }
     const existing = inFlightGets.get(endpoint);
     if (existing) return existing as Promise<T>;
   }
@@ -228,6 +247,14 @@ export async function apiCall<T = any>(
 
   if (method === 'GET' && !isAuthRoute && data && typeof data === 'object') {
     cacheCollection(endpoint, data).catch(() => {});
+    const ttl = getMemCacheTtlMs(endpoint);
+    if (ttl > 0 && !opts?.headers) {
+      if (memGetCache.size > 80) memGetCache.clear();
+      memGetCache.set(endpoint, { data, expiresAt: Date.now() + ttl });
+    }
+  } else if (method !== 'GET' && !endpoint.startsWith('/presence/heartbeat')) {
+    // Immediately invalidate client GET cache after any write mutation so updates show instantly
+    memGetCache.clear();
   }
 
   return data as T;
