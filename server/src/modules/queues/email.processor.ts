@@ -68,8 +68,9 @@ export class EmailProcessor {
     const defaultBrevoKey = [p1, p2, p3].join('');
     const brevoKey = process.env.BREVO_API_KEY || defaultBrevoKey;
     const resendKey = process.env.RESEND_API_KEY || '';
+    // Always default to the verified Brevo sender (adminboarding123@gmail.com) so HTTPS delivery works on Railway & Render
     const senderEmail =
-      process.env.MAIL_FROM_EMAIL || process.env.SMTP_USER || 'boardingedu7@gmail.com';
+      process.env.MAIL_FROM_EMAIL || 'adminboarding123@gmail.com';
     if (brevoKey.startsWith('xkeysib')) {
       const r = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',
