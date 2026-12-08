@@ -6,6 +6,8 @@ import { useAuthStore } from '../../stores/authStore';
 import { hasRole } from '../../lib/roles';
 import { VirtualTourManager } from '../admissions/VirtualTourManager';
 import { FeeInstallmentTracker } from '../admissions/FeeInstallmentTracker';
+import { formatFeeWithRupee, useLeadFormOptions } from '../../lib/formOptionsStore';
+import { ALL_INDIA_STATES } from '../../lib/indiaLocations';
 
 interface LedgerItem {
   id: string;
@@ -2311,7 +2313,8 @@ export function SchoolsView({
   onRefresh: () => void;
   onShowToast: (m: string, t?: 'success' | 'danger' | 'warning') => void;
 }) {
-  const { user } = useAuthStore();
+  const { user, previewRole } = useAuthStore();
+  const masterOpts = useLeadFormOptions();
   const [search, setSearch] = useState('');
   const [stateFilter, setStateFilter] = useState('');
   const [cityFilter, setCityFilter] = useState('');
@@ -2329,7 +2332,184 @@ export function SchoolsView({
   } | null>(null);
   const [deactivating, setDeactivating] = useState(false);
 
-  const canManageSchoolStatus = hasRole(user?.role, 'SUPER_ADMIN');
+  // Admin-only Edit School modal state (NEVER shown to Counsellor or Manager!)
+  const [editingSchool, setEditingSchool] = useState<any | null>(null);
+  const [editSchoolForm, setEditSchoolForm] = useState({
+    name: '',
+    rating: '',
+    feesDisplay: '',
+    minFeeAnnual: '',
+    maxFeeAnnual: '',
+    admissionsEmail: '',
+    phone: '',
+    city: '',
+    state: '',
+    board: 'CBSE',
+    category: 'boarding',
+    genderType: 'co_ed',
+    classesOffered: '1 - 12',
+    defaultCommission: '35000',
+    website: '',
+    address: '',
+    facilities: '',
+    description: '',
+  });
+  const [savingSchoolEdit, setSavingSchoolEdit] = useState(false);
+  const [editClassFees, setEditClassFees] = useState<
+    Array<{
+      class_name: string;
+      fee_session: string;
+      annual_fee: number | string;
+      one_time_fee: number | string;
+      first_year_total: number;
+      items?: any[];
+    }>
+  >([]);
+  const [loadingEditClassFees, setLoadingEditClassFees] = useState(false);
+
+  const effectiveRole = previewRole || user?.role;
+  const canManageSchoolStatus = hasRole(effectiveRole, 'SUPER_ADMIN');
+  const isSuperAdminEditor = canManageSchoolStatus;
+
+  const openEditSchoolModal = async (s: any) => {
+    if (!isSuperAdminEditor) return;
+    setEditingSchool(s);
+    setEditSchoolForm({
+      name: String(s.name || ''),
+      rating: String(s.rating ?? 4.4),
+      feesDisplay: String(s.feesDisplay || ''),
+      minFeeAnnual: String(s.minFeeAnnual ?? s.annualFeeMin ?? ''),
+      maxFeeAnnual: String(s.maxFeeAnnual ?? s.annualFeeMax ?? ''),
+      admissionsEmail: String(s.admissionsEmail || s.email || ''),
+      phone: String(s.phone || ''),
+      city: String(s.city || ''),
+      state: String(s.state || 'Uttarakhand'),
+      board: String(s.board || 'CBSE'),
+      category: String(s.category || 'boarding'),
+      genderType: String(s.genderType || 'co_ed'),
+      classesOffered: String(s.classesOffered || s.classes || '1 - 12'),
+      defaultCommission: String(s.defaultCommission ?? 35000),
+      website: String(s.website || ''),
+      address: String(s.address || (s.details as any)?.address || ''),
+      facilities: Array.isArray(s.sports) ? s.sports.join(', ') : '',
+      description: String(s.description || ''),
+    });
+
+    if (Array.isArray(s.classFees)) {
+      setEditClassFees(s.classFees);
+    } else {
+      setEditClassFees([]);
+      setLoadingEditClassFees(true);
+      try {
+        const res = await apiCall(`/schools/${s.id || s.schoolCode}`);
+        const full = res?.school || res?.data || res;
+        if (full && Array.isArray(full.classFees)) {
+          setEditClassFees(full.classFees);
+        }
+        if (full?.address) {
+          setEditSchoolForm((prev) => ({ ...prev, address: prev.address || full.address }));
+        }
+      } catch {
+        // ignore fetch failure
+      } finally {
+        setLoadingEditClassFees(false);
+      }
+    }
+  };
+
+  const handleSaveSchoolEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSchool || !isSuperAdminEditor) return;
+    setSavingSchoolEdit(true);
+    try {
+      const formattedFees = editSchoolForm.feesDisplay.trim()
+        ? formatFeeWithRupee(editSchoolForm.feesDisplay)
+        : undefined;
+
+      // Auto-parse min/max if feesDisplay was edited
+      let parsedMin = Number(editSchoolForm.minFeeAnnual) || 0;
+      let parsedMax = Number(editSchoolForm.maxFeeAnnual) || 0;
+      if (editSchoolForm.feesDisplay.trim()) {
+        const clean = editSchoolForm.feesDisplay.replace(/,/g, '');
+        const rMatch = clean.match(
+          /(\d+(?:\.\d+)?)\s*(?:l|lac|lakh|lakhs)?\s*(?:to|-|–|—)\s*(\d+(?:\.\d+)?)\s*(?:l|lac|lakh|lakhs)?/i
+        );
+        if (rMatch) {
+          const v1 = parseFloat(rMatch[1]);
+          const v2 = parseFloat(rMatch[2]);
+          parsedMin = v1 < 1000 ? Math.round(v1 * 100000) : Math.round(v1);
+          parsedMax = v2 < 1000 ? Math.round(v2 * 100000) : Math.round(v2);
+        }
+      }
+
+      const normalizedClassFees = editClassFees
+        .filter((cf) => String(cf.class_name || '').trim())
+        .map((cf) => {
+          const annualNum = Math.max(0, Number(cf.annual_fee || 0));
+          const oneTimeNum = Math.max(0, Number(cf.one_time_fee || 0));
+          return {
+            ...cf,
+            class_name: String(cf.class_name).trim(),
+            fee_session: String(cf.fee_session || '2026-2027').trim(),
+            annual_fee: annualNum,
+            one_time_fee: oneTimeNum,
+            first_year_total: annualNum + oneTimeNum,
+          };
+        });
+
+      const classAnnuals = normalizedClassFees.map((c) => c.annual_fee).filter((n) => n > 0);
+      if (classAnnuals.length > 0 && (!editSchoolForm.feesDisplay.trim() || editSchoolForm.feesDisplay === editingSchool.feesDisplay)) {
+        const cMin = Math.min(...classAnnuals);
+        const cMax = Math.max(...classAnnuals);
+        parsedMin = cMin;
+        parsedMax = cMax;
+      }
+
+      const finalFeesDisplay =
+        classAnnuals.length > 0 && editSchoolForm.feesDisplay === editingSchool.feesDisplay
+          ? parsedMin === parsedMax
+            ? `₹${(parsedMin / 100000).toFixed(2)}L / yr`
+            : `₹${(parsedMin / 100000).toFixed(2)}L – ₹${(parsedMax / 100000).toFixed(2)}L`
+          : formattedFees ?? editingSchool.feesDisplay;
+
+      const res = await apiCall(`/schools/${editingSchool.id}`, 'PUT', {
+        name: editSchoolForm.name.trim() || editingSchool.name,
+        rating: editSchoolForm.rating ? Number(editSchoolForm.rating) : editingSchool.rating,
+        feesDisplay: finalFeesDisplay,
+        minFeeAnnual: parsedMin || editingSchool.minFeeAnnual,
+        maxFeeAnnual: parsedMax || parsedMin || editingSchool.maxFeeAnnual,
+        admissionsEmail: editSchoolForm.admissionsEmail.trim(),
+        phone: editSchoolForm.phone.trim(),
+        city: editSchoolForm.city.trim() || editingSchool.city,
+        state: editSchoolForm.state.trim() || editingSchool.state,
+        board: editSchoolForm.board,
+        category: editSchoolForm.category,
+        genderType: editSchoolForm.genderType,
+        classesOffered: editSchoolForm.classesOffered.trim() || '1 - 12',
+        defaultCommission: Number(editSchoolForm.defaultCommission) || 35000,
+        website: editSchoolForm.website.trim(),
+        address: editSchoolForm.address.trim(),
+        facilities: editSchoolForm.facilities
+          .split(',')
+          .map((f) => f.trim())
+          .filter(Boolean),
+        description: editSchoolForm.description.trim(),
+        classFees: normalizedClassFees,
+      });
+
+      const updated = res?.school || res?.data?.school || res?.data;
+      if (selectedSchool && selectedSchool.id === editingSchool.id && updated) {
+        setSelectedSchool(updated);
+      }
+      onShowToast(`School "${editSchoolForm.name.trim()}" updated successfully!`, 'success');
+      setEditingSchool(null);
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to update school.', 'danger');
+    } finally {
+      setSavingSchoolEdit(false);
+    }
+  };
 
   const handleCheckAndDeactivateSchool = async (school: any) => {
     try {
@@ -2687,25 +2867,6 @@ export function SchoolsView({
                     </td>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        {s.logo ? (
-                          <img
-                            src={s.logo}
-                            alt={s.name}
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = 'none';
-                            }}
-                            style={{
-                              width: '38px',
-                              height: '38px',
-                              borderRadius: '8px',
-                              objectFit: 'contain',
-                              background: '#F8FAFC',
-                              border: '1px solid #E2E8F0',
-                              padding: '2px',
-                              flexShrink: 0,
-                            }}
-                          />
-                        ) : null}
                         <div>
                           <div style={{ fontWeight: 700, color: 'var(--primary-navy)', fontSize: '13.5px' }}>
                             {s.name}
@@ -2771,13 +2932,26 @@ export function SchoolsView({
                       </span>
                     </td>
                     <td onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-primary"
-                        onClick={() => openSchoolDetails(s)}
-                      >
-                        <CrmIcon name="school" size={16} /> View Details
-                      </button>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => openSchoolDetails(s)}
+                        >
+                          <CrmIcon name="school" size={15} /> View Details
+                        </button>
+                        {isSuperAdminEditor && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline"
+                            style={{ borderColor: '#2563EB', color: '#1D4ED8', fontWeight: 700 }}
+                            onClick={() => openEditSchoolModal(s)}
+                            title="Admin Only: Edit school fees, review/rating, email, contact & details"
+                          >
+                            Edit
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -2786,6 +2960,360 @@ export function SchoolsView({
           </table>
         </div>
       </div>
+
+      {/* Admin-Only Edit School Modal (Never visible to Manager or Counsellor) */}
+      {isSuperAdminEditor && editingSchool && (
+        <div className="modal-overlay" style={{ zIndex: 2200 }} onClick={() => setEditingSchool(null)}>
+          <div
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            style={{ maxWidth: '820px', width: '96vw' }}
+          >
+            <div className="modal-header">
+              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: 'var(--primary-navy)' }}>
+                Edit School (Admin Only) — {editingSchool.schoolCode || ''}
+              </h3>
+              <button type="button" className="btn btn-sm btn-outline" onClick={() => setEditingSchool(null)}>
+                <CrmIcon name="x" size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveSchoolEdit}>
+              <div className="modal-body" style={{ maxHeight: '68vh', overflowY: 'auto' }}>
+                <div className="add-detail-grid">
+                  <div className="form-group">
+                    <label className="form-label">School Name *</label>
+                    <input
+                      className="form-control"
+                      required
+                      value={editSchoolForm.name}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, name: e.target.value }))}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">School Rating / Review (1.0 – 5.0)</label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="5"
+                      className="form-control"
+                      placeholder="e.g. 4.6"
+                      value={editSchoolForm.rating}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, rating: e.target.value }))}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Annual Fees (Auto ₹ Format)</label>
+                    <input
+                      className="form-control"
+                      placeholder="e.g. 4L to 5 L (saves as ₹4L – ₹5L)"
+                      value={editSchoolForm.feesDisplay}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, feesDisplay: e.target.value }))}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">School Email ID</label>
+                    <input
+                      type="email"
+                      className="form-control"
+                      placeholder="admissions@school.edu.in"
+                      value={editSchoolForm.admissionsEmail}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, admissionsEmail: e.target.value }))}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Contact Phone</label>
+                    <input
+                      className="form-control"
+                      value={editSchoolForm.phone}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, phone: e.target.value }))}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Board</label>
+                    <select
+                      className="form-control"
+                      value={editSchoolForm.board}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, board: e.target.value }))}
+                    >
+                      {Array.from(new Set([...masterOpts.boards, editSchoolForm.board].filter(Boolean))).map((b) => (
+                        <option key={b} value={b}>{b}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">State</label>
+                    <select
+                      className="form-control"
+                      value={editSchoolForm.state}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, state: e.target.value }))}
+                    >
+                      {Array.from(new Set([...ALL_INDIA_STATES, editSchoolForm.state].filter(Boolean))).map((st) => (
+                        <option key={st} value={st}>{st}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">City</label>
+                    <input
+                      className="form-control"
+                      value={editSchoolForm.city}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, city: e.target.value }))}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Classes Offered</label>
+                    <input
+                      className="form-control"
+                      value={editSchoolForm.classesOffered}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, classesOffered: e.target.value }))}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Commission (₹)</label>
+                    <input
+                      type="number"
+                      className="form-control"
+                      value={editSchoolForm.defaultCommission}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, defaultCommission: e.target.value }))}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Gender Type</label>
+                    <select
+                      className="form-control"
+                      value={editSchoolForm.genderType}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, genderType: e.target.value }))}
+                    >
+                      <option value="co_ed">Co-Ed</option>
+                      <option value="boys">Boys Only</option>
+                      <option value="girls">Girls Only</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Website</label>
+                    <input
+                      className="form-control"
+                      value={editSchoolForm.website}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, website: e.target.value }))}
+                    />
+                  </div>
+                  <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                    <label className="form-label">Full Location / Address</label>
+                    <input
+                      className="form-control"
+                      value={editSchoolForm.address}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, address: e.target.value }))}
+                    />
+                  </div>
+                  <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                    <label className="form-label">Facilities (comma separated)</label>
+                    <input
+                      className="form-control"
+                      value={editSchoolForm.facilities}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, facilities: e.target.value }))}
+                    />
+                  </div>
+                  <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                    <label className="form-label">School Description / Review Notes</label>
+                    <textarea
+                      className="form-control"
+                      rows={3}
+                      value={editSchoolForm.description}
+                      onChange={(e) => setEditSchoolForm((p) => ({ ...p, description: e.target.value }))}
+                    />
+                  </div>
+
+                  {/* Class-Wise Fee Breakdown Editor (Admin can manually edit/add/remove every class's fee!) */}
+                  <div
+                    style={{
+                      gridColumn: '1 / -1',
+                      marginTop: '6px',
+                      padding: '14px',
+                      borderRadius: '10px',
+                      background: '#F8FAFC',
+                      border: '1px solid #CBD5E1',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '8px',
+                        marginBottom: '10px',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F2D59' }}>
+                          Class-Wise Fee Structure ({editClassFees.length} Classes)
+                        </div>
+                        <div style={{ fontSize: '11.5px', color: '#64748B' }}>
+                          Har class ki annual fee aur one-time fee manually edit karein ya nayi class add karein (auto ₹ formatted).
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() =>
+                          setEditClassFees((prev) => [
+                            ...prev,
+                            {
+                              class_name: `Class ${prev.length + 1}`,
+                              fee_session: prev[0]?.fee_session || '2026-2027',
+                              annual_fee: 0,
+                              one_time_fee: 0,
+                              first_year_total: 0,
+                            },
+                          ])
+                        }
+                      >
+                        + Add Class Fee
+                      </button>
+                    </div>
+
+                    {loadingEditClassFees ? (
+                      <div style={{ fontSize: '12px', color: '#2563EB', padding: '8px 0' }}>
+                        Loading existing class-wise fee breakdown...
+                      </div>
+                    ) : editClassFees.length === 0 ? (
+                      <div style={{ fontSize: '12px', color: '#64748B', padding: '6px 0' }}>
+                        No class-wise fees added yet. Click <strong>+ Add Class Fee</strong> to add fees for each class.
+                      </div>
+                    ) : (
+                      <div className="add-detail-table-wrap" style={{ background: '#FFFFFF' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+                          <thead>
+                            <tr style={{ background: '#EFF6FF', borderBottom: '1px solid #CBD5E1', color: '#1E3A8A', textAlign: 'left' }}>
+                              <th style={{ padding: '8px' }}>Class Name</th>
+                              <th style={{ padding: '8px' }}>Session</th>
+                              <th style={{ padding: '8px' }}>Annual Fee (₹)</th>
+                              <th style={{ padding: '8px' }}>One-Time Fee (₹)</th>
+                              <th style={{ padding: '8px' }}>1st Year Total</th>
+                              <th style={{ padding: '8px', width: '50px' }}></th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {editClassFees.map((cf, idx) => {
+                              const annualVal = Number(cf.annual_fee || 0);
+                              const oneTimeVal = Number(cf.one_time_fee || 0);
+                              return (
+                                <tr key={idx} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                                  <td style={{ padding: '6px 8px' }}>
+                                    <input
+                                      className="form-control"
+                                      style={{ padding: '5px 8px', fontSize: '12.5px', minWidth: '105px' }}
+                                      value={cf.class_name}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setEditClassFees((prev) =>
+                                          prev.map((row, i) => (i === idx ? { ...row, class_name: val } : row))
+                                        );
+                                      }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: '6px 8px' }}>
+                                    <input
+                                      className="form-control"
+                                      style={{ padding: '5px 8px', fontSize: '12.5px', minWidth: '95px' }}
+                                      value={cf.fee_session}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setEditClassFees((prev) =>
+                                          prev.map((row, i) => (i === idx ? { ...row, fee_session: val } : row))
+                                        );
+                                      }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: '6px 8px' }}>
+                                    <input
+                                      type="number"
+                                      className="form-control"
+                                      style={{ padding: '5px 8px', fontSize: '12.5px', minWidth: '115px' }}
+                                      value={cf.annual_fee}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setEditClassFees((prev) =>
+                                          prev.map((row, i) =>
+                                            i === idx
+                                              ? {
+                                                  ...row,
+                                                  annual_fee: val,
+                                                  first_year_total: Number(val || 0) + Number(row.one_time_fee || 0),
+                                                }
+                                              : row
+                                          )
+                                        );
+                                      }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: '6px 8px' }}>
+                                    <input
+                                      type="number"
+                                      className="form-control"
+                                      style={{ padding: '5px 8px', fontSize: '12.5px', minWidth: '105px' }}
+                                      value={cf.one_time_fee}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setEditClassFees((prev) =>
+                                          prev.map((row, i) =>
+                                            i === idx
+                                              ? {
+                                                  ...row,
+                                                  one_time_fee: val,
+                                                  first_year_total: Number(row.annual_fee || 0) + Number(val || 0),
+                                                }
+                                              : row
+                                          )
+                                        );
+                                      }}
+                                    />
+                                  </td>
+                                  <td style={{ padding: '6px 8px', fontWeight: 700, color: '#15803D', whiteSpace: 'nowrap' }}>
+                                    ₹{(annualVal + oneTimeVal).toLocaleString('en-IN')}
+                                  </td>
+                                  <td style={{ padding: '6px 8px', textAlign: 'center' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditClassFees((prev) => prev.filter((_, i) => i !== idx))}
+                                      title="Remove class fee"
+                                      style={{
+                                        border: 'none',
+                                        background: '#FEE2E2',
+                                        color: '#B91C1C',
+                                        width: '26px',
+                                        height: '26px',
+                                        borderRadius: '6px',
+                                        cursor: 'pointer',
+                                        fontWeight: 800,
+                                      }}
+                                    >
+                                      ×
+                                    </button>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                <button type="button" className="btn btn-outline" onClick={() => setEditingSchool(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingSchoolEdit}>
+                  {savingSchoolEdit ? 'Saving...' : 'Save School Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Full School Detail Modal */}
       {selectedSchool && (
@@ -2797,21 +3325,6 @@ export function SchoolsView({
           >
             <div className="modal-header" style={{ borderBottom: '1px solid #E2E8F0', paddingBottom: '12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                {selectedSchool.logo ? (
-                  <img
-                    src={selectedSchool.logo}
-                    alt={selectedSchool.name}
-                    style={{
-                      width: '54px',
-                      height: '54px',
-                      borderRadius: '10px',
-                      objectFit: 'contain',
-                      border: '1px solid #CBD5E1',
-                      background: '#FFF',
-                      padding: '4px',
-                    }}
-                  />
-                ) : null}
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <span className="badge badge-info">{selectedSchool.schoolCode}</span>
@@ -2828,15 +3341,26 @@ export function SchoolsView({
                   </div>
                 </div>
               </div>
-              <button className="btn btn-sm btn-outline" onClick={() => setSelectedSchool(null)}>
-                <CrmIcon name="x" size={16} />
-              </button>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                {isSuperAdminEditor && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => openEditSchoolModal(selectedSchool)}
+                  >
+                    Edit School
+                  </button>
+                )}
+                <button className="btn btn-sm btn-outline" onClick={() => setSelectedSchool(null)}>
+                  <CrmIcon name="x" size={16} />
+                </button>
+              </div>
             </div>
 
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               {detailLoading && (
                 <div style={{ fontSize: '12.5px', color: '#2563EB', fontWeight: 600 }}>
-                  <CrmIcon name="clock" size={16} /> Loading complete class-wise fee breakdown, photos &amp; facility groups...
+                  <CrmIcon name="clock" size={16} /> Loading complete class-wise fee breakdown &amp; facility groups...
                 </div>
               )}
 
@@ -3066,40 +3590,6 @@ export function SchoolsView({
                 </div>
               ) : null}
 
-              {/* Campus Photo Gallery */}
-              {Array.isArray(selectedSchool.images) && selectedSchool.images.length > 0 && (
-                <div>
-                  <h4 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--primary-navy)', marginBottom: '8px' }}>
-                    <CrmIcon name="camera" size={16} /> Campus Photo Gallery ({selectedSchool.images.length} Photos)
-                  </h4>
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))',
-                      gap: '10px',
-                    }}
-                  >
-                    {selectedSchool.images.slice(0, 12).map((imgUrl: string, idx: number) => (
-                      <a key={idx} href={imgUrl} target="_blank" rel="noreferrer">
-                        <img
-                          src={imgUrl}
-                          alt={`${selectedSchool.name} photo ${idx + 1}`}
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).style.display = 'none';
-                          }}
-                          style={{
-                            width: '100%',
-                            height: '115px',
-                            objectFit: 'cover',
-                            borderRadius: '8px',
-                            border: '1px solid #CBD5E1',
-                          }}
-                        />
-                      </a>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
 
             <div className="modal-footer">

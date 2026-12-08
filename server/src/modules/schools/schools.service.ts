@@ -319,8 +319,13 @@ export class SchoolsService {
       genderType: body.type ?? body.genderType ?? existing.genderType,
       category: body.category ?? existing.category,
       rank: Number(body.ranking ?? body.rank ?? existing.rank),
+      rating:
+        body.rating !== undefined && body.rating !== '' && !Number.isNaN(Number(body.rating))
+          ? Math.min(5, Math.max(0, Number(body.rating)))
+          : existing.rating,
       minFeeAnnual: Number(body.fees_min ?? body.minFeeAnnual ?? existing.minFeeAnnual),
       maxFeeAnnual: Number(body.fees_max ?? body.maxFeeAnnual ?? existing.maxFeeAnnual),
+      feesDisplay: body.feesDisplay ?? body.fees_display ?? existing.feesDisplay,
       defaultCommission: companyComm,
       jrCommission: jrComm,
       srCommission: srComm,
@@ -328,10 +333,65 @@ export class SchoolsService {
       paymentTermsDays: Number(body.payment_terms_days ?? body.paymentTermsDays ?? existing.paymentTermsDays),
       whatsappGroupId: body.whatsapp_group_id ?? body.whatsappGroupId ?? existing.whatsappGroupId,
       phone: body.contact_person ?? body.phone ?? existing.phone,
+      admissionsEmail:
+        body.admissionsEmail !== undefined
+          ? body.admissionsEmail || null
+          : body.email !== undefined
+            ? body.email || null
+            : existing.admissionsEmail,
+      website: body.website !== undefined ? body.website || null : existing.website,
+      description: body.description !== undefined ? body.description || null : existing.description,
+      hostelQuality: body.hostelQuality ?? body.hostel_quality ?? existing.hostelQuality,
+      sports: Array.isArray(body.facilities || body.sports)
+        ? body.facilities || body.sports
+        : existing.sports,
       status: body.status ?? existing.status,
       classesOffered: body.classes_offered ?? body.classesOffered ?? existing.classesOffered,
       version: { increment: 1 },
     };
+
+    const incomingClassFees = Array.isArray(body.classFees)
+      ? body.classFees
+      : Array.isArray(body.class_fees)
+        ? body.class_fees
+        : null;
+
+    if (body.address !== undefined || body.reviewNotes !== undefined || incomingClassFees !== null) {
+      const prevDetails =
+        existing.details && typeof existing.details === 'object' ? (existing.details as Record<string, any>) : {};
+      const sanitizedClassFees = incomingClassFees
+        ? incomingClassFees
+            .filter((cf: any) => cf && String(cf.class_name || '').trim())
+            .map((cf: any) => {
+              const annualFee = Math.max(0, Number(cf.annual_fee || 0));
+              const oneTimeFee = Math.max(0, Number(cf.one_time_fee || 0));
+              const firstYear =
+                cf.first_year_total !== undefined && Number(cf.first_year_total) > 0
+                  ? Number(cf.first_year_total)
+                  : annualFee + oneTimeFee;
+              return {
+                ...cf,
+                class_name: String(cf.class_name).trim(),
+                fee_session: String(cf.fee_session || '2026-2027').trim(),
+                annual_fee: annualFee,
+                one_time_fee: oneTimeFee,
+                first_year_total: firstYear,
+              };
+            })
+        : undefined;
+
+      updateData.details = {
+        ...prevDetails,
+        ...(body.address !== undefined ? { address: body.address } : {}),
+        ...(body.reviewNotes !== undefined ? { review_notes: body.reviewNotes } : {}),
+        ...(sanitizedClassFees !== undefined
+          ? {
+              class_fees: sanitizedClassFees,
+              latest_fee_session: sanitizedClassFees[0]?.fee_session || prevDetails.latest_fee_session || '2026-2027',
+            }
+          : {}),
+      };
+    }
 
     if (body.version !== undefined) {
       const res = await this.prisma.school.updateMany({
@@ -344,6 +404,7 @@ export class SchoolsService {
     } else {
       await this.prisma.school.update({ where: { id: existing.id }, data: updateData });
     }
+    this.listCache.clear();
 
     const updated = await this.findOne(existing.id);
 

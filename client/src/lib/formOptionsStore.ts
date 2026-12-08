@@ -145,6 +145,63 @@ export async function saveLeadFormOptionsToServer(
   return clean;
 }
 
+export function formatFeeWithRupee(rawInput: string): string {
+  const s = String(rawInput || '').trim();
+  if (!s) return '';
+
+  // Range with Lakhs (e.g. "4L to 5 L", "5 l to 6 L", "4.5 - 6 lakh", "4 to 5L")
+  const lakhRange = s.match(
+    /^₹?\s*(\d+(?:\.\d+)?)\s*(?:l|lac|lakh|lakhs)?\s*(?:to|-|–|—)\s*₹?\s*(\d+(?:\.\d+)?)\s*(l|lac|lakh|lakhs)\b/i
+  );
+  if (lakhRange) {
+    return `₹${lakhRange[1]}L – ₹${lakhRange[2]}L`;
+  }
+
+  // Range with plain numbers (e.g. "450000 to 600000" or "4 to 5")
+  const numRange = s.match(
+    /^₹?\s*([\d,]+(?:\.\d+)?)\s*(?:to|-|–|—)\s*₹?\s*([\d,]+(?:\.\d+)?)$/i
+  );
+  if (numRange) {
+    const n1 = parseFloat(numRange[1].replace(/,/g, ''));
+    const n2 = parseFloat(numRange[2].replace(/,/g, ''));
+    if (!Number.isNaN(n1) && !Number.isNaN(n2)) {
+      if (n1 < 100 && n2 < 100) {
+        return `₹${n1}L – ₹${n2}L`;
+      }
+      return `₹${Math.round(n1).toLocaleString('en-IN')} – ₹${Math.round(n2).toLocaleString('en-IN')}`;
+    }
+  }
+
+  // Under / Above prefix (e.g. "Under 2L", "Above 21 lakh")
+  const prefixLakh = s.match(/^(under|below|above|upto|up to)\s+₹?\s*(\d+(?:\.\d+)?)\s*(l|lac|lakh|lakhs)?$/i);
+  if (prefixLakh) {
+    const word = prefixLakh[1].charAt(0).toUpperCase() + prefixLakh[1].slice(1).toLowerCase();
+    const num = parseFloat(prefixLakh[2]);
+    return prefixLakh[3] || num < 100
+      ? `${word} ₹${prefixLakh[2]}L`
+      : `${word} ₹${Math.round(num).toLocaleString('en-IN')}`;
+  }
+
+  // Single Lakh value (e.g. "5L", "5 l", "4.5 lakh")
+  const singleLakh = s.match(/^₹?\s*(\d+(?:\.\d+)?)\s*(l|lac|lakh|lakhs)\b(.*)$/i);
+  if (singleLakh) {
+    const suffix = (singleLakh[3] || '').trim();
+    return suffix ? `₹${singleLakh[1]}L ${suffix}` : `₹${singleLakh[1]}L`;
+  }
+
+  // Single plain number (e.g. "450000" or "4,50,000")
+  const singleNum = s.match(/^₹?\s*([\d,]+)$/);
+  if (singleNum) {
+    const val = parseInt(singleNum[1].replace(/,/g, ''), 10);
+    if (!Number.isNaN(val)) {
+      return val < 100 ? `₹${val}L` : `₹${val.toLocaleString('en-IN')}`;
+    }
+  }
+
+  // Fallback: ensure ₹ prefix if user didn't type it
+  return s.includes('₹') ? s : `₹${s}`;
+}
+
 export function useLeadFormOptions(): LeadFormMasterOptions {
   const [options, setOptions] = useState<LeadFormMasterOptions>(() => getCachedFormOptions());
 

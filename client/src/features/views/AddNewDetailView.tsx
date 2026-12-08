@@ -5,6 +5,7 @@ import { ALL_INDIA_STATES, INDIA_STATE_CITIES } from '../../lib/indiaLocations';
 import {
   DEFAULT_LEAD_FORM_OPTIONS,
   MasterOptionKey,
+  formatFeeWithRupee,
   saveLeadFormOptionsToServer,
   useLeadFormOptions,
 } from '../../lib/formOptionsStore';
@@ -162,12 +163,13 @@ export default function AddNewDetailView({
       .filter(Boolean);
 
     setSavingSchool(true);
+    const formattedFeesDisplay = schoolForm.feesDisplay.trim()
+      ? formatFeeWithRupee(schoolForm.feesDisplay)
+      : `₹${(minFee / 100000).toFixed(2)}L – ₹${(maxFee / 100000).toFixed(2)}L`;
     try {
       const res = await apiCall('/schools', 'POST', {
         name: schoolForm.name.trim(),
-        feesDisplay:
-          schoolForm.feesDisplay.trim() ||
-          `₹${(minFee / 100000).toFixed(2)}L - ₹${(maxFee / 100000).toFixed(2)}L`,
+        feesDisplay: formattedFeesDisplay,
         minFeeAnnual: minFee,
         maxFeeAnnual: maxFee,
         state: schoolForm.state,
@@ -503,11 +505,12 @@ export default function AddNewDetailView({
 
   const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = newItemText.trim();
-    if (!clean) {
+    const rawClean = newItemText.trim();
+    if (!rawClean) {
       onShowToast(`Please enter a ${meta.itemLabel}.`, 'warning');
       return;
     }
+    const clean = section === 'feeRanges' ? formatFeeWithRupee(rawClean) : rawClean;
     if (currentItems.some((item) => item.toLowerCase() === clean.toLowerCase())) {
       onShowToast(`"${clean}" already exists.`, 'warning');
       return;
@@ -521,8 +524,9 @@ export default function AddNewDetailView({
   };
 
   const handleSaveEdit = async (idx: number) => {
-    const clean = editingValue.trim();
-    if (!clean) return;
+    const rawClean = editingValue.trim();
+    if (!rawClean) return;
+    const clean = section === 'feeRanges' ? formatFeeWithRupee(rawClean) : rawClean;
     const next = [...currentItems];
     next[idx] = clean;
     setEditingIndex(null);

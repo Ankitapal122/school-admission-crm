@@ -7,7 +7,7 @@ import KanbanBoard from '../kanban/KanbanBoard';
 import LeadReportModal from '../leads/LeadReportModal';
 import EditLeadModal from '../leads/EditLeadModal';
 import { INDIA_STATE_CITIES, ALL_INDIA_STATES, CITY_TO_STATE_MAP } from '../../lib/indiaLocations';
-import { useLeadFormOptions } from '../../lib/formOptionsStore';
+import { formatFeeWithRupee, useLeadFormOptions } from '../../lib/formOptionsStore';
 
 export function LeadsView({
   leads = [],
@@ -2757,7 +2757,9 @@ export function CreateLeadModal({
     }
     const joinedStates = selectedStates.join(', ');
     const joinedCities = selectedCities.join(', ');
-    const resolvedBudgetLabel = rawBudgetString || 'Manual Fee';
+    const resolvedBudgetLabel = rawBudgetString
+      ? formatFeeWithRupee(rawBudgetString)
+      : '₹3L – ₹4L';
 
     setSubmitting(true);
     try {
