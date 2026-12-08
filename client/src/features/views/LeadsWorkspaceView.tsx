@@ -2382,6 +2382,35 @@ export function CreateLeadModal({
   const [submitting, setSubmitting] = useState(false);
   const [activeSection, setActiveSection] = useState('sec-student');
 
+  const [selectedStates, setSelectedStates] = useState<string[]>(['Uttarakhand']);
+  const [stateSearch, setStateSearch] = useState('');
+  const [stateDropdownOpen, setStateDropdownOpen] = useState(false);
+  const statePickerRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (!stateDropdownOpen) return;
+    const handleOutsideClick = (ev: MouseEvent) => {
+      if (statePickerRef.current && !statePickerRef.current.contains(ev.target as Node)) {
+        setStateDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [stateDropdownOpen]);
+
+  const togglePreferredState = (st: string) => {
+    const clean = st.trim();
+    if (!clean) return;
+    setSelectedStates((prev) =>
+      prev.includes(clean) ? prev.filter((item) => item !== clean) : [...prev, clean]
+    );
+    setStateSearch('');
+  };
+
+  const filteredStates = LEAD_STATES.filter((st) =>
+    st.toLowerCase().includes(stateSearch.trim().toLowerCase())
+  );
+
   if (!isOpen) return null;
 
   const isFakeIndianMobile = (digits10: string) => {
@@ -2499,6 +2528,9 @@ export function CreateLeadModal({
       contactTime: 'morning', customContactDateTime: '',
       budget: '₹3L – ₹4L', customBudget: '₹3L – ₹4L',
     }));
+    setSelectedStates(['Uttarakhand']);
+    setStateSearch('');
+    setStateDropdownOpen(false);
     setDpdpConsent(false);
     setDupWarning(null);
     setExpiredMatch(null);
@@ -2567,6 +2599,11 @@ export function CreateLeadModal({
         budgetMax = Math.round(val * 1.1);
       }
     }
+    if (selectedStates.length === 0) {
+      onShowToast('Please select at least one preferred admission state.', 'danger');
+      return;
+    }
+    const joinedStates = selectedStates.join(', ');
     const resolvedBudgetLabel = rawBudgetString || '₹3L – ₹4L';
 
     setSubmitting(true);
@@ -2580,9 +2617,8 @@ export function CreateLeadModal({
         fatherOccupation: f.fatherOccupation.trim() || undefined,
         motherName: f.motherName.trim() || undefined,
         motherOccupation: f.motherOccupation.trim() || undefined,
-        guardianName: f.guardianName.trim() || undefined,
         guardianMobile: f.guardianMobile.trim() || undefined,
-        parentName: f.fatherName.trim() || f.motherName.trim() || f.guardianName.trim() || undefined,
+        parentName: f.fatherName.trim() || f.motherName.trim() || undefined,
         mobile: f.mobile.trim(),
         fatherPhone: f.mobile.trim(),
         alternateMobile: f.altMobile.trim() || undefined,
@@ -2597,8 +2633,10 @@ export function CreateLeadModal({
         preferredBoard: f.board,
         schoolType: f.schoolType,
         city: f.cityResident.trim() || undefined,
-        preferredLocation: f.cityPreferred.trim() || f.state,
-        state: f.state,
+        preferredLocation: f.cityPreferred.trim()
+          ? `${f.cityPreferred.trim()} (${joinedStates})`
+          : joinedStates,
+        state: joinedStates,
         budget_range: resolvedBudgetLabel,
         annualBudget: resolvedBudgetLabel,
         budgetMin,
@@ -2851,11 +2889,14 @@ export function CreateLeadModal({
               </div>
               <div className="form-group">
                 <label className="form-label">Academic Year *</label>
-                <select className="form-control" value={f.academicYear} onChange={set('academicYear')}>
-                  {['2025-26', '2026-27', '2027-28', '2028-29'].map((y) => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
+                <input
+                  type="text"
+                  className="form-control"
+                  required
+                  placeholder="e.g. 2026-27"
+                  value={f.academicYear}
+                  onChange={set('academicYear')}
+                />
               </div>
               <div className="form-group">
                 <label className="form-label">Class / Grade *</label>
@@ -2881,10 +2922,6 @@ export function CreateLeadModal({
               <div className="form-group">
                 <label className="form-label">Mother's Occupation</label>
                 <input className="form-control" value={f.motherOccupation} onChange={set('motherOccupation')} />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Guardian Name</label>
-                <input className="form-control" value={f.guardianName} onChange={set('guardianName')} />
               </div>
               <div className="form-group">
                 <label className="form-label">Guardian Mobile</label>
@@ -3071,13 +3108,161 @@ export function CreateLeadModal({
                   </div>
                 )}
               </div>
-              <div className="form-group">
-                <label className="form-label">State *</label>
-                <select className="form-control" value={f.state} onChange={set('state')}>
-                  {LEAD_STATES.map((s) => (
-                    <option key={s} value={s}>{s}</option>
+              <div className="form-group" ref={statePickerRef} style={{ gridColumn: '1 / -1', position: 'relative' }}>
+                <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span>Preferred Admission State(s) *</span>
+                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#2563EB', background: '#EFF6FF', padding: '2px 8px', borderRadius: '999px' }}>
+                    {selectedStates.length} {selectedStates.length === 1 ? 'state' : 'states'} selected
+                  </span>
+                </label>
+                <div
+                  onClick={() => setStateDropdownOpen(true)}
+                  style={{
+                    minHeight: '42px',
+                    padding: '6px 10px',
+                    border: stateDropdownOpen ? '1.5px solid #2563EB' : '1px solid #CBD5E1',
+                    borderRadius: '8px',
+                    background: '#FFFFFF',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: '6px',
+                    cursor: 'text',
+                    boxShadow: stateDropdownOpen ? '0 0 0 3px rgba(37, 99, 235, 0.12)' : 'none',
+                  }}
+                >
+                  {selectedStates.map((st) => (
+                    <span
+                      key={st}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '4px 9px',
+                        borderRadius: '6px',
+                        background: '#F1F5F9',
+                        border: '1px solid #CBD5E1',
+                        color: '#1E293B',
+                        fontSize: '12.5px',
+                        fontWeight: 600,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setSelectedStates((prev) => prev.filter((item) => item !== st));
+                        }}
+                        aria-label={`Remove ${st}`}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: '#64748B',
+                          cursor: 'pointer',
+                          padding: 0,
+                          lineHeight: 1,
+                          fontSize: '14px',
+                          fontWeight: 700,
+                        }}
+                      >
+                        ×
+                      </button>
+                      <span>{st}</span>
+                    </span>
                   ))}
-                </select>
+                  <input
+                    type="text"
+                    value={stateSearch}
+                    onFocus={() => setStateDropdownOpen(true)}
+                    onChange={(e) => {
+                      setStateSearch(e.target.value);
+                      setStateDropdownOpen(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && stateSearch.trim()) {
+                        e.preventDefault();
+                        const exact = filteredStates[0] || stateSearch.trim();
+                        if (!selectedStates.includes(exact)) {
+                          setSelectedStates((prev) => [...prev, exact]);
+                        }
+                        setStateSearch('');
+                      } else if (e.key === 'Backspace' && !stateSearch && selectedStates.length > 0) {
+                        setSelectedStates((prev) => prev.slice(0, -1));
+                      }
+                    }}
+                    placeholder={selectedStates.length === 0 ? 'Search & select admission states (e.g. Uttarakhand, Delhi...)' : 'Search & add more states...'}
+                    style={{
+                      flex: 1,
+                      minWidth: '170px',
+                      border: 'none',
+                      outline: 'none',
+                      fontSize: '13px',
+                      padding: '4px 2px',
+                      background: 'transparent',
+                    }}
+                  />
+                </div>
+                {stateDropdownOpen && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      right: 0,
+                      marginTop: '4px',
+                      background: '#FFFFFF',
+                      border: '1px solid #CBD5E1',
+                      borderRadius: '10px',
+                      boxShadow: '0 10px 25px rgba(15, 23, 42, 0.14)',
+                      maxHeight: '210px',
+                      overflowY: 'auto',
+                      zIndex: 60,
+                    }}
+                  >
+                    {filteredStates.length === 0 ? (
+                      <div style={{ padding: '10px 12px', fontSize: '12.5px', color: '#64748B', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span>No matching state found</span>
+                        {stateSearch.trim() && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            onClick={() => togglePreferredState(stateSearch.trim())}
+                          >
+                            + Add "{stateSearch.trim()}"
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      filteredStates.map((st) => {
+                        const isPicked = selectedStates.includes(st);
+                        return (
+                          <div
+                            key={st}
+                            onMouseDown={(ev) => {
+                              ev.preventDefault();
+                              togglePreferredState(st);
+                            }}
+                            style={{
+                              padding: '8px 12px',
+                              fontSize: '13px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              background: isPicked ? '#EFF6FF' : '#FFFFFF',
+                              color: isPicked ? '#1D4ED8' : '#1E293B',
+                              fontWeight: isPicked ? 700 : 500,
+                              borderBottom: '1px solid #F1F5F9',
+                            }}
+                          >
+                            <span>{st}</span>
+                            {isPicked && <span style={{ fontSize: '12px', fontWeight: 700 }}>✓ Selected</span>}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
               </div>
               <div className="form-group">
                 <label className="form-label">City Resident</label>
