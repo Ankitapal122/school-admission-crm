@@ -661,4 +661,20 @@ export class CrmCoreController {
   runThreeYearRetentionCheck(@Req() req: any) {
     return this.crmCoreService.runThreeYearRetentionCheck(req.user);
   }
+
+  // ============================================================================
+  // LEAD FORM MASTER OPTIONS (GET for all logged-in roles, PUT for Super Admin)
+  // ============================================================================
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Get('crm/form-options')
+  getLeadFormOptions() {
+    return this.crmCoreService.getLeadFormOptions();
+  }
+
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('super_admin')
+  @Put('crm/form-options')
+  saveLeadFormOptions(@Body() body: any, @Req() req: any) {
+    return this.crmCoreService.saveLeadFormOptions(body, req.user);
+  }
 }

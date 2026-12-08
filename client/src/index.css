@@ -919,3 +919,104 @@ img, svg {
 .wa-tpl-mobile-list {
   display: none;
 }
+
+/* ============================================================================
+   RESPONSIVE POLISH: Lead Form, State/City Multi-Select, Add New Details & Modals
+   ============================================================================ */
+.lead-state-city-grid {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.add-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px;
+}
+
+.add-detail-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.add-detail-toolbar-form {
+  display: flex;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.add-detail-search {
+  max-width: 240px;
+  width: 100%;
+}
+
+.add-detail-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+}
+
+@media (max-width: 768px) {
+  .modal-overlay {
+    padding: 8px !important;
+  }
+  .modal-content {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 94dvh !important;
+    border-radius: 12px !important;
+  }
+  .modal-header {
+    padding: 12px 14px !important;
+  }
+  .modal-body {
+    padding: 12px 14px !important;
+    max-height: 70dvh !important;
+  }
+  .modal-footer {
+    padding: 10px 14px !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .lead-state-city-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .add-detail-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 10px !important;
+  }
+  .add-detail-toolbar {
+    flex-direction: column !important;
+    align-items: stretch !important;
+  }
+  .add-detail-toolbar-form {
+    width: 100% !important;
+    flex-wrap: wrap !important;
+  }
+  .add-detail-toolbar-form > input {
+    min-width: 0 !important;
+    flex: 1 1 180px !important;
+  }
+  .add-detail-search {
+    max-width: 100% !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .add-detail-toolbar-form > button {
+    width: 100% !important;
+  }
+  .modal-footer > button {
+    flex: 1 1 auto !important;
+    justify-content: center !important;
+  }
+}

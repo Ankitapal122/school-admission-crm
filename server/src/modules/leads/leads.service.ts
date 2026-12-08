@@ -139,7 +139,137 @@ export class LeadsService implements OnModuleInit {
     return map;
   }
 
-  async computeLeadScore(lead: any): Promise<{ score: number; breakdown: Record<string, number> }> {
+  private parseLeadLocationFilters(lead: any): {
+    cities: string[];
+    states: string[];
+    displayLabel: string;
+    cityOnlyMode: boolean;
+  } {
+    const rawPref = String(lead?.preferredLocation || lead?.city_preferred || '').trim();
+    const rawState = String(lead?.state || lead?.remarksJson?.state || '').trim();
+
+    let citiesPart = rawPref;
+    let parenStatePart = '';
+    const parenMatch = rawPref.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+    if (parenMatch) {
+      citiesPart = parenMatch[1].trim();
+      parenStatePart = parenMatch[2].trim();
+    }
+
+    const states = Array.from(
+      new Set(
+        [parenStatePart, rawState]
+          .join(',')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+    );
+
+    const lowerStates = new Set(states.map((s) => s.toLowerCase()));
+    const cities = Array.from(
+      new Set(
+        citiesPart
+          .split(',')
+          .map((c) => c.trim())
+          .filter((c) => Boolean(c) && !lowerStates.has(c.toLowerCase())),
+      ),
+    );
+
+    // If parent specifically picked 1–3 cities (e.g. "Mumbai (Maharashtra)"), match ONLY those specific cities.
+    // If they selected a full state (4+ cities or state-only), match ALL schools in that state!
+    const cityOnlyMode = cities.length > 0 && cities.length <= 3;
+    const displayLabel = rawPref || rawState || '';
+    return { cities, states, displayLabel, cityOnlyMode };
+  }
+
+  private schoolMatchesLeadLocation(
+    school: { city?: string | null; state?: string | null },
+    filters: { cities: string[]; states: string[]; cityOnlyMode: boolean },
+  ): boolean {
+    const { cities, states, cityOnlyMode } = filters;
+    if (cities.length === 0 && states.length === 0) return true;
+
+    const sCity = String(school.city || '').toLowerCase().trim();
+    const sState = String(school.state || '').toLowerCase().trim();
+
+    const cityAliases: Record<string, string[]> = {
+      bangalore: ['bangalore', 'bengaluru'],
+      bengaluru: ['bangalore', 'bengaluru'],
+      gurgaon: ['gurgaon', 'gurugram'],
+      gurugram: ['gurgaon', 'gurugram'],
+      delhi: ['delhi', 'new delhi'],
+      'new delhi': ['delhi', 'new delhi'],
+      mysore: ['mysore', 'mysuru'],
+      mysuru: ['mysore', 'mysuru'],
+      mangalore: ['mangalore', 'mangaluru'],
+      mangaluru: ['mangalore', 'mangaluru'],
+      pondicherry: ['pondicherry', 'puducherry'],
+      puducherry: ['pondicherry', 'puducherry'],
+      allahabad: ['allahabad', 'prayagraj'],
+      prayagraj: ['allahabad', 'prayagraj'],
+      ooty: ['ooty', 'udhagamandalam'],
+      udhagamandalam: ['ooty', 'udhagamandalam'],
+      belgaum: ['belgaum', 'belagavi'],
+      belagavi: ['belgaum', 'belagavi'],
+      mumbai: ['mumbai', 'navi mumbai', 'thane'],
+    };
+
+    const cityMatches = (targetCity: string) => {
+      const tc = targetCity.toLowerCase().trim();
+      const variants = cityAliases[tc] || [tc];
+      return variants.some((v) => sCity === v || sCity.includes(v));
+    };
+
+    const stateMatches = (targetState: string) => {
+      const ts = targetState.toLowerCase().trim();
+      if (!ts) return false;
+      if (ts === 'delhi' || ts === 'delhi ncr') {
+        return (
+          sState.includes('delhi') ||
+          ['delhi', 'new delhi', 'noida', 'greater noida', 'gurgaon', 'gurugram', 'faridabad', 'ghaziabad', 'sonipat'].some(
+            (c) => sCity.includes(c),
+          )
+        );
+      }
+      return sState === ts || sState.includes(ts);
+    };
+
+    if (cityOnlyMode) {
+      return cities.some(cityMatches);
+    }
+
+    return states.some(stateMatches) || cities.some(cityMatches);
+  }
+
+  async computeLeadScore(lead: any): Promise<{ score: number; breakdown: Record<string, any> }> {
+    // Strict location availability check: if parent requested a state/city with 0 schools in School Management,
+    // mark Lead Score = 0 with a clear invalid_reason!
+    const locFilters = this.parseLeadLocationFilters(lead);
+    if (locFilters.cities.length > 0 || locFilters.states.length > 0) {
+      const allActiveSchools = await this.prisma.school.findMany({
+        where: { deletedAt: null, status: 'active' },
+        select: { city: true, state: true },
+      });
+      const hasMatchingSchool = allActiveSchools.some((s) =>
+        this.schoolMatchesLeadLocation(s, locFilters),
+      );
+      if (!hasMatchingSchool) {
+        return {
+          score: 0,
+          breakdown: {
+            budget_match: 0,
+            engagement: 0,
+            source_quality: 0,
+            timeline_urgency: 0,
+            class_demand: 0,
+            location_valid: 0,
+            invalid_reason: `Lead Not Valid — No schools available in School Management for ${locFilters.displayLabel}.`,
+          },
+        };
+      }
+    }
+
     const w = await this.getScoringWeights();
     const maxBudget = this.parseBudgetMax(lead.annualBudget, lead.budgetMin, lead.budgetMax);
     const budgetFactor = maxBudget >= 600000 ? 1 : maxBudget >= 350000 ? 0.8 : 0.55;
@@ -716,6 +846,8 @@ export class LeadsService implements OnModuleInit {
       leadSource: body.source || body.leadSource || 'call',
       academicYear: body.academic_year || body.academicYear || body.admissionSession || '2026-27',
       classGrade,
+      preferredLocation: body.city_preferred || body.preferredLocation || null,
+      state: body.state || null,
       waSentCount: 0,
       callAttempts: 0,
     };
@@ -2223,10 +2355,23 @@ export class LeadsService implements OnModuleInit {
     };
     for (const c of criteria) weights[c.criteriaKey] = c.weight;
 
-    const schools = await this.prisma.school.findMany({
+    const allActiveSchools = await this.prisma.school.findMany({
       where: { deletedAt: null, status: 'active' },
       orderBy: { rank: 'asc' },
     });
+
+    const locFilters = this.parseLeadLocationFilters(lead);
+    const schools = allActiveSchools.filter((s) => this.schoolMatchesLeadLocation(s, locFilters));
+
+    if ((locFilters.cities.length > 0 || locFilters.states.length > 0) && schools.length === 0) {
+      return {
+        weights_used: weights,
+        total_matched: 0,
+        location_valid: false,
+        invalid_reason: `Lead Not Valid — No schools available in School Management for ${locFilters.displayLabel}.`,
+        schools: [],
+      };
+    }
 
     const targetClass = parseClassGrade(lead.classGrade || lead.applyingForGrade, 6);
     const targetBoard = String(lead.preferredBoard || lead.board || 'CBSE').toLowerCase();

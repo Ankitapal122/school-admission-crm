@@ -36,6 +36,15 @@ export default function Sidebar({
       ? 'manager'
       : 'counsellor';
 
+  const [addDetailsOpen, setAddDetailsOpen] = React.useState<boolean>(() =>
+    currentTab.startsWith('add-new-detail')
+  );
+  React.useEffect(() => {
+    if (currentTab.startsWith('add-new-detail')) {
+      setAddDetailsOpen(true);
+    }
+  }, [currentTab]);
+
   const handleNavClick = (tab: string) => {
     onSelectTab(tab);
     window.dispatchEvent(new CustomEvent('crm-nav-reset', { detail: { tab } }));
@@ -196,6 +205,67 @@ export default function Sidebar({
               <span className="nav-icon"><CrmIcon name="users" size={17} /></span>
               <span>Team Management</span>
             </a>
+            <a
+              className={`nav-item ${currentTab.startsWith('add-new-detail') ? 'active' : ''}`}
+              onClick={() => setAddDetailsOpen((prev) => !prev)}
+              style={{ justifyContent: 'space-between' }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                <span className="nav-icon"><CrmIcon name="plus-circle" size={17} /></span>
+                <span>Add New Details</span>
+              </span>
+              <span
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  opacity: 0.85,
+                  transition: 'transform 0.2s ease',
+                  transform: addDetailsOpen ? 'rotate(90deg)' : 'rotate(0deg)',
+                  display: 'inline-block',
+                }}
+              >
+                ›
+              </span>
+            </a>
+            {addDetailsOpen && !collapsed && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                  paddingLeft: '26px',
+                  marginBottom: '6px',
+                  borderLeft: '2px solid rgba(147, 197, 253, 0.28)',
+                  marginLeft: '18px',
+                }}
+              >
+                {[
+                  ['add-new-detail:add-school', 'Add School'],
+                  ['add-new-detail:academicYears', 'Academic Year'],
+                  ['add-new-detail:classes', 'Class / Grade'],
+                  ['add-new-detail:boards', 'Board'],
+                  ['add-new-detail:feeRanges', 'Annual Fees / Budget'],
+                  ['add-new-detail:schoolTypes', 'School Type'],
+                  ['add-new-detail:leadSources', 'Lead Source'],
+                  ['add-new-detail:contactTimes', 'Preferred Contact Time'],
+                  ['add-new-detail:genderPrefs', 'Gender Preference'],
+                ].map(([subKey, subLabel]) => (
+                  <a
+                    key={subKey}
+                    className={`nav-item ${currentTab === subKey ? 'active' : ''}`}
+                    onClick={() => handleNavClick(subKey)}
+                    style={{
+                      fontSize: '12.5px',
+                      padding: '7px 12px',
+                      minHeight: '32px',
+                      opacity: currentTab === subKey ? 1 : 0.88,
+                    }}
+                  >
+                    <span>{subLabel}</span>
+                  </a>
+                ))}
+              </div>
+            )}
             <a
               className={`nav-item ${currentTab === 'leads' ? 'active' : ''}`}
               onClick={() => handleNavClick('leads')}

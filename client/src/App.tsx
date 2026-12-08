@@ -29,6 +29,7 @@ import AuditLogViewer from './features/analytics/AuditLogViewer';
 import PrivacyComplianceView, { FirstLoginPrivacyModal } from './features/views/PrivacyComplianceView';
 import { UserProfileView } from './features/profile/UserProfileView';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
+import AddNewDetailView, { AddNewDetailSection } from './features/views/AddNewDetailView';
 
 export default function App() {
   const { isAuthenticated, user, previewRole, logout } = useAuthStore();
@@ -73,8 +74,8 @@ export default function App() {
       return;
     }
     const actualRoleKey = normalizeRoleKey(user.role);
-    const adminOnlyTabs = ['managers', 'users', 'teams', 'audit-logs', 'roles-permissions', 'employee-monitoring'];
-    if (actualRoleKey !== 'super_admin' && adminOnlyTabs.includes(currentTab)) {
+    const adminOnlyTabs = ['managers', 'users', 'teams', 'add-new-detail', 'audit-logs', 'roles-permissions', 'employee-monitoring'];
+    if (actualRoleKey !== 'super_admin' && (adminOnlyTabs.includes(currentTab) || currentTab.startsWith('add-new-detail'))) {
       setCurrentTab('dashboard');
     }
   }, [isAuthenticated, user?.id, user?.role]);
@@ -524,6 +525,19 @@ export default function App() {
               ) : (
                 <SettingsView onShowToast={showToast} />
               )
+            )}
+
+            {currentTab.startsWith('add-new-detail') && (
+              <AddNewDetailView
+                section={
+                  (currentTab.includes(':')
+                    ? currentTab.split(':')[1]
+                    : 'add-school') as AddNewDetailSection
+                }
+                onRefresh={refreshAll}
+                onShowToast={showToast}
+                onNavigateSchools={() => setCurrentTab('schools')}
+              />
             )}
 
             {currentTab === 'privacy-compliance' && (

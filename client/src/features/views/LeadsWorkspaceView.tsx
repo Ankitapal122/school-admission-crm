@@ -6,6 +6,8 @@ import { BLUEPRINT_KANBAN_STAGES, hasRole } from '../../lib/roles';
 import KanbanBoard from '../kanban/KanbanBoard';
 import LeadReportModal from '../leads/LeadReportModal';
 import EditLeadModal from '../leads/EditLeadModal';
+import { INDIA_STATE_CITIES, ALL_INDIA_STATES, CITY_TO_STATE_MAP } from '../../lib/indiaLocations';
+import { useLeadFormOptions } from '../../lib/formOptionsStore';
 
 export function LeadsView({
   leads = [],
@@ -486,6 +488,24 @@ export function LeadsView({
                             {scoreVal} pts
                           </button>
                         </div>
+                        {(scoreVal === 0 || l.scoreBreakdown?.invalid_reason) && (
+                          <div
+                            style={{
+                              marginTop: '4px',
+                              fontSize: '10.5px',
+                              fontWeight: 700,
+                              color: '#B91C1C',
+                              background: '#FEF2F2',
+                              border: '1px solid #FECACA',
+                              borderRadius: '6px',
+                              padding: '2px 7px',
+                              display: 'inline-block',
+                            }}
+                            title={l.scoreBreakdown?.invalid_reason || 'No schools available in requested location'}
+                          >
+                            ⚠️ Invalid Lead (No Schools in Location)
+                          </div>
+                        )}
                         {l.verificationStatus === 'RETURNED' && (
                           <div style={{ marginTop: '4px' }}>
                             <span className="badge badge-danger" title={l.returnRemarks || ''}>
@@ -2332,6 +2352,7 @@ export function CreateLeadModal({
   const [f, setF] = useState<Record<string, string>>({
     studentName: '',
     academicYear: '2026-27',
+    customAcademicYear: '',
     admissionClass: '',
     fatherName: '',
     fatherOccupation: '',
@@ -2351,7 +2372,7 @@ export function CreateLeadModal({
     cityPreferred: '',
     state: 'Uttarakhand',
     budget: '₹3L – ₹4L',
-    customBudget: '₹3L – ₹4L',
+    customBudget: '',
     studentGender: 'male',
     schoolGenderPref: 'co_ed',
     prevClassPct: '',
@@ -2381,35 +2402,150 @@ export function CreateLeadModal({
   const [emailFormatError, setEmailFormatError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [activeSection, setActiveSection] = useState('sec-student');
+  const masterOpts = useLeadFormOptions();
 
-  const [selectedStates, setSelectedStates] = useState<string[]>(['Uttarakhand']);
+  const [selectedStates, setSelectedStates] = useState<string[]>([]);
   const [stateSearch, setStateSearch] = useState('');
   const [stateDropdownOpen, setStateDropdownOpen] = useState(false);
   const statePickerRef = React.useRef<HTMLDivElement | null>(null);
 
+  const [selectedCities, setSelectedCities] = useState<string[]>([]);
+  const [citySearch, setCitySearch] = useState('');
+  const [cityDropdownOpen, setCityDropdownOpen] = useState(false);
+  const cityPickerRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Merge comprehensive All-India State/City map (strictly 36 official Indian States & UTs — never treat a city name as a state!)
+  const { mergedStateCities, mergedCityToState, allStateOptions, allCityOptions } = useMemo(() => {
+    const sMap: Record<string, string[]> = {};
+    for (const [st, cts] of Object.entries(INDIA_STATE_CITIES)) {
+      sMap[st] = [...cts];
+    }
+    const c2s: Record<string, string> = { ...CITY_TO_STATE_MAP };
+    const canonicalStateByLower = new Map<string, string>();
+    for (const st of ALL_INDIA_STATES) {
+      canonicalStateByLower.set(st.toLowerCase(), st);
+    }
+    canonicalStateByLower.set('new delhi', 'Delhi');
+    canonicalStateByLower.set('delhi ncr', 'Delhi');
+    canonicalStateByLower.set('ncr', 'Delhi');
+    canonicalStateByLower.set('orissa', 'Odisha');
+    canonicalStateByLower.set('uttaranchal', 'Uttarakhand');
+    canonicalStateByLower.set('pondicherry', 'Puducherry');
+    canonicalStateByLower.set('jammu & kashmir', 'Jammu and Kashmir');
+
+    for (const sc of schools || []) {
+      const rawState = String(sc?.state || '').trim();
+      const rawCity = String(sc?.city || '').trim();
+      if (!rawCity) continue;
+      // Resolve canonical state: prefer CITY_TO_STATE_MAP, else strictly match one of the 36 official Indian states
+      const canonicalState =
+        c2s[rawCity.toLowerCase()] ||
+        canonicalStateByLower.get(rawState.toLowerCase()) ||
+        '';
+      if (!canonicalState || !sMap[canonicalState]) continue;
+      if (!sMap[canonicalState].some((c) => c.toLowerCase() === rawCity.toLowerCase())) {
+        sMap[canonicalState].push(rawCity);
+      }
+      if (!c2s[rawCity.toLowerCase()]) {
+        c2s[rawCity.toLowerCase()] = canonicalState;
+      }
+    }
+
+    const statesList = [...ALL_INDIA_STATES];
+    const cityOpts: Array<{ city: string; state: string }> = [];
+    const seenCities = new Set<string>();
+    for (const st of statesList) {
+      for (const ct of sMap[st] || []) {
+        const key = ct.toLowerCase();
+        if (!seenCities.has(key)) {
+          seenCities.add(key);
+          cityOpts.push({ city: ct, state: c2s[key] || st });
+        }
+      }
+    }
+    cityOpts.sort((a, b) => a.city.localeCompare(b.city));
+    return {
+      mergedStateCities: sMap,
+      mergedCityToState: c2s,
+      allStateOptions: statesList,
+      allCityOptions: cityOpts,
+    };
+  }, [schools]);
+
   React.useEffect(() => {
-    if (!stateDropdownOpen) return;
+    if (!stateDropdownOpen && !cityDropdownOpen) return;
     const handleOutsideClick = (ev: MouseEvent) => {
       if (statePickerRef.current && !statePickerRef.current.contains(ev.target as Node)) {
         setStateDropdownOpen(false);
       }
+      if (cityPickerRef.current && !cityPickerRef.current.contains(ev.target as Node)) {
+        setCityDropdownOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [stateDropdownOpen]);
+  }, [stateDropdownOpen, cityDropdownOpen]);
 
+  // Rule B: Selecting a State auto-selects ALL cities of that state; removing a State removes its cities
   const togglePreferredState = (st: string) => {
     const clean = st.trim();
     if (!clean) return;
-    setSelectedStates((prev) =>
-      prev.includes(clean) ? prev.filter((item) => item !== clean) : [...prev, clean]
-    );
+    const stateCities = mergedStateCities[clean] || [];
+    const alreadySelected = selectedStates.includes(clean);
+    if (alreadySelected) {
+      setSelectedStates((prev) => prev.filter((item) => item !== clean));
+      if (stateCities.length > 0) {
+        const lowerSet = new Set(stateCities.map((c) => c.toLowerCase()));
+        setSelectedCities((prev) => prev.filter((c) => !lowerSet.has(c.toLowerCase())));
+      }
+    } else {
+      setSelectedStates((prev) => [...prev, clean]);
+      if (stateCities.length > 0) {
+        setSelectedCities((prev) => {
+          const next = [...prev];
+          for (const ct of stateCities) {
+            if (!next.some((existing) => existing.toLowerCase() === ct.toLowerCase())) {
+              next.push(ct);
+            }
+          }
+          return next;
+        });
+      }
+    }
     setStateSearch('');
   };
 
-  const filteredStates = LEAD_STATES.filter((st) =>
+  // Rule A: Directly selecting any City auto-adds its corresponding State!
+  const togglePreferredCity = (cityName: string, explicitState?: string) => {
+    const cleanCity = cityName.trim();
+    if (!cleanCity) return;
+    const alreadySelected = selectedCities.some((c) => c.toLowerCase() === cleanCity.toLowerCase());
+    if (alreadySelected) {
+      setSelectedCities((prev) => prev.filter((c) => c.toLowerCase() !== cleanCity.toLowerCase()));
+    } else {
+      setSelectedCities((prev) => [...prev, cleanCity]);
+      const matchedState = explicitState || mergedCityToState[cleanCity.toLowerCase()];
+      if (matchedState) {
+        setSelectedStates((prev) => (prev.includes(matchedState) ? prev : [...prev, matchedState]));
+      }
+    }
+    setCitySearch('');
+  };
+
+  const filteredStates = allStateOptions.filter((st) =>
     st.toLowerCase().includes(stateSearch.trim().toLowerCase())
   );
+
+  const filteredCities = allCityOptions
+    .filter((item) => {
+      const q = citySearch.trim().toLowerCase();
+      if (!q) {
+        // When search is empty, show cities of selected states first if any, else all India cities
+        return selectedStates.length > 0 ? selectedStates.includes(item.state) : true;
+      }
+      return item.city.toLowerCase().includes(q) || item.state.toLowerCase().includes(q);
+    })
+    .slice(0, 80);
 
   if (!isOpen) return null;
 
@@ -2526,11 +2662,17 @@ export function CreateLeadModal({
       mobile: '', altMobile: '', whatsapp: '', email: '', cityResident: '',
       cityPreferred: '', prevClassPct: '', sourceDetail: '', remark: '',
       contactTime: 'morning', customContactDateTime: '',
-      budget: '₹3L – ₹4L', customBudget: '₹3L – ₹4L',
+      academicYear: masterOpts.academicYears[1] || masterOpts.academicYears[0] || '2026-27',
+      customAcademicYear: '',
+      budget: masterOpts.feeRanges[3] || masterOpts.feeRanges[0] || '₹3L – ₹4L',
+      customBudget: '',
     }));
-    setSelectedStates(['Uttarakhand']);
+    setSelectedStates([]);
     setStateSearch('');
     setStateDropdownOpen(false);
+    setSelectedCities([]);
+    setCitySearch('');
+    setCityDropdownOpen(false);
     setDpdpConsent(false);
     setDupWarning(null);
     setExpiredMatch(null);
@@ -2578,7 +2720,11 @@ export function CreateLeadModal({
       return;
     }
 
-    const rawBudgetString = (f.customBudget || f.budget || '').trim();
+    const rawBudgetString = (f.budget === 'custom' ? f.customBudget : f.budget || '').trim();
+    const resolvedAcademicYear =
+      f.academicYear === 'custom'
+        ? f.customAcademicYear.trim() || '2026-27'
+        : f.academicYear.trim() || '2026-27';
     const matchedPreset = LEAD_BUDGETS.find((b) => b.value === rawBudgetString || b.label === rawBudgetString);
     let budgetMin = 200000;
     let budgetMax = 300000;
@@ -2587,9 +2733,15 @@ export function CreateLeadModal({
       budgetMax = matchedPreset.max;
     } else if (rawBudgetString) {
       const cleanNums = rawBudgetString.replace(/,/g, '');
-      const lakhMatch = cleanNums.match(/(\d+(\.\d+)?)\s*(l|lac|lakh)/i);
+      const rangeLakh = cleanNums.match(/(\d+(?:\.\d+)?)\s*(?:l|lac|lakh|lakhs)?\s*(?:-|to|–|—)\s*(\d+(?:\.\d+)?)\s*(?:l|lac|lakh|lakhs)?/i);
+      const lakhMatch = cleanNums.match(/(\d+(?:\.\d+)?)\s*(l|lac|lakh|lakhs)/i);
       const pureNumMatch = cleanNums.match(/\d{4,8}/);
-      if (lakhMatch) {
+      if (rangeLakh) {
+        const v1 = parseFloat(rangeLakh[1]);
+        const v2 = parseFloat(rangeLakh[2]);
+        budgetMin = v1 < 1000 ? Math.round(v1 * 100000) : Math.round(v1);
+        budgetMax = v2 < 1000 ? Math.round(v2 * 100000) : Math.round(v2);
+      } else if (lakhMatch) {
         const val = parseFloat(lakhMatch[1]) * 100000;
         budgetMin = Math.round(val * 0.9);
         budgetMax = Math.round(val * 1.1);
@@ -2599,18 +2751,19 @@ export function CreateLeadModal({
         budgetMax = Math.round(val * 1.1);
       }
     }
-    if (selectedStates.length === 0) {
-      onShowToast('Please select at least one preferred admission state.', 'danger');
+    if (selectedStates.length === 0 && selectedCities.length === 0) {
+      onShowToast('Please select at least one preferred admission state or city.', 'danger');
       return;
     }
     const joinedStates = selectedStates.join(', ');
-    const resolvedBudgetLabel = rawBudgetString || '₹3L – ₹4L';
+    const joinedCities = selectedCities.join(', ');
+    const resolvedBudgetLabel = rawBudgetString || 'Manual Fee';
 
     setSubmitting(true);
     try {
       const res = await apiCall('/leads', 'POST', {
         studentName: f.studentName.trim(),
-        academicYear: f.academicYear.trim() || '2026-27',
+        academicYear: resolvedAcademicYear,
         admissionClass: f.admissionClass,
         applyingForGrade: f.admissionClass,
         fatherName: f.fatherName.trim() || undefined,
@@ -2633,10 +2786,12 @@ export function CreateLeadModal({
         preferredBoard: f.board,
         schoolType: f.schoolType,
         city: f.cityResident.trim() || undefined,
-        preferredLocation: f.cityPreferred.trim()
-          ? `${f.cityPreferred.trim()} (${joinedStates})`
+        preferredLocation: joinedCities
+          ? joinedStates
+            ? `${joinedCities} (${joinedStates})`
+            : joinedCities
           : joinedStates,
-        state: joinedStates,
+        state: joinedStates || joinedCities,
         budget_range: resolvedBudgetLabel,
         annualBudget: resolvedBudgetLabel,
         budgetMin,
@@ -2889,20 +3044,29 @@ export function CreateLeadModal({
               </div>
               <div className="form-group">
                 <label className="form-label">Academic Year *</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  required
-                  placeholder="e.g. 2026-27"
-                  value={f.academicYear}
-                  onChange={set('academicYear')}
-                />
+                <select className="form-control" value={f.academicYear} onChange={set('academicYear')}>
+                  {masterOpts.academicYears.map((y) => (
+                    <option key={y} value={y}>{y}</option>
+                  ))}
+                  <option value="custom">+ Manual Entry (Custom Year)</option>
+                </select>
+                {f.academicYear === 'custom' && (
+                  <input
+                    type="text"
+                    className="form-control"
+                    required
+                    style={{ marginTop: '6px' }}
+                    placeholder="Type academic year manually (e.g. 2029-30)"
+                    value={f.customAcademicYear}
+                    onChange={set('customAcademicYear')}
+                  />
+                )}
               </div>
               <div className="form-group">
                 <label className="form-label">Class / Grade *</label>
                 <select className="form-control" required value={f.admissionClass} onChange={set('admissionClass')} onBlur={runDuplicateAndExpiredChecks}>
                   <option value="">Select</option>
-                  {LEAD_CLASSES.map((c) => (
+                  {masterOpts.classes.map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
@@ -3073,10 +3237,9 @@ export function CreateLeadModal({
               <div className="form-group">
                 <label className="form-label">Preferred Contact Time</label>
                 <select className="form-control" value={f.contactTime} onChange={set('contactTime')}>
-                  <option value="morning">Morning</option>
-                  <option value="afternoon">Afternoon</option>
-                  <option value="evening">Evening</option>
-                  <option value="anytime">Anytime</option>
+                  {masterOpts.contactTimes.map((ct) => (
+                    <option key={ct} value={ct.toLowerCase()}>{ct}</option>
+                  ))}
                   <option value="custom">Custom Date &amp; Time (Manual)</option>
                 </select>
                 {f.contactTime === 'custom' && (
@@ -3108,11 +3271,26 @@ export function CreateLeadModal({
                   </div>
                 )}
               </div>
-              <div className="form-group" ref={statePickerRef} style={{ gridColumn: '1 / -1', position: 'relative' }}>
+              <div className="lead-state-city-grid">
+              <div className="form-group" ref={statePickerRef} style={{ position: 'relative', marginBottom: 0 }}>
                 <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span>Preferred Admission State(s) *</span>
-                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#2563EB', background: '#EFF6FF', padding: '2px 8px', borderRadius: '999px' }}>
-                    {selectedStates.length} {selectedStates.length === 1 ? 'state' : 'states'} selected
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#2563EB', background: '#EFF6FF', padding: '2px 8px', borderRadius: '999px' }}>
+                      {selectedStates.length} {selectedStates.length === 1 ? 'state' : 'states'}
+                    </span>
+                    {selectedStates.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedStates([]);
+                          setSelectedCities([]);
+                        }}
+                        style={{ border: 'none', background: 'transparent', color: '#DC2626', fontSize: '11px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                      >
+                        Clear
+                      </button>
+                    )}
                   </span>
                 </label>
                 <div
@@ -3151,7 +3329,7 @@ export function CreateLeadModal({
                         type="button"
                         onClick={(ev) => {
                           ev.stopPropagation();
-                          setSelectedStates((prev) => prev.filter((item) => item !== st));
+                          togglePreferredState(st);
                         }}
                         aria-label={`Remove ${st}`}
                         style={{
@@ -3183,11 +3361,11 @@ export function CreateLeadModal({
                         e.preventDefault();
                         const exact = filteredStates[0] || stateSearch.trim();
                         if (!selectedStates.includes(exact)) {
-                          setSelectedStates((prev) => [...prev, exact]);
+                          togglePreferredState(exact);
                         }
                         setStateSearch('');
                       } else if (e.key === 'Backspace' && !stateSearch && selectedStates.length > 0) {
-                        setSelectedStates((prev) => prev.slice(0, -1));
+                        togglePreferredState(selectedStates[selectedStates.length - 1]);
                       }
                     }}
                     placeholder={selectedStates.length === 0 ? 'Search & select admission states (e.g. Uttarakhand, Delhi...)' : 'Search & add more states...'}
@@ -3264,13 +3442,192 @@ export function CreateLeadModal({
                   </div>
                 )}
               </div>
-              <div className="form-group">
-                <label className="form-label">City Resident</label>
-                <input className="form-control" value={f.cityResident} onChange={set('cityResident')} />
+              <div className="form-group" ref={cityPickerRef} style={{ position: 'relative', marginBottom: 0 }}>
+                <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span>Preferred Admission City(s)</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#059669', background: '#ECFDF5', padding: '2px 8px', borderRadius: '999px' }}>
+                      {selectedCities.length} {selectedCities.length === 1 ? 'city' : 'cities'}
+                    </span>
+                    {selectedCities.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCities([])}
+                        style={{ border: 'none', background: 'transparent', color: '#DC2626', fontSize: '11px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </span>
+                </label>
+                <div
+                  onClick={() => setCityDropdownOpen(true)}
+                  style={{
+                    minHeight: '42px',
+                    maxHeight: '128px',
+                    overflowY: 'auto',
+                    padding: '6px 10px',
+                    border: cityDropdownOpen ? '1.5px solid #2563EB' : '1px solid #CBD5E1',
+                    borderRadius: '8px',
+                    background: '#FFFFFF',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: '6px',
+                    cursor: 'text',
+                    boxShadow: cityDropdownOpen ? '0 0 0 3px rgba(37, 99, 235, 0.12)' : 'none',
+                  }}
+                >
+                  {selectedCities.map((ct) => (
+                    <span
+                      key={ct}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '4px 9px',
+                        borderRadius: '6px',
+                        background: '#F1F5F9',
+                        border: '1px solid #CBD5E1',
+                        color: '#1E293B',
+                        fontSize: '12.5px',
+                        fontWeight: 600,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          togglePreferredCity(ct);
+                        }}
+                        aria-label={`Remove ${ct}`}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: '#64748B',
+                          cursor: 'pointer',
+                          padding: 0,
+                          lineHeight: 1,
+                          fontSize: '14px',
+                          fontWeight: 700,
+                        }}
+                      >
+                        ×
+                      </button>
+                      <span>{ct}</span>
+                    </span>
+                  ))}
+                  <input
+                    type="text"
+                    value={citySearch}
+                    onFocus={() => setCityDropdownOpen(true)}
+                    onChange={(e) => {
+                      setCitySearch(e.target.value);
+                      setCityDropdownOpen(true);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && citySearch.trim()) {
+                        e.preventDefault();
+                        const topMatch = filteredCities[0];
+                        if (topMatch) {
+                          togglePreferredCity(topMatch.city, topMatch.state);
+                        } else {
+                          togglePreferredCity(citySearch.trim());
+                        }
+                        setCitySearch('');
+                      } else if (e.key === 'Backspace' && !citySearch && selectedCities.length > 0) {
+                        togglePreferredCity(selectedCities[selectedCities.length - 1]);
+                      }
+                    }}
+                    placeholder={
+                      selectedCities.length === 0
+                        ? 'Search any Indian city (e.g. Mumbai, Pune, Dehradun, Delhi...)'
+                        : 'Search & add more cities...'
+                    }
+                    style={{
+                      flex: 1,
+                      minWidth: '180px',
+                      border: 'none',
+                      outline: 'none',
+                      fontSize: '13px',
+                      padding: '4px 2px',
+                      background: 'transparent',
+                    }}
+                  />
+                </div>
+                {cityDropdownOpen && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      right: 0,
+                      marginTop: '4px',
+                      background: '#FFFFFF',
+                      border: '1px solid #CBD5E1',
+                      borderRadius: '10px',
+                      boxShadow: '0 10px 25px rgba(15, 23, 42, 0.14)',
+                      maxHeight: '220px',
+                      overflowY: 'auto',
+                      zIndex: 60,
+                    }}
+                  >
+                    {filteredCities.length === 0 ? (
+                      <div style={{ padding: '10px 12px', fontSize: '12.5px', color: '#64748B', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span>No matching city found</span>
+                        {citySearch.trim() && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            onClick={() => togglePreferredCity(citySearch.trim())}
+                          >
+                            + Add "{citySearch.trim()}"
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      filteredCities.map((item) => {
+                        const isPicked = selectedCities.some(
+                          (c) => c.toLowerCase() === item.city.toLowerCase()
+                        );
+                        return (
+                          <div
+                            key={`${item.city}-${item.state}`}
+                            onMouseDown={(ev) => {
+                              ev.preventDefault();
+                              togglePreferredCity(item.city, item.state);
+                            }}
+                            style={{
+                              padding: '8px 12px',
+                              fontSize: '13px',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              background: isPicked ? '#ECFDF5' : '#FFFFFF',
+                              color: isPicked ? '#047857' : '#1E293B',
+                              fontWeight: isPicked ? 700 : 500,
+                              borderBottom: '1px solid #F1F5F9',
+                            }}
+                          >
+                            <span>
+                              {item.city}{' '}
+                              <span style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 500 }}>
+                                ({item.state})
+                              </span>
+                            </span>
+                            {isPicked && <span style={{ fontSize: '12px', fontWeight: 700 }}>✓ Selected</span>}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
+              </div>
               </div>
               <div className="form-group">
-                <label className="form-label">City Preferred</label>
-                <input className="form-control" value={f.cityPreferred} onChange={set('cityPreferred')} />
+                <label className="form-label">City Resident (Home City)</label>
+                <input className="form-control" placeholder="e.g. Lucknow, Mumbai" value={f.cityResident} onChange={set('cityResident')} />
               </div>
             </div>
 
@@ -3282,7 +3639,7 @@ export function CreateLeadModal({
               <div className="form-group">
                 <label className="form-label">Board *</label>
                 <select className="form-control" value={f.board} onChange={set('board')}>
-                  {['CBSE', 'ICSE', 'IB', 'IGCSE', 'State Board'].map((b) => (
+                  {masterOpts.boards.map((b) => (
                     <option key={b} value={b}>{b}</option>
                   ))}
                 </select>
@@ -3290,9 +3647,9 @@ export function CreateLeadModal({
               <div className="form-group">
                 <label className="form-label">School Type *</label>
                 <select className="form-control" value={f.schoolType} onChange={set('schoolType')}>
-                  <option value="boarding">Boarding</option>
-                  <option value="day_boarding">Day-Boarding</option>
-                  <option value="day">Day School</option>
+                  {masterOpts.schoolTypes.map((st) => (
+                    <option key={st} value={st.toLowerCase().replace(/[\s-]+/g, '_')}>{st}</option>
+                  ))}
                 </select>
               </div>
               <div className="form-group">
@@ -3302,16 +3659,32 @@ export function CreateLeadModal({
                   value={f.budget}
                   onChange={(e) => {
                     const val = e.target.value;
-                    setF((prev) => ({ ...prev, budget: val, customBudget: val }));
+                    setF((prev) => ({
+                      ...prev,
+                      budget: val,
+                      customBudget: val === 'custom' ? prev.customBudget : '',
+                    }));
                   }}
                   required
                 >
-                  {LEAD_BUDGETS.map((b) => (
-                    <option key={b.value} value={b.value}>
-                      {b.label}
+                  {masterOpts.feeRanges.map((fr) => (
+                    <option key={fr} value={fr}>
+                      {fr}
                     </option>
                   ))}
+                  <option value="custom">+ Manual Entry (Custom Fees)</option>
                 </select>
+                {f.budget === 'custom' && (
+                  <input
+                    type="text"
+                    className="form-control"
+                    required
+                    style={{ marginTop: '6px' }}
+                    placeholder="Enter fees manually (e.g. 5.5 Lakh, 4L - 6L, or 450000)"
+                    value={f.customBudget}
+                    onChange={set('customBudget')}
+                  />
+                )}
               </div>
               <div className="form-group">
                 <label className="form-label">Student Gender</label>
@@ -3324,9 +3697,11 @@ export function CreateLeadModal({
               <div className="form-group">
                 <label className="form-label">School Gender Preference *</label>
                 <select className="form-control" value={f.schoolGenderPref} onChange={set('schoolGenderPref')}>
-                  <option value="co_ed">Co-Ed (Both Boys & Girls)</option>
-                  <option value="boys">Boys Only</option>
-                  <option value="girls">Girls Only</option>
+                  {masterOpts.genderPrefs.map((gp) => (
+                    <option key={gp} value={gp.toLowerCase().includes('boys only') ? 'boys' : gp.toLowerCase().includes('girls only') ? 'girls' : gp.toLowerCase().includes('co-ed') ? 'co_ed' : gp}>
+                      {gp}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="form-group">
@@ -3343,7 +3718,7 @@ export function CreateLeadModal({
               <div className="form-group">
                 <label className="form-label">Source *</label>
                 <select className="form-control" value={f.source} onChange={set('source')}>
-                  {LEAD_SOURCES.map((s) => (
+                  {masterOpts.leadSources.map((s) => (
                     <option key={s} value={s}>{s}</option>
                   ))}
                 </select>

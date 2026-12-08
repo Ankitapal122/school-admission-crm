@@ -3111,4 +3111,37 @@ export class CrmCoreService implements OnModuleInit {
         : 'All active records are within the 3-year retention window (0 records archived).',
     );
   }
+
+  // ============================================================================
+  // DYNAMIC LEAD FORM MASTER OPTIONS (Admin edits -> synced to Manager & Counsellor)
+  // ============================================================================
+  async getLeadFormOptions() {
+    const row = await this.prisma.systemSetting
+      .findUnique({ where: { key: 'lead_form_options' } })
+      .catch(() => null);
+    return apiEnvelope(row?.value || null, 'Lead form options fetched', {
+      options: row?.value || null,
+    });
+  }
+
+  async saveLeadFormOptions(body: any, actor: any) {
+    const payload = body?.options || body || {};
+    const saved = await this.prisma.systemSetting.upsert({
+      where: { key: 'lead_form_options' },
+      update: {
+        value: payload,
+        updatedById: actor?.id || null,
+      },
+      create: {
+        key: 'lead_form_options',
+        category: 'lead_form',
+        description: 'Admin-managed Lead Form master options (Academic Years, Boards, Fee Ranges, Classes, School Types, Sources, etc.)',
+        value: payload,
+        updatedById: actor?.id || null,
+      },
+    });
+    return apiEnvelope(saved.value, 'Lead form options saved globally for all roles!', {
+      options: saved.value,
+    });
+  }
 }

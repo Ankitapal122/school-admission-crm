@@ -54,6 +54,7 @@ export default function LeadReportModal({
   const [showWaAddSchool, setShowWaAddSchool] = useState(false);
   const [waSchoolSearch, setWaSchoolSearch] = useState('');
   const [waStateFilter, setWaStateFilter] = useState('ALL');
+  const [locationInvalidReason, setLocationInvalidReason] = useState<string | null>(null);
 
   // School Detailed Dossier & Prospectus Modal State
   const [showDossierModal, setShowDossierModal] = useState(false);
@@ -265,7 +266,9 @@ export default function LeadReportModal({
           budgetMax: lead.budgetMax,
           classGrade: lead.admissionClass || lead.applyingForGrade || '6',
           preferredBoard: lead.board || lead.preferredBoard || 'CBSE',
-          limit: 6,
+          preferredLocation: lead.preferredLocation || lead.city_preferred || '',
+          state: lead.state || lead.remarksJson?.state || '',
+          limit: 50,
         }).catch(() => null),
         apiCall(`/leads/${lead.id}/shortlist`).catch(() => null),
         apiCall('/schools?limit=2000').catch(() => null),
@@ -342,36 +345,26 @@ export default function LeadReportModal({
       items.sort((a, b) => b.date.getTime() - a.date.getTime());
       setHistoryTimeline(items);
 
-      // Suggestions: Extract real schools matching parent's budget
-      const scList = schoolsRes?.schools || schoolsRes?.data?.schools || schoolsRes?.data || schoolsRes?.items || [];
-      const pool = (Array.isArray(scList) && scList.length > 0) ? scList : (schools && schools.length > 0 ? schools : allSchools);
+      // Suggestions: Strictly use location-matched schools from /match/suggest (NEVER fall back to wrong-state schools!)
+      const matchPayload = matchRes?.data || matchRes || {};
+      const locationValid = matchPayload?.location_valid !== false;
+      const invalidMsg = matchPayload?.invalid_reason || null;
+      const suggestions =
+        matchPayload?.schools ||
+        matchPayload?.suggested_schools ||
+        matchPayload?.matches ||
+        (Array.isArray(matchPayload) ? matchPayload : []);
 
-      const suggestions = matchRes?.suggested_schools || matchRes?.data?.suggested_schools || matchRes?.matches || (Array.isArray(matchRes?.data) ? matchRes.data : []);
-      
-      let finalSuggested: any[] = [];
-      if (Array.isArray(suggestions) && suggestions.length > 0) {
-        finalSuggested = suggestions;
-      } else if (pool.length > 0) {
-        // Fallback filter by parent's budget directly from 1,369 schools
-        const pBudgetMax = Number(lead.budgetMax || 500000);
-        const pBudgetMin = Number(lead.budgetMin || 400000);
-        finalSuggested = pool
-          .filter((s: any) => {
-            const min = Number(s.minFeeAnnual || s.min_fee_annual || s.minFee || 0);
-            return min > 0 && min <= pBudgetMax * 1.35;
-          })
-          .map((s: any) => {
-            const min = Number(s.minFeeAnnual || s.min_fee_annual || s.minFee || 0);
-            const isExact = min >= pBudgetMin * 0.8 && min <= pBudgetMax * 1.15;
-            return {
-              ...s,
-              matchScore: isExact ? 100 : min <= pBudgetMax * 1.3 ? 95 : 85,
-            };
-          })
-          .sort((a: any, b: any) => (b.matchScore - a.matchScore) || ((a.rank || 999) - (b.rank || 999)))
-          .slice(0, 6);
+      if (!locationValid) {
+        setLocationInvalidReason(
+          invalidMsg ||
+            `Lead Not Valid — No schools available in School Management for ${lead.preferredLocation || lead.state || 'the selected location'}.`
+        );
+        setSuggestedSchools([]);
+      } else {
+        setLocationInvalidReason(null);
+        setSuggestedSchools(Array.isArray(suggestions) ? suggestions : []);
       }
-      setSuggestedSchools(finalSuggested);
     } catch {
       // Non-fatal background load
     }
@@ -904,14 +897,16 @@ export default function LeadReportModal({
     }
   };
 
-  // Score breakdown (Uses real DB scoreBreakdown if present, else computes matching points)
-  const scoreVal = Number(lead.score ?? lead.leadScore ?? 85);
+  // Score breakdown (Uses real DB scoreBreakdown if present; 0 if location has no schools in School Management)
   const sb = (typeof lead.scoreBreakdown === 'object' && lead.scoreBreakdown) ? lead.scoreBreakdown : {};
-  const budgetPoints = sb.budget_match ?? sb.feeBudget ?? Math.min(25, Math.round(scoreVal * 0.25));
-  const engagementPoints = sb.engagement ?? Math.min(25, Math.round(scoreVal * 0.28));
-  const sourceQualityPoints = sb.source_quality ?? Math.min(20, Math.round(scoreVal * 0.15));
-  const timelinePoints = sb.timeline_urgency ?? sb.timeline ?? 15;
-  const classDemandPoints = sb.class_demand ?? sb.academicReadiness ?? 15;
+  const invalidReason = sb.invalid_reason || locationInvalidReason || null;
+  const rawScoreVal = Number(lead.score ?? lead.leadScore ?? 85);
+  const scoreVal = invalidReason ? 0 : rawScoreVal;
+  const budgetPoints = invalidReason ? 0 : (sb.budget_match ?? sb.feeBudget ?? Math.min(25, Math.round(scoreVal * 0.25)));
+  const engagementPoints = invalidReason ? 0 : (sb.engagement ?? Math.min(25, Math.round(scoreVal * 0.28)));
+  const sourceQualityPoints = invalidReason ? 0 : (sb.source_quality ?? Math.min(20, Math.round(scoreVal * 0.15)));
+  const timelinePoints = invalidReason ? 0 : (sb.timeline_urgency ?? sb.timeline ?? 15);
+  const classDemandPoints = invalidReason ? 0 : (sb.class_demand ?? sb.academicReadiness ?? 15);
 
   return (
     <div
@@ -1317,6 +1312,31 @@ export default function LeadReportModal({
                     </span>
                   </div>
                 </div>
+
+                {/* Invalid Location / Zero Schools Notice */}
+                {invalidReason && suggestedSchools.length === 0 && (
+                  <div
+                    style={{
+                      backgroundColor: '#FEF2F2',
+                      border: '1.5px solid #FCA5A5',
+                      borderRadius: '10px',
+                      padding: '14px 16px',
+                      marginBottom: '12px',
+                      color: '#991B1B',
+                    }}
+                  >
+                    <div style={{ fontSize: '13px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <CrmIcon name="alert" size={16} color="#DC2626" />
+                      Lead Not Valid (Score: 0) — No Schools Available in Selected Location
+                    </div>
+                    <div style={{ fontSize: '12px', marginTop: '4px', lineHeight: 1.5 }}>
+                      {invalidReason}
+                    </div>
+                    <div style={{ fontSize: '11.5px', color: '#7F1D1D', marginTop: '4px' }}>
+                      Other states' schools are not shown because they do not match the parent's requested location.
+                    </div>
+                  </div>
+                )}
 
                 {/* Currently Shortlisted Schools for WhatsApp Box */}
                 {shortlistedSchools.length > 0 && (
@@ -1867,7 +1887,7 @@ export default function LeadReportModal({
                     style={{
                       fontSize: '11px',
                       fontWeight: 800,
-                      color: '#16A34A',
+                      color: invalidReason || scoreVal === 0 ? '#DC2626' : scoreVal >= 75 ? '#16A34A' : '#D97706',
                       marginTop: '6px',
                       letterSpacing: '0.4px',
                       display: 'inline-flex',
@@ -1875,8 +1895,41 @@ export default function LeadReportModal({
                       gap: '5px',
                     }}
                   >
-                    <span style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: '#16A34A' }} /> HIGH PRIORITY
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        background: invalidReason || scoreVal === 0 ? '#DC2626' : scoreVal >= 75 ? '#16A34A' : '#D97706',
+                      }}
+                    />{' '}
+                    {invalidReason || scoreVal === 0
+                      ? 'INVALID LEAD (NO SCHOOLS)'
+                      : scoreVal >= 75
+                        ? 'HIGH PRIORITY'
+                        : scoreVal >= 50
+                          ? 'MEDIUM PRIORITY'
+                          : 'LOW PRIORITY'}
                   </div>
+                  {invalidReason && (
+                    <div
+                      style={{
+                        marginTop: '10px',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        background: '#FEF2F2',
+                        border: '1px solid #FECACA',
+                        color: '#991B1B',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        textAlign: 'left',
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      ⚠️ {invalidReason}
+                    </div>
+                  )}
                 </div>
 
                 <div

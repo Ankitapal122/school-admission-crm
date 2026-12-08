@@ -267,12 +267,26 @@ export class SchoolsService {
         paymentTermsDays: Number(body.payment_terms_days ?? body.paymentTermsDays ?? 30),
         whatsappGroupId: body.whatsapp_group_id || body.whatsappGroupId || `GRP-${schoolCode}`,
         phone: body.contact_person || body.phone || null,
+        admissionsEmail: body.email || body.admissionsEmail || body.admissions_email || null,
+        website: body.website || null,
+        description: body.description || null,
+        hostelQuality: body.hostelQuality || body.hostel_quality || 'Premium',
+        details: body.details || (body.address || body.location || body.contactPersonName
+          ? {
+              address: body.address || body.location || `${body.city || ''}, ${body.state || ''}`.replace(/^,\s*|,\s*$/g, ''),
+              contact_person_name: body.contactPersonName || undefined,
+              phone: body.phone || undefined,
+              email: body.email || body.admissionsEmail || undefined,
+              website: body.website || undefined,
+            }
+          : undefined),
         sports: Array.isArray(body.facilities || body.sports) ? body.facilities || body.sports : ['Sports', 'Hostel'],
         classesOffered: body.classes_offered || body.classesOffered || '1-12',
         status: 'active',
         isPartner: true,
       },
     });
+    this.listCache.clear();
 
     await this.prisma.auditLog.create({
       data: {
