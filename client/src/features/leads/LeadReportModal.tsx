@@ -474,19 +474,25 @@ export default function LeadReportModal({
   const generateEnglishMessage = (schoolsToSend?: any[]) => {
     const parentName = lead.fatherName || lead.motherName || lead.parentName || 'Parent';
     const studentName = lead.studentName || 'Student';
-    const rawGrade = String(lead.admissionClass || lead.applyingForGrade || lead.classGrade || 'Class 6');
-    const classGrade = rawGrade.toLowerCase().startsWith('class') ? rawGrade : `Class ${rawGrade}`;
+    const rawGrade = String(lead.admissionClass || lead.applyingForGrade || lead.classGrade || '6').trim();
+    const classNum = rawGrade.replace(/^class\s*/i, '');
     const board = lead.board || lead.preferredBoard || 'CBSE';
-    const counsellorName = user?.fullName || 'Rahul Sharma';
+    const budgetRange =
+      lead.annualBudget ||
+      (lead.budgetMin || lead.budgetMax
+        ? `₹${(Number(lead.budgetMin || 300000) / 100000).toFixed(0)}L – ₹${(Number(lead.budgetMax || 600000) / 100000).toFixed(0)}L`
+        : 'your preferred budget');
 
-    const activeList = (schoolsToSend && schoolsToSend.length > 0) ? schoolsToSend : getActiveSchoolsForWhatsApp();
+    const activeList = ((schoolsToSend && schoolsToSend.length > 0) ? schoolsToSend : getActiveSchoolsForWhatsApp()).slice(0, 4);
 
-    const schoolLines = activeList.map((item, idx) => {
-      const s = item.school || item;
-      return `${idx + 1}. ${s.name} – ${formatSchoolFee(s)}`;
-    }).join('\n');
+    const schoolLines = activeList.length > 0
+      ? activeList.map((item, idx) => {
+          const s = item.school || item;
+          return `${idx + 1}. ${s.name} – ${formatSchoolFee(s)}`;
+        }).join('\n')
+      : '1. Top Verified Boarding Schools matching your criteria';
 
-    return `Hello ${parentName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${studentName} (${classGrade} – ${board})*, our counselling team has shortlisted the following boarding schools for admission:\n\n*Recommended Schools & Fee Structure*\n\n${schoolLines}\n\nOur team has carefully shortlisted these options to help you find a suitable school for ${studentName}.\n\n*Would you like to know more about these schools, their facilities, admission process and fee structure?*\n\nWe would be happy to assist you!\n\nWarm Regards,\n*${counsellorName}*\nBoardingEdu – School Admission Counselling Team`;
+    return `Hello ${parentName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${studentName} (Class ${classNum} – ${board})* within your budget of *${budgetRange}*, our counselling team has shortlisted the following boarding schools for admission:\n\n*Recommended Schools & Fee Structure*\n${schoolLines}\n\nOur team has carefully shortlisted these options to help you find a suitable school for ${studentName}.\n\nPlease reply with:\n*1* – Get school brochure & campus details\n*2* – Book a free Online Zoom Counselling session\n*3* – Schedule an Offline Campus Visit\n\nReply with the school name or number (1, 2, or 3) to proceed!`;
   };
 
   // Generate Translated Message (English, Hindi, Gujarati, Marathi, Bengali, Punjabi, Telugu, Tamil, Hinglish)

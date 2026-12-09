@@ -30,6 +30,8 @@ import PrivacyComplianceView, { FirstLoginPrivacyModal } from './features/views/
 import { UserProfileView } from './features/profile/UserProfileView';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
 import AddNewDetailView, { AddNewDetailSection } from './features/views/AddNewDetailView';
+import StudentDetailView from './features/views/StudentDetailView';
+import { ParentCommunicationRecordsView } from './features/views/ParentCommunicationRecordsView';
 
 export default function App() {
   const { isAuthenticated, user, previewRole, logout } = useAuthStore();
@@ -164,9 +166,11 @@ export default function App() {
   const needsDashboard = currentTab === 'dashboard';
   const needsLeads =
     isLeadModalOpen ||
+    currentTab.startsWith('student-detail') ||
     ['dashboard', 'leads', 'lead-verification', 'admissions', 'school-visits', 'fee-installments', 'followups', 'notifications'].includes(currentTab);
   const needsSchools =
     isLeadModalOpen ||
+    currentTab.startsWith('student-detail') ||
     ['schools', 'leads', 'lead-verification', 'admissions', 'school-visits', 'fee-installments', 'commissions'].includes(currentTab);
   const needsCommissions = ['dashboard', 'commissions'].includes(currentTab);
   const needsFollowUps = ['followups', 'notifications'].includes(currentTab);
@@ -503,6 +507,10 @@ export default function App() {
 
             {currentTab === 'whatsapp' && <WhatsAppView onShowToast={showToast} />}
 
+            {currentTab === 'parent-communication' && hasRole(user?.role, 'SUPER_ADMIN', 'ADMIN') && (
+              <ParentCommunicationRecordsView onShowToast={showToast} />
+            )}
+
             {currentTab === 'audit-logs' && (
               <AuditLogViewer onShowToast={showToast} />
             )}
@@ -525,6 +533,15 @@ export default function App() {
               ) : (
                 <SettingsView onShowToast={showToast} />
               )
+            )}
+
+            {currentTab.startsWith('student-detail') && (
+              <StudentDetailView
+                leads={leads}
+                schools={schools}
+                onRefresh={refreshAll}
+                onShowToast={showToast}
+              />
             )}
 
             {currentTab.startsWith('add-new-detail') && (

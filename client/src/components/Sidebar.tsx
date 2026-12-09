@@ -36,12 +36,47 @@ export default function Sidebar({
       ? 'manager'
       : 'counsellor';
 
+  const [staffMgmtOpen, setStaffMgmtOpen] = React.useState<boolean>(() =>
+    ['managers', 'counsellors', 'teams'].includes(currentTab)
+  );
+  React.useEffect(() => {
+    if (['managers', 'counsellors', 'teams'].includes(currentTab)) {
+      setStaffMgmtOpen(true);
+    }
+  }, [currentTab]);
+
   const [addDetailsOpen, setAddDetailsOpen] = React.useState<boolean>(() =>
     currentTab.startsWith('add-new-detail')
   );
   React.useEffect(() => {
     if (currentTab.startsWith('add-new-detail')) {
       setAddDetailsOpen(true);
+    }
+  }, [currentTab]);
+
+  const [leadMenuOpen, setLeadMenuOpen] = React.useState<boolean>(() =>
+    ['leads', 'lead-verification'].includes(currentTab)
+  );
+  React.useEffect(() => {
+    if (['leads', 'lead-verification'].includes(currentTab)) {
+      setLeadMenuOpen(true);
+    }
+  }, [currentTab]);
+
+  const [studentDetailOpen, setStudentDetailOpen] = React.useState<boolean>(() =>
+    currentTab.startsWith('student-detail') ||
+    currentTab === 'ai' ||
+    currentTab === 'whatsapp' ||
+    currentTab === 'parent-communication'
+  );
+  React.useEffect(() => {
+    if (
+      currentTab.startsWith('student-detail') ||
+      currentTab === 'ai' ||
+      currentTab === 'whatsapp' ||
+      currentTab === 'parent-communication'
+    ) {
+      setStudentDetailOpen(true);
     }
   }, [currentTab]);
 
@@ -185,26 +220,61 @@ export default function Sidebar({
               <span>Dashboard</span>
             </a>
             <a
-              className={`nav-item ${currentTab === 'managers' ? 'active' : ''}`}
-              onClick={() => handleNavClick('managers')}
+              className={`nav-item ${['managers', 'counsellors', 'teams'].includes(currentTab) ? 'active' : ''}`}
+              onClick={() => setStaffMgmtOpen((prev) => !prev)}
+              style={{ justifyContent: 'space-between' }}
             >
-              <span className="nav-icon"><CrmIcon name="user-cog" size={17} /></span>
-              <span>Manager Management</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                <span className="nav-icon"><CrmIcon name="users" size={17} /></span>
+                <span>Staff Management</span>
+              </span>
+              <span
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  opacity: 0.85,
+                  transition: 'transform 0.2s ease',
+                  transform: staffMgmtOpen ? 'rotate(90deg)' : 'rotate(0deg)',
+                  display: 'inline-block',
+                }}
+              >
+                ›
+              </span>
             </a>
-            <a
-              className={`nav-item ${currentTab === 'counsellors' ? 'active' : ''}`}
-              onClick={() => handleNavClick('counsellors')}
-            >
-              <span className="nav-icon"><CrmIcon name="user-check" size={17} /></span>
-              <span>Counsellor Management</span>
-            </a>
-            <a
-              className={`nav-item ${currentTab === 'teams' ? 'active' : ''}`}
-              onClick={() => handleNavClick('teams')}
-            >
-              <span className="nav-icon"><CrmIcon name="users" size={17} /></span>
-              <span>Team Management</span>
-            </a>
+            {staffMgmtOpen && !collapsed && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                  paddingLeft: '26px',
+                  marginBottom: '6px',
+                  borderLeft: '2px solid rgba(147, 197, 253, 0.28)',
+                  marginLeft: '18px',
+                }}
+              >
+                {[
+                  ['managers', 'Manager Management'],
+                  ['counsellors', 'Counsellor Management'],
+                  ['teams', 'Team Management'],
+                ].map(([subKey, subLabel]) => (
+                  <a
+                    key={subKey}
+                    className={`nav-item ${currentTab === subKey ? 'active' : ''}`}
+                    onClick={() => handleNavClick(subKey)}
+                    style={{
+                      fontSize: '12.5px',
+                      padding: '7px 12px',
+                      minHeight: '32px',
+                      opacity: currentTab === subKey ? 1 : 0.88,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    <span>{subLabel}</span>
+                  </a>
+                ))}
+              </div>
+            )}
             <a
               className={`nav-item ${currentTab.startsWith('add-new-detail') ? 'active' : ''}`}
               onClick={() => setAddDetailsOpen((prev) => !prev)}
@@ -267,41 +337,170 @@ export default function Sidebar({
               </div>
             )}
             <a
-              className={`nav-item ${currentTab === 'leads' ? 'active' : ''}`}
-              onClick={() => handleNavClick('leads')}
+              className={`nav-item ${['leads', 'lead-verification'].includes(currentTab) ? 'active' : ''}`}
+              onClick={() => setLeadMenuOpen((prev) => !prev)}
+              style={{ justifyContent: 'space-between' }}
             >
-              <span className="nav-icon"><CrmIcon name="file-text" size={17} /></span>
-              <span>Lead Management</span>
-              {leadsCount > 0 && <span className="nav-badge danger">{leadsCount}</span>}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                <span className="nav-icon"><CrmIcon name="file-text" size={17} /></span>
+                <span>Lead</span>
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                {leadsCount > 0 && <span className="nav-badge danger">{leadsCount}</span>}
+                <span
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    opacity: 0.85,
+                    transition: 'transform 0.2s ease',
+                    transform: leadMenuOpen ? 'rotate(90deg)' : 'rotate(0deg)',
+                    display: 'inline-block',
+                  }}
+                >
+                  ›
+                </span>
+              </span>
             </a>
+            {leadMenuOpen && !collapsed && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                  paddingLeft: '26px',
+                  marginBottom: '6px',
+                  borderLeft: '2px solid rgba(147, 197, 253, 0.28)',
+                  marginLeft: '18px',
+                }}
+              >
+                <a
+                  className={`nav-item ${currentTab === 'leads' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('leads')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 12px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'leads' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <span>Lead Management</span>
+                  {leadsCount > 0 && <span className="nav-badge danger">{leadsCount}</span>}
+                </a>
+                <a
+                  className={`nav-item ${currentTab === 'lead-verification' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('lead-verification')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 12px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'lead-verification' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span>Lead Verification</span>
+                </a>
+              </div>
+            )}
             <a
-              className={`nav-item ${currentTab === 'lead-verification' ? 'active' : ''}`}
-              onClick={() => handleNavClick('lead-verification')}
+              className={`nav-item ${currentTab.startsWith('student-detail') || currentTab === 'ai' || currentTab === 'whatsapp' ? 'active' : ''}`}
+              onClick={() => setStudentDetailOpen((prev) => !prev)}
+              style={{ justifyContent: 'space-between' }}
             >
-              <span className="nav-icon"><CrmIcon name="check-square" size={17} /></span>
-              <span>Lead Verification</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                <span className="nav-icon"><CrmIcon name="user-check" size={17} /></span>
+                <span>Student Detail</span>
+              </span>
+              <span
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  opacity: 0.85,
+                  transition: 'transform 0.2s ease',
+                  transform: studentDetailOpen ? 'rotate(90deg)' : 'rotate(0deg)',
+                  display: 'inline-block',
+                }}
+              >
+                ›
+              </span>
             </a>
-            <a
-              className={`nav-item ${currentTab === 'whatsapp' ? 'active' : ''}`}
-              onClick={() => handleNavClick('whatsapp')}
-            >
-              <span className="nav-icon"><CrmIcon name="message-square" size={17} /></span>
-              <span>Parent Communication</span>
-              <span className="nav-badge success" style={{ fontSize: '9px', fontWeight: 800, padding: '2px 6px', background: '#DCFCE7', color: '#166534', border: '1px solid #86EFAC' }}>QR BOT</span>
-            </a>
+            {studentDetailOpen && !collapsed && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                  paddingLeft: '14px',
+                  marginBottom: '6px',
+                  borderLeft: '2px solid rgba(147, 197, 253, 0.28)',
+                  marginLeft: '16px',
+                }}
+              >
+                <a
+                  className={`nav-item ${currentTab === 'student-detail:admission-seeker' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('student-detail:admission-seeker')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 12px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'student-detail:admission-seeker' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span>Admission Seeker</span>
+                </a>
+                <a
+                  className={`nav-item ${currentTab === 'ai' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('ai')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 12px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'ai' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span>School Recommendations</span>
+                </a>
+                <a
+                  className={`nav-item ${currentTab === 'whatsapp' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('whatsapp')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 10px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'whatsapp' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  <span>Communication Template</span>
+                </a>
+                <a
+                  className={`nav-item ${currentTab === 'parent-communication' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('parent-communication')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 10px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'parent-communication' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  <span>Parent Communication</span>
+                </a>
+              </div>
+            )}
             <a
               className={`nav-item ${currentTab === 'schools' ? 'active' : ''}`}
               onClick={() => handleNavClick('schools')}
             >
               <span className="nav-icon"><CrmIcon name="school" size={17} /></span>
               <span>School Management</span>
-            </a>
-            <a
-              className={`nav-item ${currentTab === 'ai' ? 'active' : ''}`}
-              onClick={() => handleNavClick('ai')}
-            >
-              <span className="nav-icon"><CrmIcon name="lightbulb" size={17} /></span>
-              <span>School Recommendations</span>
             </a>
             <a
               className={`nav-item ${currentTab === 'admissions' ? 'active' : ''}`}
@@ -437,26 +636,88 @@ export default function Sidebar({
               {leadsCount > 0 && <span className="nav-badge danger">{leadsCount}</span>}
             </a>
             <a
-              className={`nav-item ${currentTab === 'whatsapp' ? 'active' : ''}`}
-              onClick={() => handleNavClick('whatsapp')}
+              className={`nav-item ${currentTab.startsWith('student-detail') || currentTab === 'ai' || currentTab === 'whatsapp' ? 'active' : ''}`}
+              onClick={() => setStudentDetailOpen((prev) => !prev)}
+              style={{ justifyContent: 'space-between' }}
             >
-              <span className="nav-icon"><CrmIcon name="message-square" size={17} /></span>
-              <span>Parent Communication</span>
-              <span className="nav-badge success" style={{ fontSize: '9px', fontWeight: 800, padding: '2px 6px', background: '#DCFCE7', color: '#166534', border: '1px solid #86EFAC' }}>QR BOT</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                <span className="nav-icon"><CrmIcon name="user-check" size={17} /></span>
+                <span>Student Detail</span>
+              </span>
+              <span
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  opacity: 0.85,
+                  transition: 'transform 0.2s ease',
+                  transform: studentDetailOpen ? 'rotate(90deg)' : 'rotate(0deg)',
+                  display: 'inline-block',
+                }}
+              >
+                ›
+              </span>
             </a>
+            {studentDetailOpen && !collapsed && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                  paddingLeft: '14px',
+                  marginBottom: '6px',
+                  borderLeft: '2px solid rgba(147, 197, 253, 0.28)',
+                  marginLeft: '16px',
+                }}
+              >
+                <a
+                  className={`nav-item ${currentTab === 'student-detail:admission-seeker' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('student-detail:admission-seeker')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 12px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'student-detail:admission-seeker' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span>Admission Seeker</span>
+                </a>
+                <a
+                  className={`nav-item ${currentTab === 'ai' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('ai')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 12px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'ai' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span>School Recommendations</span>
+                </a>
+                <a
+                  className={`nav-item ${currentTab === 'whatsapp' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('whatsapp')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 10px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'whatsapp' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  <span>Communication Template</span>
+                </a>
+              </div>
+            )}
             <a
               className={`nav-item ${currentTab === 'schools' ? 'active' : ''}`}
               onClick={() => handleNavClick('schools')}
             >
               <span className="nav-icon"><CrmIcon name="school" size={17} /></span>
               <span>School Management</span>
-            </a>
-            <a
-              className={`nav-item ${currentTab === 'ai' ? 'active' : ''}`}
-              onClick={() => handleNavClick('ai')}
-            >
-              <span className="nav-icon"><CrmIcon name="lightbulb" size={17} /></span>
-              <span>School Recommendations</span>
             </a>
             <a
               className={`nav-item ${currentTab === 'admissions' ? 'active' : ''}`}

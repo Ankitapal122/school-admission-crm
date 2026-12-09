@@ -6,7 +6,7 @@ import { BLUEPRINT_KANBAN_STAGES, hasRole } from '../../lib/roles';
 import KanbanBoard from '../kanban/KanbanBoard';
 import LeadReportModal from '../leads/LeadReportModal';
 import EditLeadModal from '../leads/EditLeadModal';
-import { INDIA_STATE_CITIES, ALL_INDIA_STATES, CITY_TO_STATE_MAP } from '../../lib/indiaLocations';
+import { ALL_INDIA_STATES, CITY_TO_STATE_MAP } from '../../lib/indiaLocations';
 import { formatFeeWithRupee, useLeadFormOptions } from '../../lib/formOptionsStore';
 
 export function LeadsView({
@@ -585,7 +585,24 @@ export function LeadsView({
                                 onShowToast('Parent mobile number not found.', 'danger');
                                 return;
                               }
-                              const tpl = `Hello ${l.fatherName || l.parentName || 'Parent'}! Welcome to *BoardingEdu*.\n\nWe have received your admission inquiry for *${l.studentName}* (${l.admissionClass || l.applyingForGrade || 'Class 6'}, Board: ${l.board || l.preferredBoard || 'CBSE'}, Budget: ₹${Number(l.budgetMax || 450000).toLocaleString('en-IN')}).\n\nOur counselling team will share the shortlisted boarding schools, fee structure, and brochures with you right here on WhatsApp. Please reply *YES* to receive the school details!\n\nWarm Regards,\nBoardingEdu – School Admission Counselling Team`;
+                              const pName = l.fatherName || l.parentName || 'Parent';
+                              const sName = l.studentName || 'Student';
+                              const cNum = String(l.admissionClass || l.applyingForGrade || l.classGrade || '6').replace(/^class\s*/i, '');
+                              const brd = l.board || l.preferredBoard || 'CBSE';
+                              const bRange = l.annualBudget || (l.budgetMax ? `₹${(Number(l.budgetMax) / 100000).toFixed(0)}L` : 'your preferred budget');
+                              const locLower = String(l.preferredLocation || l.city || l.state || '').toLowerCase();
+                              const matchedSchools = (schools || [])
+                                .filter((sc: any) => !locLower || locLower.includes(String(sc.city || '').toLowerCase()) || locLower.includes(String(sc.state || '').toLowerCase()))
+                                .slice(0, 4);
+                              const schoolListText = matchedSchools.length > 0
+                                ? matchedSchools.map((sc: any, idx: number) => {
+                                    const minF = Number(sc.minFeeAnnual || sc.annualFeeMin || 0);
+                                    const maxF = Number(sc.maxFeeAnnual || sc.annualFeeMax || 0);
+                                    const fStr = minF && maxF ? `₹${(minF / 100000).toFixed(2)}L - ₹${(maxF / 100000).toFixed(2)}L` : (sc.annualFee || 'On Request');
+                                    return `${idx + 1}. ${sc.name} – ${fStr}`;
+                                  }).join('\n')
+                                : '1. Top Verified Boarding Schools matching your profile';
+                              const tpl = `Hello ${pName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${sName} (Class ${cNum} – ${brd})* within your budget of *${bRange}*, our counselling team has shortlisted the following boarding schools for admission:\n\n*Recommended Schools & Fee Structure*\n${schoolListText}\n\nOur team has carefully shortlisted these options to help you find a suitable school for ${sName}.\n\nPlease reply with:\n*1* – Get school brochure & campus details\n*2* – Book a free Online Zoom Counselling session\n*3* – Schedule an Offline Campus Visit\n\nReply with the school name or number (1, 2, or 3) to proceed!`;
                               // 1. If CRM WhatsApp Bot is connected, send directly with ZERO pop-up!
                               try {
                                 const botRes = await apiCall('/whatsapp/bot/counsellor/send', 'POST', {
@@ -2414,13 +2431,10 @@ export function CreateLeadModal({
   const [cityDropdownOpen, setCityDropdownOpen] = useState(false);
   const cityPickerRef = React.useRef<HTMLDivElement | null>(null);
 
-  // Merge comprehensive All-India State/City map (strictly 36 official Indian States & UTs — never treat a city name as a state!)
+  // Build State -> Cities map EXCLUSIVELY from real CRM schools (only cities that actually have schools in School Management!)
   const { mergedStateCities, mergedCityToState, allStateOptions, allCityOptions } = useMemo(() => {
     const sMap: Record<string, string[]> = {};
-    for (const [st, cts] of Object.entries(INDIA_STATE_CITIES)) {
-      sMap[st] = [...cts];
-    }
-    const c2s: Record<string, string> = { ...CITY_TO_STATE_MAP };
+    const c2s: Record<string, string> = {};
     const canonicalStateByLower = new Map<string, string>();
     for (const st of ALL_INDIA_STATES) {
       canonicalStateByLower.set(st.toLowerCase(), st);
@@ -2436,22 +2450,30 @@ export function CreateLeadModal({
     for (const sc of schools || []) {
       const rawState = String(sc?.state || '').trim();
       const rawCity = String(sc?.city || '').trim();
-      if (!rawCity) continue;
-      // Resolve canonical state: prefer CITY_TO_STATE_MAP, else strictly match one of the 36 official Indian states
+      // Resolve canonical Indian state using CITY_TO_STATE_MAP first, else match 36 official states
       const canonicalState =
-        c2s[rawCity.toLowerCase()] ||
+        (rawCity ? CITY_TO_STATE_MAP[rawCity.toLowerCase()] : '') ||
         canonicalStateByLower.get(rawState.toLowerCase()) ||
         '';
-      if (!canonicalState || !sMap[canonicalState]) continue;
-      if (!sMap[canonicalState].some((c) => c.toLowerCase() === rawCity.toLowerCase())) {
-        sMap[canonicalState].push(rawCity);
-      }
-      if (!c2s[rawCity.toLowerCase()]) {
-        c2s[rawCity.toLowerCase()] = canonicalState;
+      if (!canonicalState) continue;
+      if (!sMap[canonicalState]) sMap[canonicalState] = [];
+      if (rawCity) {
+        if (!sMap[canonicalState].some((c) => c.toLowerCase() === rawCity.toLowerCase())) {
+          sMap[canonicalState].push(rawCity);
+        }
+        if (!c2s[rawCity.toLowerCase()]) {
+          c2s[rawCity.toLowerCase()] = canonicalState;
+        }
       }
     }
 
-    const statesList = [...ALL_INDIA_STATES];
+    // Sort cities alphabetically inside each state
+    for (const st of Object.keys(sMap)) {
+      sMap[st].sort((a, b) => a.localeCompare(b));
+    }
+
+    // ONLY show states that actually have at least 1 school in CRM (hide states with 0 schools like Andaman & Nicobar)
+    const statesList = Object.keys(sMap).sort((a, b) => a.localeCompare(b));
     const cityOpts: Array<{ city: string; state: string }> = [];
     const seenCities = new Set<string>();
     for (const st of statesList) {

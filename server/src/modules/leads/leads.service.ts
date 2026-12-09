@@ -156,10 +156,12 @@ export class LeadsService implements OnModuleInit {
       parenStatePart = parenMatch[2].trim();
     }
 
+    // Prefer explicit state inside preferredLocation parentheses (e.g. "Patna, Gaya (Bihar)")
+    // so stale remarksJson.state from a previous deleted state NEVER resurfaces!
+    const stateSource = parenStatePart || rawState;
     const states = Array.from(
       new Set(
-        [parenStatePart, rawState]
-          .join(',')
+        stateSource
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean),
@@ -215,10 +217,15 @@ export class LeadsService implements OnModuleInit {
       mumbai: ['mumbai', 'navi mumbai', 'thane'],
     };
 
+    const escapeRe = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const cityMatches = (targetCity: string) => {
       const tc = targetCity.toLowerCase().trim();
+      if (!tc) return false;
       const variants = cityAliases[tc] || [tc];
-      return variants.some((v) => sCity === v || sCity.includes(v));
+      return variants.some((v) => {
+        if (sCity === v) return true;
+        return new RegExp(`\\b${escapeRe(v)}\\b`, 'i').test(sCity);
+      });
     };
 
     const stateMatches = (targetState: string) => {
@@ -228,33 +235,40 @@ export class LeadsService implements OnModuleInit {
         return (
           sState.includes('delhi') ||
           ['delhi', 'new delhi', 'noida', 'greater noida', 'gurgaon', 'gurugram', 'faridabad', 'ghaziabad', 'sonipat'].some(
-            (c) => sCity.includes(c),
+            (c) => new RegExp(`\\b${escapeRe(c)}\\b`, 'i').test(sCity),
           )
         );
       }
-      return sState === ts || sState.includes(ts);
+      return sState === ts || new RegExp(`\\b${escapeRe(ts)}\\b`, 'i').test(sState);
     };
+
+    // Strict same-state guard: when state(s) are selected, school MUST belong to one of those states!
+    if (states.length > 0 && !states.some(stateMatches)) {
+      return false;
+    }
 
     if (cityOnlyMode) {
       return cities.some(cityMatches);
     }
 
-    return states.some(stateMatches) || cities.some(cityMatches);
+    return states.length > 0 ? states.some(stateMatches) : cities.some(cityMatches);
   }
 
   async computeLeadScore(lead: any): Promise<{ score: number; breakdown: Record<string, any> }> {
-    // Strict location availability check: if parent requested a state/city with 0 schools in School Management,
-    // mark Lead Score = 0 with a clear invalid_reason!
+    // Strict location + budget availability check:
+    // 1) If 0 schools exist in the requested city/state -> Score = 0
+    // 2) If schools exist in that city/state, but 0 schools fit the parent's budget -> Score = 0
     const locFilters = this.parseLeadLocationFilters(lead);
+    const maxBudgetCheck = this.parseBudgetMax(lead.annualBudget, lead.budgetMin, lead.budgetMax);
     if (locFilters.cities.length > 0 || locFilters.states.length > 0) {
       const allActiveSchools = await this.prisma.school.findMany({
         where: { deletedAt: null, status: 'active' },
-        select: { city: true, state: true },
+        select: { city: true, state: true, minFeeAnnual: true, maxFeeAnnual: true },
       });
-      const hasMatchingSchool = allActiveSchools.some((s) =>
+      const locSchools = allActiveSchools.filter((s) =>
         this.schoolMatchesLeadLocation(s, locFilters),
       );
-      if (!hasMatchingSchool) {
+      if (locSchools.length === 0) {
         return {
           score: 0,
           breakdown: {
@@ -267,6 +281,27 @@ export class LeadsService implements OnModuleInit {
             invalid_reason: `Lead Not Valid — No schools available in School Management for ${locFilters.displayLabel}.`,
           },
         };
+      }
+      if (maxBudgetCheck > 0) {
+        const budgetMatchesInLoc = locSchools.filter((s) => {
+          const minF = Number(s.minFeeAnnual || s.maxFeeAnnual || 0);
+          return minF === 0 || minF <= maxBudgetCheck * 1.15;
+        });
+        if (budgetMatchesInLoc.length === 0) {
+          const budgetTxt = lead.annualBudget || `₹${(maxBudgetCheck / 100000).toFixed(1)}L`;
+          return {
+            score: 0,
+            breakdown: {
+              budget_match: 0,
+              engagement: 0,
+              source_quality: 0,
+              timeline_urgency: 0,
+              class_demand: 0,
+              location_valid: 0,
+              invalid_reason: `Lead Not Valid — No schools available in ${locFilters.displayLabel} within ${budgetTxt} budget.`,
+            },
+          };
+        }
       }
     }
 
@@ -1140,6 +1175,16 @@ export class LeadsService implements OnModuleInit {
     }
     if (body.preferredLocation !== undefined || body.city_preferred !== undefined) {
       updateData.preferredLocation = body.city_preferred ?? body.preferredLocation;
+    }
+    if (body.state !== undefined || body.preferredLocation !== undefined) {
+      const prevRemarks =
+        existing.remarksJson && typeof existing.remarksJson === 'object'
+          ? (existing.remarksJson as Record<string, any>)
+          : {};
+      updateData.remarksJson = {
+        ...prevRemarks,
+        state: body.state !== undefined ? String(body.state || '').trim() : prevRemarks.state,
+      };
     }
     if (body.annualBudget !== undefined || body.budget_range !== undefined) {
       updateData.annualBudget = body.budget_range ?? body.annualBudget;

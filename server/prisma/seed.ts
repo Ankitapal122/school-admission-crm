@@ -383,7 +383,7 @@ async function seed() {
     {
       templateKey: 'parent_shortlist',
       name: 'Parent Shortlist Share',
-      body: 'Namaste {parent_name} ji! Based on {student_name}\'s profile (Class {class_grade}, {board}), we have shortlisted top boarding schools including {school_name}. Reply YES to book a campus tour or conference call.',
+      body: 'Dear {parent_name}, based on {student_name}\'s profile (Class {class_grade}, {board}), we have shortlisted the top boarding schools including {school_name}. Please reply YES to book a campus tour or a conference call.',
       recipientType: 'parent',
       category: 'shortlist',
       isActive: true,
@@ -391,7 +391,7 @@ async function seed() {
     {
       templateKey: 'parent_followup',
       name: 'Parent Follow-up Reminder',
-      body: 'Hello {parent_name} ji, this is {counsellor_name} from BoardingEdu checking in regarding {student_name}\'s admission enquiry ({lead_id}). Let us know a convenient time to speak today.',
+      body: 'Hello {parent_name}, this is {counsellor_name} from BoardingEdu following up regarding {student_name}\'s admission enquiry ({lead_id}). Please let us know a convenient time to speak today.',
       recipientType: 'parent',
       category: 'followup',
       isActive: true,
@@ -399,7 +399,7 @@ async function seed() {
     {
       templateKey: 'school_group_referral',
       name: 'School Group Referral Notification',
-      body: 'Dear Admissions Team ({school_name}), sharing verified candidate {student_name} (Class {class_grade}, {academic_year}) via BoardingEdu ({lead_id}). Please confirm conference call / test slot.',
+      body: 'Dear Admissions Team ({school_name}), we are sharing the profile of verified candidate {student_name} (Class {class_grade}, {academic_year}) via BoardingEdu ({lead_id}). Please confirm a suitable slot for the conference call or admission test.',
       recipientType: 'school_group',
       category: 'application',
       isActive: true,
@@ -407,7 +407,7 @@ async function seed() {
     {
       templateKey: 'school_group_visit',
       name: 'School Campus Visit Intimation',
-      body: 'Campus Visit Request: Family of {student_name} (Parent: {parent_name}, {mobile}) plans to visit {school_name} for Class {class_grade}. Kindly share registration formalities.',
+      body: 'Campus Visit Request: The family of {student_name} (Parent: {parent_name}, {mobile}) plans to visit {school_name} for Class {class_grade} admission. Please share the registration formalities and available visit timings.',
       recipientType: 'school_group',
       category: 'visit',
       isActive: true,
@@ -415,7 +415,7 @@ async function seed() {
     {
       templateKey: 'welcome_parent',
       name: 'Welcome Parent Enquiry',
-      body: 'Namaste {parent_name} ji! Thank you for contacting BoardingEdu for {student_name}\'s boarding school admission (Ref: {lead_id}). Your dedicated counsellor will share personalized options shortly.',
+      body: 'Dear {parent_name}, thank you for contacting BoardingEdu regarding {student_name}\'s boarding school admission (Ref: {lead_id}). Your dedicated counsellor will share personalized school options with you shortly.',
       recipientType: 'parent',
       category: 'welcome',
       isActive: true,

@@ -2,6 +2,7 @@ import {
   Injectable,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -389,25 +390,243 @@ export class CommunicationsService {
     return { confirmed: true, log: waLog };
   }
 
-  async getWhatsappLogs(actor: any, leadRef?: string) {
+  async getWhatsappLogs(actor: any, leadRef?: string, staffId?: string) {
     const canon = normalizeCanonicalRole(actor.role);
     const where: any = {};
     if (leadRef) {
       const lead = await this.resolveLead(leadRef);
       where.leadId = lead.id;
-    } else if (canon === 'COUNSELLOR') {
+    } else if (canon !== 'SUPER_ADMIN') {
+      // Non-admin users cannot view all-staff parent chat records
       where.sentBy = actor.id;
+    }
+
+    if (canon === 'SUPER_ADMIN' && staffId && staffId !== 'ALL') {
+      where.OR = [
+        { sentBy: staffId },
+        { lead: { assignedManagerId: staffId } },
+        { lead: { assignedCounsellorId: staffId } },
+      ];
     }
 
     return this.prisma.whatsappLog.findMany({
       where,
       include: {
-        lead: { select: { leadNumber: true, studentName: true, parentName: true } },
-        sender: { select: { id: true, fullName: true, role: true } },
+        lead: {
+          select: {
+            id: true,
+            leadNumber: true,
+            studentName: true,
+            parentName: true,
+            parentPhone: true,
+            classGrade: true,
+            applyingForGrade: true,
+            preferredBoard: true,
+            annualBudget: true,
+            preferredLocation: true,
+            city: true,
+            nextFollowUpDate: true,
+            parentRequirements: true,
+            notes: true,
+            assignedManager: { select: { id: true, fullName: true, role: true, email: true } },
+            assignedCounsellor: { select: { id: true, fullName: true, role: true, email: true } },
+            shortlists: {
+              include: { school: { select: { name: true, city: true } } },
+              take: 10,
+            },
+          },
+        },
+        sender: { select: { id: true, fullName: true, role: true, email: true } },
       },
-      orderBy: { sentAt: 'desc' },
-      take: 100,
+      orderBy: { sentAt: leadRef ? 'asc' : 'desc' },
+      ...(leadRef ? {} : { take: 5000 }),
     });
+  }
+
+  /**
+   * Returns 100% unlimited lifetime WhatsApp chat history for a Lead / Parent (Day 1 to Future — Full Year+).
+   * Admin-only. Matches by leadId AND parent's phone number so no historical message is ever missed.
+   */
+  async getLifetimeLeadChat(actor: any, leadRef: string) {
+    const canon = normalizeCanonicalRole(actor.role);
+    if (canon !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only Admin can view full lifetime parent chat records.');
+    }
+
+    const lead = await this.resolveLead(leadRef);
+    const cleanPhone = String(lead.parentPhone || lead.whatsappNumber || '')
+      .replace(/\D/g, '')
+      .slice(-10);
+
+    const where: any = cleanPhone.length === 10
+      ? {
+          OR: [
+            { leadId: lead.id },
+            { recipientMobile: { contains: cleanPhone } },
+          ],
+        }
+      : { leadId: lead.id };
+
+    return this.prisma.whatsappLog.findMany({
+      where,
+      include: {
+        lead: {
+          select: {
+            id: true,
+            leadNumber: true,
+            studentName: true,
+            parentName: true,
+            parentPhone: true,
+            classGrade: true,
+            applyingForGrade: true,
+            preferredBoard: true,
+            annualBudget: true,
+            preferredLocation: true,
+            city: true,
+            nextFollowUpDate: true,
+            parentRequirements: true,
+            notes: true,
+            assignedManager: { select: { id: true, fullName: true, role: true, email: true } },
+            assignedCounsellor: { select: { id: true, fullName: true, role: true, email: true } },
+            shortlists: {
+              include: { school: { select: { name: true, city: true } } },
+              take: 10,
+            },
+          },
+        },
+        sender: { select: { id: true, fullName: true, role: true, email: true } },
+      },
+      orderBy: { sentAt: 'asc' },
+    });
+  }
+
+  async exportParentChatExcel(
+    actor: any,
+    opts?: { leadId?: string; staffId?: string },
+  ): Promise<Buffer> {
+    const canon = normalizeCanonicalRole(actor.role);
+    if (canon !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only Admin can export Parent Communication chat records.');
+    }
+
+    const logs = await this.getWhatsappLogs(actor, opts?.leadId, opts?.staffId);
+
+    // Group logs by Lead / Phone
+    const threadMap = new Map<string, any>();
+    for (const lg of logs as any[]) {
+      const key = lg.leadId || lg.recipientMobile || lg.id;
+      if (!threadMap.has(key)) {
+        threadMap.set(key, {
+          lead: lg.lead,
+          phone: lg.recipientMobile || lg.lead?.parentPhone || '',
+          messages: [],
+          staffNames: new Set<string>(),
+          inboundCount: 0,
+          outboundCount: 0,
+          lastSentAt: lg.sentAt || lg.createdAt,
+        });
+      }
+      const th = threadMap.get(key)!;
+      th.messages.push(lg);
+      if (lg.direction === 'inbound') th.inboundCount += 1;
+      else th.outboundCount += 1;
+      if (lg.sender?.fullName) {
+        th.staffNames.add(`${lg.sender.fullName} (${normalizeCanonicalRole(lg.sender.role)})`);
+      }
+      if (lg.lead?.assignedManager?.fullName) {
+        th.staffNames.add(`${lg.lead.assignedManager.fullName} (MANAGER)`);
+      }
+      if (lg.lead?.assignedCounsellor?.fullName) {
+        th.staffNames.add(`${lg.lead.assignedCounsellor.fullName} (COUNSELLOR)`);
+      }
+    }
+
+    const ExcelJS = require('exceljs');
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'BoardingEdu CRM';
+    workbook.created = new Date();
+
+    const sheet = workbook.addWorksheet('Parent Chat Key Points');
+    sheet.columns = [
+      { header: 'Lead ID', key: 'leadNumber', width: 14 },
+      { header: 'Student Name', key: 'studentName', width: 22 },
+      { header: 'Parent Name', key: 'parentName', width: 22 },
+      { header: 'Phone', key: 'phone', width: 18 },
+      { header: 'Handled By (Staff / Manager)', key: 'staff', width: 28 },
+      { header: 'Class / Board', key: 'classBoard', width: 20 },
+      { header: 'Budget Range', key: 'budget', width: 20 },
+      { header: 'Preferred Schools', key: 'schools', width: 32 },
+      { header: 'Key Requirements', key: 'requirements', width: 38 },
+      { header: 'Next Follow-up', key: 'nextFollowUp', width: 20 },
+      { header: 'Total Msgs', key: 'totalMsgs', width: 12 },
+      { header: 'Parent Replies', key: 'parentReplies', width: 14 },
+      { header: 'Last Interaction', key: 'lastInteraction', width: 22 },
+    ];
+
+    sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    sheet.getRow(1).fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF0F172A' },
+    };
+
+    for (const th of Array.from(threadMap.values())) {
+      const lead = th.lead || {};
+      const allText = th.messages.map((m: any) => String(m.messageBody || '')).join('\n');
+      const parentRepliesText = th.messages
+        .filter((m: any) => m.direction === 'inbound')
+        .map((m: any) => String(m.messageBody || '').trim())
+        .filter(Boolean);
+
+      const budgetMatch = allText.match(/(?:₹\s*\d[\d.,]*\s*(?:L|Lakh|Lakhs)?(?:\s*[-–to]+\s*₹?\s*\d[\d.,]*\s*(?:L|Lakh|Lakhs)?)?|\d+(?:\.\d+)?\s*(?:-|to)\s*\d+(?:\.\d+)?\s*(?:lakh|lakhs|L))/i);
+      const budgetRange = lead.annualBudget || (budgetMatch ? budgetMatch[0] : 'Not specified');
+
+      const shortlistedNames = (lead.shortlists || [])
+        .map((s: any) => s.school?.name)
+        .filter(Boolean);
+      const preferredSchools =
+        shortlistedNames.length > 0
+          ? shortlistedNames.join(', ')
+          : lead.preferredLocation || lead.city || 'Not shortlisted yet';
+
+      const grade = lead.applyingForGrade || lead.classGrade || '';
+      const board = lead.preferredBoard || '';
+      const classBoard = [grade ? `Class ${String(grade).replace(/^class\s*/i, '')}` : '', board]
+        .filter(Boolean)
+        .join(' • ') || 'N/A';
+
+      const keyReqs =
+        parentRepliesText.length > 0
+          ? parentRepliesText.slice(0, 3).join(' | ').slice(0, 220)
+          : lead.parentRequirements || lead.notes || 'Standard boarding admission enquiry';
+
+      const nextFollowUp = lead.nextFollowUpDate
+        ? new Date(lead.nextFollowUpDate).toLocaleDateString('en-IN')
+        : 'Pending Schedule';
+
+      const lastInteraction = th.lastSentAt
+        ? new Date(th.lastSentAt).toLocaleString('en-IN')
+        : 'N/A';
+
+      sheet.addRow({
+        leadNumber: lead.leadNumber || 'N/A',
+        studentName: lead.studentName || 'N/A',
+        parentName: lead.parentName || 'Parent',
+        phone: th.phone || 'N/A',
+        staff: Array.from(th.staffNames).join(', ') || 'Admin / Bot',
+        classBoard,
+        budget: budgetRange,
+        schools: preferredSchools,
+        requirements: keyReqs,
+        nextFollowUp,
+        totalMsgs: th.messages.length,
+        parentReplies: th.inboundCount,
+        lastInteraction,
+      });
+    }
+
+    const buf = await workbook.xlsx.writeBuffer();
+    return Buffer.from(buf);
   }
 
   async getCallDialLink(leadRef: string, actor: any, force = false) {

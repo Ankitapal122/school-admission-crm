@@ -1285,7 +1285,18 @@ export function AIView({
     const selectedLead = myLeads.find((l: any) => l.id === selectedLeadId);
     const parentName = selectedLead?.fatherName || selectedLead?.parentName || 'Parent';
     const studentName = selectedLead?.studentName || 'your child';
-    const msg = `Hello ${parentName}! Based on your preferences for ${studentName}, we recommend *${school.name}* (${school.board || board}, ${school.city || city}, Annual Fee: ₹${Number(school.minFeeAnnual || school.annualFeeMin || 0).toLocaleString('en-IN')} - ₹${Number(school.maxFeeAnnual || school.annualFeeMax || 0).toLocaleString('en-IN')}). Reply to schedule a campus tour or brochure!`;
+    const rawGrade = String(selectedLead?.admissionClass || selectedLead?.applyingForGrade || selectedLead?.classGrade || '6').trim();
+    const classNum = rawGrade.replace(/^class\s*/i, '');
+    const leadBoard = selectedLead?.board || selectedLead?.preferredBoard || board || 'CBSE';
+    const budgetRange =
+      selectedLead?.annualBudget ||
+      (selectedLead?.budgetMin || selectedLead?.budgetMax
+        ? `₹${(Number(selectedLead?.budgetMin || 300000) / 100000).toFixed(0)}L – ₹${(Number(selectedLead?.budgetMax || 600000) / 100000).toFixed(0)}L`
+        : `₹${(Number(budget || 500000) / 100000).toFixed(0)}L`);
+    const feeMin = Number(school.minFeeAnnual || school.annualFeeMin || 0);
+    const feeMax = Number(school.maxFeeAnnual || school.annualFeeMax || 0);
+    const feeStr = feeMin && feeMax ? `₹${(feeMin / 100000).toFixed(2)}L - ₹${(feeMax / 100000).toFixed(2)}L` : (school.annualFee || 'On Request');
+    const msg = `Hello ${parentName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${studentName} (Class ${classNum} – ${leadBoard})* within your budget of *${budgetRange}*, our counselling team has shortlisted the following boarding schools for admission:\n\n*Recommended Schools & Fee Structure*\n1. ${school.name} – ${feeStr}\n\nOur team has carefully shortlisted these options to help you find a suitable school for ${studentName}.\n\nPlease reply with:\n*1* – Get school brochure & campus details\n*2* – Book a free Online Zoom Counselling session\n*3* – Schedule an Offline Campus Visit\n\nReply with the school name or number (1, 2, or 3) to proceed!`;
     const targetPhone = String(selectedLead?.whatsappNumber || selectedLead?.parentPhone || '').replace(/\D/g, '').slice(-10);
     const fallbackUrl = targetPhone ? `https://wa.me/91${targetPhone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
 
@@ -1327,15 +1338,26 @@ export function AIView({
         const sId = getSchoolId(m, idx);
         return { ...(m.school || m), id: sId, matchScore: m.matchScore ?? m.score ?? 0 };
       })
-      .filter((s: any) => compareIds.includes(s.id));
+      .filter((s: any) => compareIds.includes(s.id))
+      .slice(0, 4);
 
-    let msg = `Hello ${parentName}! Based on your admission requirements for *${studentName}*, here is our curated recommendation of ${selectedSchools.length} top boarding schools:\n\n`;
-    selectedSchools.forEach((s: any, idx: number) => {
-      const minFee = Number(s.minFeeAnnual || s.annualFeeMin || 0).toLocaleString('en-IN');
-      const maxFee = Number(s.maxFeeAnnual || s.annualFeeMax || 0).toLocaleString('en-IN');
-      msg += `${idx + 1}. *${s.name}*\n   • Location: ${s.city || city}, ${s.state || 'Uttarakhand'} | ${s.board || board}\n   • Annual Fee: ₹${minFee} - ₹${maxFee}\n   • Match Score: ${Math.round(Number(s.matchScore || 90))}%\n\n`;
-    });
-    msg += `Please reply with the school name or number to receive the full brochure, fee breakdown, or schedule a campus visit.\n\nWarm regards,\n*BoardingEdu Admissions Team*`;
+    const rawGrade = String(selectedLead?.admissionClass || selectedLead?.applyingForGrade || selectedLead?.classGrade || '6').trim();
+    const classNum = rawGrade.replace(/^class\s*/i, '');
+    const leadBoard = selectedLead?.board || selectedLead?.preferredBoard || board || 'CBSE';
+    const budgetRange =
+      selectedLead?.annualBudget ||
+      (selectedLead?.budgetMin || selectedLead?.budgetMax
+        ? `₹${(Number(selectedLead?.budgetMin || 300000) / 100000).toFixed(0)}L – ₹${(Number(selectedLead?.budgetMax || 600000) / 100000).toFixed(0)}L`
+        : `₹${(Number(budget || 500000) / 100000).toFixed(0)}L`);
+
+    const schoolLines = selectedSchools.map((s: any, idx: number) => {
+      const feeMin = Number(s.minFeeAnnual || s.annualFeeMin || 0);
+      const feeMax = Number(s.maxFeeAnnual || s.annualFeeMax || 0);
+      const feeStr = feeMin && feeMax ? `₹${(feeMin / 100000).toFixed(2)}L - ₹${(feeMax / 100000).toFixed(2)}L` : (s.annualFee || 'On Request');
+      return `${idx + 1}. ${s.name} – ${feeStr}`;
+    }).join('\n');
+
+    const msg = `Hello ${parentName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${studentName} (Class ${classNum} – ${leadBoard})* within your budget of *${budgetRange}*, our counselling team has shortlisted the following boarding schools for admission:\n\n*Recommended Schools & Fee Structure*\n${schoolLines}\n\nOur team has carefully shortlisted these options to help you find a suitable school for ${studentName}.\n\nPlease reply with:\n*1* – Get school brochure & campus details\n*2* – Book a free Online Zoom Counselling session\n*3* – Schedule an Offline Campus Visit\n\nReply with the school name or number (1, 2, or 3) to proceed!`;
 
     const targetPhone = String(selectedLead?.whatsappNumber || selectedLead?.parentPhone || '').replace(/\D/g, '').slice(-10);
     const fallbackUrl = targetPhone ? `https://wa.me/91${targetPhone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
@@ -1902,13 +1924,78 @@ const SMART_TEMPLATE_PRESETS = [
   },
 ];
 
+const DEFAULT_FIRST_MESSAGE_TEMPLATE = `Hello {{Parent_Name}}! Welcome to *BoardingEdu*
+
+Thank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.
+
+Based on your requirements for *{{Student_Name}} (Class {{Class}} – {{Board}})* within your budget of *{{Budget_Range}}*, our counselling team has shortlisted the following boarding schools for admission:
+
+*Recommended Schools & Fee Structure*
+1. {{School_1_Name}} – {{School_1_Fee}}
+2. {{School_2_Name}} – {{School_2_Fee}}
+3. {{School_3_Name}} – {{School_3_Fee}}
+4. {{School_4_Name}} – {{School_4_Fee}}
+
+Our team has carefully shortlisted these options to help you find a suitable school for {{Student_Name}}.
+
+Please reply with:
+*1* – Get school brochure & campus details
+*2* – Book a free Online Zoom Counselling session
+*3* – Schedule an Offline Campus Visit
+
+Reply with the school name or number (1, 2, or 3) to proceed!`;
+
+const DEFAULT_AUTO_CHAT_FLOWS = [
+  {
+    id: 'opt1_brochure',
+    name: 'Option 1 — School Brochure & Campus Details',
+    trigger: 'Parent replies "1", "brochure", "campus details", "prospectus", or "fee details"',
+    body: 'Hello {{Parent_Name}}! Here are the Brochure & Campus Details for {{Student_Name}} (Board, Annual Fee, AC Hostels, Pure Veg & Non-Veg Dining, Sports Complex, 24/7 Medical Care). Reply 2 to book a free Online Zoom Counselling session or 3 to schedule an Offline Campus Visit!',
+  },
+  {
+    id: 'opt2_zoom',
+    name: 'Option 2 — Free Online Zoom Counselling Session',
+    trigger: 'Parent replies "2", "zoom", "online counselling", "online session", or "video call"',
+    body: 'Great choice, {{Parent_Name}}! We would love to schedule your Free Online Zoom Counselling Session for {{Student_Name}} (Class {{Class}} – {{Board}}). Please reply with your preferred Date & Time (e.g., "Tomorrow 4 PM" or "Saturday 11 AM"). Our senior counsellor will share the Zoom link immediately!',
+  },
+  {
+    id: 'opt3_offline',
+    name: 'Option 3 — Offline Campus Visit Scheduling',
+    trigger: 'Parent replies "3", "offline visit", "campus visit", or "visit school"',
+    body: 'Wonderful, {{Parent_Name}}! We will gladly arrange your Offline Campus Visit for {{Student_Name}} at {{School_Name}}. Please reply with your preferred Visit Date & Time (e.g., "This Saturday 11 AM"). Once confirmed, we will send your Campus Gate Pass, full address, and school coordinator contact!',
+  },
+  {
+    id: 'budget_matcher',
+    name: 'Budget & City Smart School Matcher',
+    trigger: 'Parent mentions budget or city/state (e.g. "8 Lakh in Delhi", "5 to 6 Lakh", "Dehradun")',
+    body: 'Here are the top verified boarding schools matching your {{Budget_Range}} budget in {{Preferred_Location}} with Board & Annual Fee details. Reply with the School Number (1–10) or School Name to get full details!',
+  },
+  {
+    id: 'school_shortlist',
+    name: 'School Selection & Shortlist Confirmation',
+    trigger: 'Parent replies with a School Name or Number (e.g. "Kasiga School", "first school", "2")',
+    body: 'Great choice! {{School_Name}} ({{City}}, {{Board}} | Annual Fee: {{School_Fee}}) has been shortlisted for {{Student_Name}}. Would you like to book an ONLINE Zoom Tour or an OFFLINE Campus Visit?',
+  },
+  {
+    id: 'post_visit_fee',
+    name: 'Post-Visit Fee & Installment Plan Options',
+    trigger: 'After campus/online visit completes — Parent replies "FULL" or "INSTALLMENT"',
+    body: 'Thank you for attending the visit of {{School_Name}}! To block {{Student_Name}}\'s Class {{Class}} seat (Annual Fee: {{School_Fee}}), reply FULL for One-Time Payment (5% early-bird discount) or INSTALLMENT for Easy Installments.',
+  },
+  {
+    id: 'admission_confirm',
+    name: 'Admission Seat Confirmation & Digital Receipt',
+    trigger: 'Parent confirms fee payment — replies "paid", "payment done", or "receipt"',
+    body: 'Congratulations, {{Parent_Name}}! We have received your fee payment for {{School_Name}} (Class {{Class}}). Your child\'s seat is officially confirmed with Admission ID & Official Digital Receipt link.',
+  },
+];
+
 export function WhatsAppView({
   onShowToast,
 }: {
   onShowToast: (m: string, t?: 'success' | 'danger' | 'warning') => void;
 }) {
   const [templates, setTemplates] = useState<any[]>([]);
-  const [logs, setLogs] = useState<any[]>([]);
   const [showNewTpl, setShowNewTpl] = useState(false);
   const [tplName, setTplName] = useState('');
   const [tplBody, setTplBody] = useState(
@@ -1919,21 +2006,146 @@ export function WhatsAppView({
   const [selectedTemplate, setSelectedTemplate] = useState<any | null>(null);
   const [showPresetDropdown, setShowPresetDropdown] = useState(false);
 
+  // Standard First Message edit state
+  const [firstMsgTemplate, setFirstMsgTemplate] = useState<string>(DEFAULT_FIRST_MESSAGE_TEMPLATE);
+  const [isEditingFirstMsg, setIsEditingFirstMsg] = useState(false);
+  const [firstMsgDraft, setFirstMsgDraft] = useState<string>(DEFAULT_FIRST_MESSAGE_TEMPLATE);
+  const [savingFirstMsg, setSavingFirstMsg] = useState(false);
+
+  // Edit Manual Template modal state
+  const [editingManualTpl, setEditingManualTpl] = useState<any | null>(null);
+  const [editManualName, setEditManualName] = useState('');
+  const [editManualBody, setEditManualBody] = useState('');
+  const [savingManualEdit, setSavingManualEdit] = useState(false);
+
+  // Section 2 Automated Chat Templates state & editor
+  const [autoChatFlows, setAutoChatFlows] = useState<typeof DEFAULT_AUTO_CHAT_FLOWS>(DEFAULT_AUTO_CHAT_FLOWS);
+  const [editingAutoIdx, setEditingAutoIdx] = useState<number | null>(null);
+  const [editAutoName, setEditAutoName] = useState('');
+  const [editAutoTrigger, setEditAutoTrigger] = useState('');
+  const [editAutoBody, setEditAutoBody] = useState('');
+  const [savingAutoEdit, setSavingAutoEdit] = useState(false);
+
   const [showBotModal, setShowBotModal] = useState(false);
   const [botStatus, setBotStatus] = useState<any>({ isConnected: false });
 
   const loadWaData = async () => {
     try {
-      const [tRes, lRes, bRes] = await Promise.all([
+      const [tRes, bRes, firstRes, autoRes] = await Promise.all([
         apiCall('/whatsapp-templates').catch(() => ({ templates: [] })),
-        apiCall('/whatsapp/log').catch(() => ({ logs: [] })),
         apiCall('/whatsapp/bot/status?init=false').catch(() => ({ isConnected: false })),
+        apiCall('/settings/wa_first_message_template').catch(() => null),
+        apiCall('/settings/wa_auto_chat_templates').catch(() => null),
       ]);
       setTemplates(tRes?.templates || tRes?.data?.templates || []);
-      setLogs(lRes?.logs || lRes?.items || lRes?.data || []);
       setBotStatus(bRes?.data || bRes || { isConnected: false });
+      const savedFirst = firstRes?.value || firstRes?.data?.value;
+      if (typeof savedFirst === 'string' && savedFirst.trim()) {
+        setFirstMsgTemplate(savedFirst);
+        setFirstMsgDraft(savedFirst);
+      }
+      const savedAuto = autoRes?.value || autoRes?.data?.value;
+      if (Array.isArray(savedAuto) && savedAuto.length > 0) {
+        setAutoChatFlows(savedAuto);
+      }
     } catch {
       // ignore
+    }
+  };
+
+  const handleSaveFirstMsgTemplate = async () => {
+    if (!firstMsgDraft.trim()) {
+      onShowToast('First message template cannot be empty.', 'warning');
+      return;
+    }
+    setSavingFirstMsg(true);
+    try {
+      await apiCall('/settings/wa_first_message_template', 'PUT', {
+        value: firstMsgDraft.trim(),
+        category: 'whatsapp',
+        description: 'Standard First Message Template for Lead Submit & School Recommendations',
+      });
+      setFirstMsgTemplate(firstMsgDraft.trim());
+      setIsEditingFirstMsg(false);
+      onShowToast('Standard First Message Template saved!', 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to save First Message template.', 'danger');
+    } finally {
+      setSavingFirstMsg(false);
+    }
+  };
+
+  const handleOpenEditManualTpl = (t: any) => {
+    setEditingManualTpl(t);
+    setEditManualName(t.name || t.title || '');
+    setEditManualBody(t.content || t.body || t.templateText || '');
+  };
+
+  const handleSaveManualEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingManualTpl) return;
+    if (!editManualName.trim() || !editManualBody.trim()) {
+      onShowToast('Template name and body are required.', 'warning');
+      return;
+    }
+    setSavingManualEdit(true);
+    try {
+      const targetId = editingManualTpl.id || editingManualTpl.templateKey;
+      await apiCall(`/whatsapp/templates/${targetId}`, 'PUT', {
+        name: editManualName.trim(),
+        body: editManualBody.trim(),
+      });
+      onShowToast('Template updated successfully!', 'success');
+      setEditingManualTpl(null);
+      setSelectedTemplate(null);
+      loadWaData();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to update template.', 'danger');
+    } finally {
+      setSavingManualEdit(false);
+    }
+  };
+
+  const handleOpenEditAutoFlow = (idx: number) => {
+    const item = autoChatFlows[idx];
+    if (!item) return;
+    setEditingAutoIdx(idx);
+    setEditAutoName(item.name);
+    setEditAutoTrigger(item.trigger);
+    setEditAutoBody(item.body);
+  };
+
+  const handleSaveAutoEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (editingAutoIdx === null) return;
+    if (!editAutoName.trim() || !editAutoBody.trim()) {
+      onShowToast('Template name and reply body are required.', 'warning');
+      return;
+    }
+    setSavingAutoEdit(true);
+    try {
+      const updatedList = autoChatFlows.map((item, idx) =>
+        idx === editingAutoIdx
+          ? {
+              ...item,
+              name: editAutoName.trim(),
+              trigger: editAutoTrigger.trim() || item.trigger,
+              body: editAutoBody.trim(),
+            }
+          : item
+      );
+      await apiCall('/settings/wa_auto_chat_templates', 'PUT', {
+        value: updatedList,
+        category: 'whatsapp',
+        description: 'Automated WhatsApp Bot Smart Reply Templates',
+      });
+      setAutoChatFlows(updatedList);
+      setEditingAutoIdx(null);
+      onShowToast('Automated chat template updated!', 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to save automated chat template.', 'danger');
+    } finally {
+      setSavingAutoEdit(false);
     }
   };
 
@@ -1943,7 +2155,7 @@ export function WhatsAppView({
       apiCall('/whatsapp/bot/status?init=false')
         .then((res) => setBotStatus(res?.data || res))
         .catch(() => {});
-    }, 6000);
+    }, 8000);
     return () => clearInterval(interval);
   }, []);
 
@@ -2087,12 +2299,13 @@ export function WhatsAppView({
         onShowToast={onShowToast}
       />
 
+      {/* SECTION 1: FIRST MESSAGE & MANUAL WHATSAPP TEMPLATES */}
       <div className="card">
         <div className="card-header" style={{ flexWrap: 'wrap', gap: '10px' }}>
           <div>
-            <h3 className="card-title"><CrmIcon name="smartphone" size={16} /> WhatsApp Templates &amp; 3-Layer Activity Centre</h3>
+            <h3 className="card-title"><CrmIcon name="smartphone" size={16} /> Section 1: First Message &amp; Manual Templates</h3>
             <span className="card-subtitle">
-              Type even a half name (e.g. &ldquo;camp&rdquo;, &ldquo;fol&rdquo;, &ldquo;short&rdquo;, &ldquo;admi&rdquo;) to get instant full template suggestions
+              Standard First Message auto-used on Lead Submit &amp; School Selection (works with both connected WhatsApp Bot &amp; direct wa.me)
             </span>
           </div>
           <button
@@ -2105,6 +2318,117 @@ export function WhatsAppView({
           >
             <CrmIcon name="plus" size={16} /> New Template
           </button>
+        </div>
+
+        {/* Standard First Message Format Preview Box */}
+        <div
+          style={{
+            background: 'linear-gradient(135deg, #F0FDF4 0%, #EFF6FF 100%)',
+            border: '1.5px solid #86EFAC',
+            borderRadius: '12px',
+            padding: '14px 16px',
+            marginBottom: '16px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: '14px', color: '#0F172A' }}>
+                Standard First Message Format (Lead Submit &amp; School Recommendation)
+              </strong>
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 800,
+                  background: '#16A34A',
+                  color: '#FFFFFF',
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                }}
+              >
+                ACTIVE DEFAULT (BOT + WA.ME)
+              </span>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {!isEditingFirstMsg ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => {
+                      setFirstMsgDraft(firstMsgTemplate);
+                      setIsEditingFirstMsg(true);
+                    }}
+                  >
+                    Edit Template
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-success"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(firstMsgTemplate).catch(() => {});
+                      onShowToast('Standard First Message Template copied!', 'success');
+                    }}
+                  >
+                    Copy First Message Template
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-success"
+                    disabled={savingFirstMsg}
+                    onClick={handleSaveFirstMsgTemplate}
+                  >
+                    {savingFirstMsg ? 'Saving...' : 'Save Template'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    onClick={() => setFirstMsgDraft(DEFAULT_FIRST_MESSAGE_TEMPLATE)}
+                  >
+                    Reset Default
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    onClick={() => setIsEditingFirstMsg(false)}
+                  >
+                    Cancel
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+          {isEditingFirstMsg ? (
+            <textarea
+              className="form-control"
+              rows={13}
+              value={firstMsgDraft}
+              onChange={(e) => setFirstMsgDraft(e.target.value)}
+              style={{
+                fontSize: '12.5px',
+                lineHeight: 1.55,
+                fontFamily: 'inherit',
+                background: '#FFFFFF',
+              }}
+            />
+          ) : (
+            <div
+              style={{
+                background: '#FFFFFF',
+                border: '1px solid #CBD5E1',
+                borderRadius: '8px',
+                padding: '12px 14px',
+                fontSize: '12.5px',
+                color: '#1E293B',
+                lineHeight: 1.55,
+                whiteSpace: 'pre-wrap',
+              }}
+            >
+              {firstMsgTemplate}
+            </div>
+          )}
         </div>
 
         {/* Smart Half-Name Template Search & Live Autocomplete Suggestions */}
@@ -2283,18 +2607,30 @@ export function WhatsAppView({
                     </td>
                     <td>{t.content || t.body || t.templateText}</td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const txt = t.content || t.body || t.templateText || '';
-                          navigator.clipboard?.writeText(txt).catch(() => {});
-                          onShowToast(`Copied "${t.name || t.title}"!`, 'success');
-                        }}
-                      >
-                        Copy
-                      </button>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'nowrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenEditManualTpl(t);
+                          }}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const txt = t.content || t.body || t.templateText || '';
+                            navigator.clipboard?.writeText(txt).catch(() => {});
+                            onShowToast(`Copied "${t.name || t.title}"!`, 'success');
+                          }}
+                        >
+                          Copy
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -2341,19 +2677,32 @@ export function WhatsAppView({
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
                     <strong style={{ fontSize: '13px', color: '#0F172A' }}>{t.name || t.title}</strong>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-outline"
-                      style={{ padding: '4px 10px', fontSize: '11.5px', flexShrink: 0 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const txt = t.content || t.body || t.templateText || '';
-                        navigator.clipboard?.writeText(txt).catch(() => {});
-                        onShowToast(`Copied "${t.name || t.title}"!`, 'success');
-                      }}
-                    >
-                      Copy
-                    </button>
+                    <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        style={{ padding: '4px 10px', fontSize: '11.5px' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenEditManualTpl(t);
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        style={{ padding: '4px 10px', fontSize: '11.5px' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const txt = t.content || t.body || t.templateText || '';
+                          navigator.clipboard?.writeText(txt).catch(() => {});
+                          onShowToast(`Copied "${t.name || t.title}"!`, 'success');
+                        }}
+                      >
+                        Copy
+                      </button>
+                    </div>
                   </div>
                   <div style={{ fontSize: '12px', color: '#475569', lineHeight: 1.45, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                     {t.content || t.body || t.templateText}
@@ -2365,24 +2714,196 @@ export function WhatsAppView({
         </div>
       </div>
 
+      {/* SECTION 2: AUTOMATED WHATSAPP BOT CHAT TEMPLATES (PROBABILITY-BASED SMART REPLIES) */}
       <div className="card">
-        <div className="card-header">
-          <h3 className="card-title"><CrmIcon name="clipboard" size={16} /> Recent Logged WhatsApp Dispatches ({logs.length})</h3>
+        <div className="card-header" style={{ flexWrap: 'wrap', gap: '10px' }}>
+          <div>
+            <h3 className="card-title">
+              <CrmIcon name="sparkles" size={16} color="#2563EB" /> Section 2: Automated Chat Templates (Probability-Based Smart Replies)
+            </h3>
+            <span className="card-subtitle">
+              Automatic WhatsApp Bot responses triggered by parent replies (Option 1, 2, 3, school names, budget, or payment intent)
+            </span>
+          </div>
+          <span
+            style={{
+              fontSize: '11px',
+              fontWeight: 800,
+              background: '#EFF6FF',
+              color: '#1D4ED8',
+              border: '1px solid #BFDBFE',
+              padding: '4px 10px',
+              borderRadius: '999px',
+            }}
+          >
+            7 SMART AUTO-CHAT FLOWS ACTIVE
+          </span>
         </div>
-        <div style={{ maxHeight: '260px', overflowY: 'auto', fontSize: '12.5px' }}>
-          {logs.length === 0 ? (
-            <div style={{ color: '#64748B' }}>No WhatsApp messages logged yet.</div>
-          ) : (
-            logs.slice(0, 20).map((lg: any, i: number) => (
-              <div key={lg.id || i} style={{ padding: '8px 0', borderBottom: '1px solid #F1F5F9' }}>
-                <strong>{lg.recipientPhone || lg.phone || 'Parent'}</strong> &bull;{' '}
-                <span className="badge badge-success">{lg.status || 'sent'}</span>
-                <div style={{ color: '#475569', marginTop: '2px' }}>{lg.message}</div>
-              </div>
-            ))
-          )}
+
+        <div className="table-container">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th style={{ width: '24%' }}>Auto-Chat Template Name</th>
+                <th style={{ width: '24%' }}>Trigger / Parent Probability Match</th>
+                <th>Automated Reply Preview</th>
+                <th style={{ width: '135px' }}>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {autoChatFlows.map((flow, idx) => (
+                <tr key={flow.id || idx}>
+                  <td>
+                    <strong style={{ color: '#0F172A' }}>{flow.name}</strong>
+                  </td>
+                  <td>
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        fontSize: '11.5px',
+                        background: '#F1F5F9',
+                        color: '#334155',
+                        border: '1px solid #CBD5E1',
+                        padding: '4px 8px',
+                        borderRadius: '6px',
+                        lineHeight: 1.4,
+                      }}
+                    >
+                      {flow.trigger}
+                    </span>
+                  </td>
+                  <td style={{ fontSize: '12.5px', color: '#334155', lineHeight: 1.5 }}>{flow.body}</td>
+                  <td>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'nowrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() => handleOpenEditAutoFlow(idx)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(flow.body).catch(() => {});
+                          onShowToast(`Copied "${flow.name}"!`, 'success');
+                        }}
+                      >
+                        Copy
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
+
+      {/* Edit Saved Manual Template Modal */}
+      {editingManualTpl && (
+        <div className="modal-overlay" onClick={() => setEditingManualTpl(null)}>
+          <div className="modal-content" style={{ maxWidth: '540px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 style={{ fontSize: '15px', fontWeight: 800 }}>Edit WhatsApp Template</h3>
+              <button type="button" className="btn btn-sm btn-outline" onClick={() => setEditingManualTpl(null)}>
+                <CrmIcon name="x" size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveManualEdit}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label className="form-label">Template Name *</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    required
+                    value={editManualName}
+                    onChange={(e) => setEditManualName(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Template Body *</label>
+                  <textarea
+                    className="form-control"
+                    rows={6}
+                    required
+                    value={editManualBody}
+                    onChange={(e) => setEditManualBody(e.target.value)}
+                  />
+                  <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
+                    Placeholders: {'{parent_name}'}, {'{student_name}'}, {'{class_grade}'}, {'{board}'}, {'{school_name}'}, {'{lead_id}'}
+                  </div>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-outline" onClick={() => setEditingManualTpl(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingManualEdit}>
+                  {savingManualEdit ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Automated Chat Template Modal */}
+      {editingAutoIdx !== null && (
+        <div className="modal-overlay" onClick={() => setEditingAutoIdx(null)}>
+          <div className="modal-content" style={{ maxWidth: '560px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 style={{ fontSize: '15px', fontWeight: 800 }}>Edit Automated Chat Template</h3>
+              <button type="button" className="btn btn-sm btn-outline" onClick={() => setEditingAutoIdx(null)}>
+                <CrmIcon name="x" size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveAutoEdit}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label className="form-label">Auto-Chat Template Name *</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    required
+                    value={editAutoName}
+                    onChange={(e) => setEditAutoName(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Trigger / Parent Probability Match</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={editAutoTrigger}
+                    onChange={(e) => setEditAutoTrigger(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Automated Reply Message *</label>
+                  <textarea
+                    className="form-control"
+                    rows={6}
+                    required
+                    value={editAutoBody}
+                    onChange={(e) => setEditAutoBody(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-outline" onClick={() => setEditingAutoIdx(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingAutoEdit}>
+                  {savingAutoEdit ? 'Saving...' : 'Save Auto-Chat Template'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {showNewTpl && (
         <div className="modal-overlay" onClick={() => setShowNewTpl(false)}>

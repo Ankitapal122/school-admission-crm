@@ -49,6 +49,8 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
   private pairingTimer: NodeJS.Timeout | null = null;
   // Strict idempotency / deduplication caches (prevents duplicate welcomes & replay loops)
   private processedMessageIds = new Map<string, number>();
+  private recentlySentBotMsgIds = new Set<string>();
+  private missedFollowUpSentIds = new Set<string>();
   private welcomeSentCooldownByKey = new Map<string, number>();
   private conversationStateByJid = new Map<
     string,
@@ -360,7 +362,6 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             }
           }
           for (const msg of m.messages) {
-            if (msg.key.fromMe) continue;
             const remoteJid = msg.key.remoteJid;
             if (!remoteJid || remoteJid === 'status@broadcast' || remoteJid.endsWith('@g.us')) continue;
 
@@ -374,12 +375,6 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
               this.processedMessageIds.set(msgId, nowMs);
             }
 
-            // Skip stale messages older than 2 minutes (prevents reconnect replay)
-            const msgTsSec = Number((msg as any).messageTimestamp || 0);
-            if (msgTsSec > 0 && nowMs / 1000 - msgTsSec > 120) {
-              continue;
-            }
-
             const messageContent =
               (msg.message as any)?.ephemeralMessage?.message ||
               (msg.message as any)?.viewOnceMessage?.message ||
@@ -391,9 +386,32 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
               messageContent?.imageMessage?.caption ||
               '';
 
-            this.logger.log(`📥 WhatsApp message received from ${remoteJid}: "${text}"`);
             if (!text.trim()) continue;
 
+            // Check age: if message arrived while server was briefly offline (> 2 min, < 24h), still archive it to DB without triggering duplicate bot auto-reply!
+            const msgTsSec = Number((msg as any).messageTimestamp || 0);
+            const ageSec = msgTsSec > 0 ? nowMs / 1000 - msgTsSec : 0;
+
+            // If Admin/Manager/Counsellor sent a manual message from their connected phone, record it too!
+            if (msg.key.fromMe) {
+              if (msgId && this.recentlySentBotMsgIds.has(msgId)) {
+                continue; // Already logged by bot/CRM send
+              }
+              if (ageSec <= 86400) {
+                await this.recordManualPhoneOutbound(remoteJid, text.trim());
+              }
+              continue;
+            }
+
+            if (ageSec > 120) {
+              // Older than 2 min: silently archive parent's message to lifetime chat log without sending a stale auto-reply
+              if (ageSec <= 86400) {
+                await this.recordManualPhoneInbound(remoteJid, text.trim());
+              }
+              continue;
+            }
+
+            this.logger.log(`📥 WhatsApp message received from ${remoteJid}: "${text}"`);
             await this.handleIncomingParentMessage(remoteJid, text.trim());
           }
         } catch (err: any) {
@@ -902,15 +920,20 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     text: string,
     dryRun = false,
   ): Promise<string | null> {
+    let lead: any = null;
+    let cleanPhone = '';
+
     const dispatchReply = async (replyText: string): Promise<string> => {
       if (!dryRun) {
         await this.sendAutomatedResponse(remoteJid, replyText);
+        if (lead?.id) {
+          await this.recordWhatsappChatLog(lead, cleanPhone, 'outbound', replyText);
+        }
       }
       return replyText;
     };
 
     // 0. Resolve phone number from remoteJid (handles both @s.whatsapp.net and multi-device @lid)
-    let cleanPhone = '';
     const rawId = remoteJid.split('@')[0];
 
     if (this.lidToPhoneMap.has(remoteJid)) {
@@ -938,7 +961,6 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(`Incoming WhatsApp message from ${cleanPhone} (JID: ${remoteJid}): "${text}"`);
 
     // 1. Look up Lead in database
-    let lead: any = null;
     try {
       lead = await this.prisma.lead.findFirst({
         where: {
@@ -963,6 +985,11 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`Database lead lookup error: ${err.message}`);
     }
 
+    // Record EVERY incoming parent reply into WhatsappLog for full chat history
+    if (!dryRun && lead?.id && text.trim()) {
+      await this.recordWhatsappChatLog(lead, cleanPhone, 'inbound', text.trim());
+    }
+
     const parentName = lead?.fatherName || lead?.parentName || 'Parent';
     const studentName = lead?.studentName || 'Student';
     const rawGrade = String(lead?.admissionClass || lead?.applyingForGrade || '2').trim();
@@ -976,6 +1003,87 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
 
     const lowerText = text.toLowerCase().trim();
     const convState = this.conversationStateByJid.get(remoteJid);
+
+    // =========================================================================
+    // FIRST-MESSAGE OPTION 1 / 2 / 3 PROBABILITY-BASED AUTO-CHAT HANDLER
+    // (Handles replies after Lead Submit / Recommended Schools First Message)
+    // =========================================================================
+    const isFirstMsgContext = !convState || convState.stage === 'SCHOOLS_SHARED' || convState.stage === 'AWAITING_YES_FOR_SCHOOLS';
+    const wantsOption1Brochure =
+      (isFirstMsgContext && /^(1|option\s*1)$/i.test(lowerText)) ||
+      /\b(brochure|prospectus|campus details|school details|fee details)\b/i.test(lowerText);
+    const wantsOption2Zoom =
+      (isFirstMsgContext && /^(2|option\s*2)$/i.test(lowerText)) ||
+      /\b(zoom|online counselling|online counseling|online session|video call|google meet)\b/i.test(lowerText);
+    const wantsOption3Offline =
+      (isFirstMsgContext && /^(3|option\s*3)$/i.test(lowerText)) ||
+      /\b(offline visit|offline campus|campus visit|physical visit|visit school|visit campus)\b/i.test(lowerText);
+
+    if (wantsOption1Brochure) {
+      const targetSchools = sortedShortlists.slice(0, 4).map((sl: any) => sl.school).filter(Boolean);
+      const brochureLines = targetSchools.length > 0
+        ? targetSchools.map((s: any, idx: number) => {
+            const feeMin = Number(s.minFeeAnnual || 0);
+            const feeMax = Number(s.maxFeeAnnual || feeMin);
+            const feeTxt = feeMin ? `₹${(feeMin / 100000).toFixed(2)}L - ₹${(feeMax / 100000).toFixed(2)}L / yr` : 'On Request';
+            return `*${idx + 1}. ${s.name}* (${s.city || ''}${s.state ? `, ${s.state}` : ''})\n   • Board: ${s.board || leadBoard} | Annual Fee: ${feeTxt}\n   • Facilities: AC Hostels, Pure Veg & Non-Veg Dining, Sports Complex, 24/7 Medical Care`;
+          }).join('\n\n')
+        : `*Top Shortlisted Boarding Schools for ${studentName} (${classGrade} – ${leadBoard})*\n   • AC Residential Hostels, Balanced Nutritionist Dining, International Sports Infrastructure & 24/7 Campus Security`;
+
+      this.conversationStateByJid.set(remoteJid, {
+        ...(convState || { updatedAt: Date.now() }),
+        stage: 'SCHOOLS_SHARED',
+        leadId: lead?.id || convState?.leadId,
+        updatedAt: Date.now(),
+      });
+
+      const reply =
+        `Hello ${parentName}! Here are the *Brochure & Campus Details* for *${studentName}*:\n\n` +
+        `${brochureLines}\n\n` +
+        `Would you like to take the next step?\n` +
+        `Reply *2* – Book a free Online Zoom Counselling session\n` +
+        `Reply *3* – Schedule an Offline Campus Visit\n\n` +
+        `Or reply with a specific *School Name* for its complete fee breakdown!`;
+      return await dispatchReply(reply);
+    }
+
+    if (wantsOption2Zoom) {
+      const topSchool = sortedShortlists[0]?.school;
+      this.conversationStateByJid.set(remoteJid, {
+        ...(convState || { updatedAt: Date.now() }),
+        stage: 'AWAITING_ONLINE_TIME',
+        visitMode: 'ONLINE',
+        leadId: lead?.id || convState?.leadId,
+        selectedSchoolId: topSchool?.id || convState?.selectedSchoolId,
+        selectedSchoolName: topSchool?.name || convState?.selectedSchoolName || 'Shortlisted Boarding Schools',
+        updatedAt: Date.now(),
+      });
+
+      const reply =
+        `Great choice, ${parentName}! 🎥 We would love to schedule your *Free Online Zoom Counselling Session* for *${studentName}* (${classGrade} – ${leadBoard}).\n\n` +
+        `Please reply with your preferred *Date & Time* (for example: *"Tomorrow 4 PM"* or *"Saturday 11 AM"*).\n\n` +
+        `Our senior counsellor *${counsellorName}* will immediately confirm your slot and share the Zoom meeting link here!`;
+      return await dispatchReply(reply);
+    }
+
+    if (wantsOption3Offline) {
+      const topSchool = sortedShortlists[0]?.school;
+      this.conversationStateByJid.set(remoteJid, {
+        ...(convState || { updatedAt: Date.now() }),
+        stage: 'AWAITING_ONLINE_TIME',
+        visitMode: 'OFFLINE',
+        leadId: lead?.id || convState?.leadId,
+        selectedSchoolId: topSchool?.id || convState?.selectedSchoolId,
+        selectedSchoolName: topSchool?.name || convState?.selectedSchoolName || 'Shortlisted Boarding School',
+        updatedAt: Date.now(),
+      });
+
+      const reply =
+        `Wonderful, ${parentName}! 🏫 We will gladly arrange your *Offline Campus Visit* for *${studentName}*${topSchool?.name ? ` at *${topSchool.name}* (${topSchool.city || ''})` : ''}.\n\n` +
+        `Please reply with your preferred *Visit Date & Time* (for example: *"This Saturday 11 AM"* or *"15 Dec 10:30 AM"*).\n\n` +
+        `Once confirmed, we will send your Campus Gate Pass, full address, and school coordinator contact details!`;
+      return await dispatchReply(reply);
+    }
 
     // =========================================================================
     // 7-STAGE AUTOMATED END-TO-END ADMISSION FLOW (English, CRM-Recorded)
@@ -2459,6 +2567,105 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  private async recordWhatsappChatLog(
+    lead: any,
+    cleanPhone: string,
+    direction: 'inbound' | 'outbound',
+    messageBody: string,
+  ) {
+    try {
+      if (!lead?.id || !messageBody?.trim()) return;
+      let actorId =
+        lead.assignedCounsellorId ||
+        lead.assignedManagerId ||
+        lead.createdById ||
+        null;
+      if (!actorId) {
+        const fallbackUser = await this.prisma.user.findFirst({
+          where: { isActive: true },
+          select: { id: true },
+        });
+        actorId = fallbackUser?.id || null;
+      }
+      if (!actorId) return;
+
+      const mobile = cleanPhone
+        ? (cleanPhone.length === 10 ? `+91${cleanPhone}` : cleanPhone)
+        : (lead.parentPhone || '');
+
+      await this.prisma.whatsappLog.create({
+        data: {
+          logId: `WA-${direction === 'inbound' ? 'IN' : 'OUT'}-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 900 + 100)}`,
+          leadId: lead.id,
+          direction,
+          recipientType: 'parent',
+          recipientMobile: mobile,
+          sentBy: actorId,
+          messageBody: messageBody.trim(),
+          status: direction === 'inbound' ? 'received' : 'sent',
+          sentAt: new Date(),
+        },
+      });
+    } catch (err: any) {
+      this.logger.warn(`Failed to save ${direction} WhatsApp chat log: ${err.message}`);
+    }
+  }
+
+  private async recordManualPhoneInbound(remoteJid: string, text: string) {
+    try {
+      const rawId = remoteJid.split('@')[0];
+      const cleanPhone = this.lidToPhoneMap.get(remoteJid) || rawId.replace(/\D/g, '').slice(-10);
+      if (!cleanPhone || cleanPhone.length < 7) return;
+      const lead = await this.prisma.lead.findFirst({
+        where: {
+          deletedAt: null,
+          OR: [
+            { parentPhone: { contains: cleanPhone } },
+            { alternateMobile: { contains: cleanPhone } },
+            { whatsappNumber: { contains: cleanPhone } },
+            { guardianMobile: { contains: cleanPhone } },
+          ],
+        },
+      });
+      if (!lead?.id) return;
+      await this.recordWhatsappChatLog(lead, cleanPhone, 'inbound', text);
+    } catch (err: any) {
+      this.logger.warn(`Silent inbound archive skipped: ${err.message}`);
+    }
+  }
+
+  private async recordManualPhoneOutbound(remoteJid: string, text: string) {
+    try {
+      const rawId = remoteJid.split('@')[0];
+      let cleanPhone = this.lidToPhoneMap.get(remoteJid) || rawId.replace(/\D/g, '').slice(-10);
+      if (remoteJid.endsWith('@lid') && !this.lidToPhoneMap.has(remoteJid)) {
+        const lidFile = path.join(this.authDir, `lid-mapping-${rawId}_reverse.json`);
+        if (fs.existsSync(lidFile)) {
+          try {
+            cleanPhone = fs.readFileSync(lidFile, 'utf8').trim().replace(/\D/g, '').slice(-10);
+            this.lidToPhoneMap.set(remoteJid, cleanPhone);
+          } catch {}
+        }
+      }
+      if (!cleanPhone || cleanPhone.length < 7) return;
+      const lead = await this.prisma.lead.findFirst({
+        where: {
+          deletedAt: null,
+          OR: [
+            { parentPhone: { contains: cleanPhone } },
+            { alternateMobile: { contains: cleanPhone } },
+            { whatsappNumber: { contains: cleanPhone } },
+            { guardianMobile: { contains: cleanPhone } },
+          ],
+        },
+      });
+      if (!lead?.id) return;
+      await this.recordWhatsappChatLog(lead, cleanPhone, 'outbound', text);
+    } catch (err: any) {
+      this.logger.warn(`Manual phone outbound chat log skipped: ${err.message}`);
+    }
+  }
+
   private async sendAutomatedResponse(remoteJid: string, text: string) {
     if (!this.sock || !this.isConnected) {
       this.logger.warn('Cannot send automated response: WhatsApp socket not connected.');
@@ -2468,7 +2675,11 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.sock.sendPresenceUpdate('composing', remoteJid);
       await new Promise((resolve) => setTimeout(resolve, 2000));
-      await this.sock.sendMessage(remoteJid, { text });
+      const sent = await this.sock.sendMessage(remoteJid, { text });
+      if (sent?.key?.id) {
+        if (this.recentlySentBotMsgIds.size > 500) this.recentlySentBotMsgIds.clear();
+        this.recentlySentBotMsgIds.add(sent.key.id);
+      }
       this.logger.log(`✅ Automated WhatsApp reply sent successfully to ${remoteJid}`);
     } catch (err: any) {
       this.logger.error(`Failed to send automated response: ${err.message}`);
@@ -2489,7 +2700,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         const upcomingTours = await this.prisma.schoolTour.findMany({
           where: {
             status: 'SCHEDULED',
-            tourType: 'ONLINE_ZOOM',
+            tourType: { in: ['ONLINE_ZOOM', 'VISIT_PHYSICAL', 'OFFLINE_CAMPUS', 'RESCHEDULED'] },
             scheduledAt: { gte: new Date(now.getTime() - 10 * 60 * 1000), lte: in65m },
           },
           include: { lead: true, school: true },
@@ -2501,6 +2712,11 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           const parentDisplay = tour.lead?.fatherName || tour.lead?.parentName || 'Parent';
           const studentDisplay = tour.lead?.studentName || 'Student';
           const schoolName = tour.schoolName || tour.school?.name || 'Partner School';
+          const isOffline =
+            tour.tourType === 'VISIT_PHYSICAL' ||
+            tour.tourType === 'OFFLINE_CAMPUS' ||
+            String(tour.postTourFeedback || '').toLowerCase().includes('offline');
+          const modeLabel = isOffline ? 'Offline Campus Visit' : 'Online School Visit (Google Meet / Zoom)';
           const timeLabel = tour.scheduledAt.toLocaleTimeString('en-IN', {
             hour: '2-digit',
             minute: '2-digit',
@@ -2512,11 +2728,13 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             try {
               await this.notifyManagersAndAdmins(tour.lead, {
                 type: 'zoom_tour_1h_alert',
-                title: `⏰ 1-Hour Reminder: Online School Visit (${timeLabel})`,
-                message: `Parent ${parentDisplay} (${studentDisplay}) has an Online School Visit for ${schoolName} at ${timeLabel} (in ${Math.max(1, diffMin)} mins).${
-                  tour.zoomMeetingUrl
+                title: `⏰ 1-Hour Reminder: ${modeLabel} (${timeLabel})`,
+                message: `Parent ${parentDisplay} (${studentDisplay}) has a ${modeLabel} for ${schoolName} at ${timeLabel} (in ${Math.max(1, diffMin)} mins).${
+                  !isOffline && tour.zoomMeetingUrl
                     ? ` Meeting Link: ${tour.zoomMeetingUrl}`
-                    : ' Please share the Google Meet / Zoom link with the parent!'
+                    : !isOffline
+                    ? ' Please share the Google Meet / Zoom link with the parent!'
+                    : ''
                 }`,
                 relatedEntityId: tour.id,
                 relatedEntityType: 'tour',
@@ -2527,7 +2745,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
                 where: { id: tour.id },
                 data: { managerAlert5mSent: true },
               });
-              this.logger.log(`✅ Sent 1-hour online visit reminder to Manager Dashboard for ${studentDisplay} (${timeLabel})`);
+              this.logger.log(`✅ Sent 1-hour ${modeLabel} reminder to Manager Dashboard for ${studentDisplay} (${timeLabel})`);
             } catch (err: any) {
               this.logger.warn(`Failed sending 1-hour manager reminder: ${err.message}`);
             }
@@ -2544,19 +2762,23 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           ) {
             const cleanPhone = tour.lead.parentPhone.replace(/\D/g, '').slice(-10);
             const parentJid = `91${cleanPhone}@s.whatsapp.net`;
-            const linkSection = tour.zoomMeetingUrl
+            const linkSection = isOffline
+              ? `\n📍 *School:* ${schoolName}\nPlease carry a valid ID proof for campus entry.\n`
+              : tour.zoomMeetingUrl
               ? `\n🔗 *Join Meeting Link:*\n${tour.zoomMeetingUrl}\n`
               : `\nOur Admission Manager will share your Google Meet / Zoom joining link shortly.\n`;
 
             const reminderMsg =
               `Hello ${parentDisplay}! 👋\n\n` +
-              `⏰ *Reminder:* Today is your *Online School Visit (Google Meet / Zoom)* for *${schoolName}* at *${timeLabel}* (in 1 hour)! 🎥🏫\n` +
+              `⏰ *Reminder:* Today is your *${modeLabel}* for *${schoolName}* at *${timeLabel}* (in 1 hour)! 🏫\n` +
               `${linkSection}\n` +
               `👤 *Student:* ${studentDisplay}\n` +
               `Please join on time. Looking forward to meeting you! 😊`;
 
             try {
-              await this.sock.sendMessage(parentJid, { text: reminderMsg });
+              const sent = await this.sock.sendMessage(parentJid, { text: reminderMsg });
+              if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
+              await this.recordWhatsappChatLog(tour.lead, cleanPhone, 'outbound', reminderMsg);
               await this.prisma.schoolTour.update({
                 where: { id: tour.id },
                 data: { reminder10mSent: true },
@@ -2564,6 +2786,71 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
               this.logger.log(`✅ Sent 1-hour automatic WhatsApp reminder to parent +91${cleanPhone}`);
             } catch (err: any) {
               this.logger.warn(`Failed sending 1-hour parent WhatsApp reminder: ${err.message}`);
+            }
+          }
+        }
+
+        // 3. MISSED MEETING / NO-SHOW AUTO FOLLOW-UP (15 to 90 mins AFTER scheduled time if still SCHEDULED)
+        const missedFrom = new Date(now.getTime() - 90 * 60 * 1000);
+        const missedTo = new Date(now.getTime() - 15 * 60 * 1000);
+        const missedTours = await this.prisma.schoolTour.findMany({
+          where: {
+            status: 'SCHEDULED',
+            scheduledAt: { gte: missedFrom, lte: missedTo },
+          },
+          include: { lead: true, school: true },
+        });
+
+        for (const mt of missedTours) {
+          if (this.missedFollowUpSentIds.has(mt.id)) continue;
+          this.missedFollowUpSentIds.add(mt.id);
+          if (this.missedFollowUpSentIds.size > 1000) this.missedFollowUpSentIds.clear();
+
+          const parentDisplay = mt.lead?.fatherName || mt.lead?.parentName || 'Parent';
+          const studentDisplay = mt.lead?.studentName || 'Student';
+          const schoolName = mt.schoolName || mt.school?.name || 'Partner School';
+          const isOffline =
+            mt.tourType === 'VISIT_PHYSICAL' ||
+            mt.tourType === 'OFFLINE_CAMPUS' ||
+            String(mt.postTourFeedback || '').toLowerCase().includes('offline');
+          const timeLabel = mt.scheduledAt.toLocaleTimeString('en-IN', {
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true,
+          });
+
+          // Notify Manager/Admin about No-Show so they can reschedule
+          await this.notifyManagersAndAdmins(mt.lead, {
+            type: 'tour_missed_noshow',
+            title: `⚠️ Missed ${isOffline ? 'Campus Visit' : 'Online Zoom'}: ${studentDisplay}`,
+            message: `Parent ${parentDisplay} did not join/complete the ${isOffline ? 'Offline Campus Visit' : 'Online Zoom Tour'} for ${schoolName} scheduled at ${timeLabel}. Auto WhatsApp follow-up sent to ask reason & reschedule.`,
+            relatedEntityId: mt.id,
+            relatedEntityType: 'tour',
+            link: `/tours`,
+          }).catch(() => {});
+
+          if (this.sock && this.isConnected && mt.lead?.parentPhone) {
+            const cleanPhone = mt.lead.parentPhone.replace(/\D/g, '').slice(-10);
+            const parentJid = `91${cleanPhone}@s.whatsapp.net`;
+            const followUpMsg = isOffline
+              ? `Hello ${parentDisplay}! 👋 We noticed you couldn't make it to your *Offline Campus Visit* at *${schoolName}* scheduled for *${timeLabel}*.\n\nCould you please share the reason? If you'd like to *RESCHEDULE* for another date & time or explore another school for *${studentDisplay}*, please reply with your preferred *Date & Time*! 😊`
+              : `Hello ${parentDisplay}! 👋 We noticed you couldn't join your *Online Zoom Counselling / Tour* for *${schoolName}* scheduled at *${timeLabel}* today.\n\nCould you please let us know the reason? If you'd like to *RESCHEDULE* for another convenient time (or check another school for *${studentDisplay}*), simply reply with your preferred *Date & Time*! 😊`;
+
+            try {
+              const sent = await this.sock.sendMessage(parentJid, { text: followUpMsg });
+              if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
+              await this.recordWhatsappChatLog(mt.lead, cleanPhone, 'outbound', followUpMsg);
+              this.conversationStateByJid.set(parentJid, {
+                stage: 'AWAITING_ONLINE_TIME',
+                visitMode: isOffline ? 'OFFLINE' : 'ONLINE',
+                leadId: mt.lead.id,
+                selectedSchoolId: mt.schoolId || undefined,
+                selectedSchoolName: schoolName,
+                updatedAt: Date.now(),
+              });
+              this.logger.log(`✅ Sent missed-meeting auto follow-up to parent +91${cleanPhone} for ${schoolName}`);
+            } catch (err: any) {
+              this.logger.warn(`Failed sending missed-meeting follow-up: ${err.message}`);
             }
           }
         }
@@ -3336,19 +3623,60 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
 
     const remoteJid = `91${cleanPhone}@s.whatsapp.net`;
     const parentName = lead.fatherName || lead.parentName || 'Parent';
-    const rawGrade = String(lead.applyingForGrade || (lead as any).admissionClass || '2').trim();
+    const studentName = lead.studentName || 'Student';
+    const rawGrade = String(lead.applyingForGrade || (lead as any).admissionClass || '6').trim();
+    const classNum = rawGrade.replace(/^class\s*/i, '');
     const classGrade = rawGrade.toLowerCase().startsWith('class') ? rawGrade : `Class ${rawGrade}`;
-    const minB = Number(lead.budgetMin || 500000);
+    const board = (lead as any).preferredBoard || (lead as any).board || 'CBSE';
+    const minB = Number(lead.budgetMin || 300000);
     const maxB = Number(lead.budgetMax || 600000);
-    const budgetText = `₹${(minB / 100000).toFixed(minB % 100000 === 0 ? 0 : 1)} Lakh – ₹${(maxB / 100000).toFixed(maxB % 100000 === 0 ? 0 : 1)} Lakh`;
+    const budgetText =
+      lead.annualBudget ||
+      `₹${(minB / 100000).toFixed(minB % 100000 === 0 ? 0 : 1)}L – ₹${(maxB / 100000).toFixed(maxB % 100000 === 0 ? 0 : 1)}L`;
+
+    // Fetch up to 4 matching schools for the standardized First Message
+    const locStr = String(lead.preferredLocation || lead.city || '').toLowerCase();
+    const allSchools = await this.prisma.school.findMany({
+      take: 60,
+      orderBy: { rating: 'desc' },
+    }).catch(() => []);
+    const matched = allSchools
+      .filter((s: any) => {
+        const c = String(s.city || '').toLowerCase();
+        const st = String(s.state || '').toLowerCase();
+        return !locStr || (c && locStr.includes(c)) || (st && locStr.includes(st));
+      })
+      .slice(0, 4);
+    const top4 = matched.length > 0 ? matched : allSchools.slice(0, 4);
+    const schoolLines =
+      top4.length > 0
+        ? top4
+            .map((s: any, idx: number) => {
+              const fMin = Number(s.minFeeAnnual || 0);
+              const fMax = Number(s.maxFeeAnnual || fMin);
+              const feeStr = fMin
+                ? `₹${(fMin / 100000).toFixed(2)}L - ₹${(fMax / 100000).toFixed(2)}L`
+                : 'On Request';
+              return `${idx + 1}. ${s.name} – ${feeStr}`;
+            })
+            .join('\n')
+        : '1. Top Verified Boarding Schools matching your profile';
 
     const welcomeMsg =
-      `Hello ${parentName}, 👋\n\n` +
-      `Welcome to *BoardingEdu Admission Desk*. We received your enquiry for *${classGrade}* admission with a budget of *${budgetText}*.\n\n` +
-      `Would you like me to send you the complete list of verified schools matching your budget right now? Reply *YES* to view options.`;
+      `Hello ${parentName}! Welcome to *BoardingEdu*\n\n` +
+      `Thank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\n` +
+      `Based on your requirements for *${studentName} (Class ${classNum} – ${board})* within your budget of *${budgetText}*, our counselling team has shortlisted the following boarding schools for admission:\n\n` +
+      `*Recommended Schools & Fee Structure*\n` +
+      `${schoolLines}\n\n` +
+      `Our team has carefully shortlisted these options to help you find a suitable school for ${studentName}.\n\n` +
+      `Please reply with:\n` +
+      `*1* – Get school brochure & campus details\n` +
+      `*2* – Book a free Online Zoom Counselling session\n` +
+      `*3* – Schedule an Offline Campus Visit\n\n` +
+      `Reply with the school name or number (1, 2, or 3) to proceed!`;
 
     this.conversationStateByJid.set(remoteJid, {
-      stage: 'AWAITING_YES_FOR_SCHOOLS',
+      stage: 'SCHOOLS_SHARED',
       leadId: lead.id,
       budgetMin: minB,
       budgetMax: maxB,

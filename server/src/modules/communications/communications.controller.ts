@@ -243,10 +243,44 @@ export class WhatsappController {
     return apiEnvelope(res, 'WhatsApp activity confirmed', res);
   }
 
-  @Roles('SUPER_ADMIN', 'SENIOR_MANAGER')
+  @Roles('SUPER_ADMIN')
   @Get('log')
-  async listLogs(@Req() req: any, @Query('lead_id') leadId?: string) {
-    const logs = await this.commService.getWhatsappLogs(req.user, leadId);
+  async listLogs(
+    @Req() req: any,
+    @Query('lead_id') leadId?: string,
+    @Query('staff_id') staffId?: string,
+  ) {
+    const logs = await this.commService.getWhatsappLogs(req.user, leadId, staffId);
+    return apiEnvelope(logs, undefined, { logs });
+  }
+
+  @Roles('SUPER_ADMIN')
+  @Get('chat-records/export-excel')
+  async exportParentChatExcel(
+    @Req() req: any,
+    @Res() res: Response,
+    @Query('lead_id') leadId?: string,
+    @Query('staff_id') staffId?: string,
+  ) {
+    const buffer = await this.commService.exportParentChatExcel(req.user, {
+      leadId,
+      staffId,
+    });
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="Parent_Communication_Key_Points.xlsx"',
+    );
+    res.send(buffer);
+  }
+
+  @Roles('SUPER_ADMIN')
+  @Get('chat-records/:leadId')
+  async getLifetimeLeadChat(@Req() req: any, @Param('leadId') leadId: string) {
+    const logs = await this.commService.getLifetimeLeadChat(req.user, leadId);
     return apiEnvelope(logs, undefined, { logs });
   }
 }

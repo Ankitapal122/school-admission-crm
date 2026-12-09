@@ -1930,6 +1930,7 @@ export class AdmissionsService {
         scheduledAt,
         zoomMeetingUrl,
         status: 'SCHEDULED',
+        postTourFeedback: body.rescheduleReason || body.notes || null,
       },
       include: { lead: true, school: true },
     });
