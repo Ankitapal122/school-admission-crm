@@ -1351,9 +1351,61 @@ function LeadDetailModal({
   const [pendingBlockMsg, setPendingBlockMsg] = useState<string | null>(null);
   const [returnReasonText, setReturnReasonText] = useState(lead.returnRemarks || '');
   const [manualSchoolName, setManualSchoolName] = useState('');
-  const [manualSchoolCity, setManualSchoolCity] = useState('Dehradun');
+  const [manualSchoolCity, setManualSchoolCity] = useState(lead.city || '');
   const [manualSchoolBoard, setManualSchoolBoard] = useState('CBSE');
   const [manualSchoolFee, setManualSchoolFee] = useState('450000');
+
+  // Strictly filter schools by the lead's selected preferred area/city/state
+  const leadPreferredAreaLabel = useMemo(() => {
+    return String(
+      lead.preferredLocation ||
+        lead.city ||
+        lead.state ||
+        lead.remarksJson?.state ||
+        ''
+    ).trim();
+  }, [lead]);
+
+  const areaMatchedSchools = useMemo(() => {
+    if (!leadPreferredAreaLabel) return schools;
+    const rawLoc = leadPreferredAreaLabel;
+    const parenMatch = rawLoc.match(/\(([^)]+)\)/);
+    const statesFromParen = parenMatch
+      ? parenMatch[1].split(/[,&]/).map((s) => s.trim().toLowerCase()).filter(Boolean)
+      : [];
+    const fallbackState = String(lead.state || lead.remarksJson?.state || '').trim().toLowerCase();
+    const states = statesFromParen.length > 0 ? statesFromParen : (fallbackState ? [fallbackState] : []);
+    const citiesPart = parenMatch ? rawLoc.slice(0, parenMatch.index).trim() : rawLoc;
+    const tokens = citiesPart
+      .split(/[,/|]/)
+      .map((t) => t.trim().toLowerCase())
+      .filter((t) => t.length >= 2);
+    const escapeRx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    return schools.filter((sc: any) => {
+      const scCity = String(sc.city || '').trim().toLowerCase();
+      const scState = String(sc.state || '').trim().toLowerCase();
+      if (states.length > 0 && scState && !states.some((st) => scState === st || scState.includes(st) || st.includes(scState))) {
+        return false;
+      }
+      if (tokens.length > 0) {
+        const cityHit = tokens.some((tok) => {
+          if (scCity === tok || scState === tok) return true;
+          const rx = new RegExp(`\\b${escapeRx(tok)}\\b`, 'i');
+          return rx.test(scCity) || rx.test(scState);
+        });
+        if (cityHit) return true;
+      }
+      if (states.length > 0 && scState) {
+        return states.some((st) => scState === st || scState.includes(st) || st.includes(scState));
+      }
+      return false;
+    });
+  }, [schools, lead, leadPreferredAreaLabel]);
+
+  useEffect(() => {
+    setAddSchoolId(areaMatchedSchools[0]?.id || '');
+  }, [lead.id, areaMatchedSchools]);
 
   useEffect(() => {
     setEditStudentName(lead.studentName || '');
@@ -1846,12 +1898,17 @@ function LeadDetailModal({
                   value={addSchoolId}
                   onChange={(e) => setAddSchoolId(e.target.value)}
                 >
-                  {schools.map((s) => (
-                    <option key={s.id} value={s.id}>{s.name} ({s.city})</option>
-                  ))}
+                  {areaMatchedSchools.length === 0 ? (
+                    <option value="">No schools in {leadPreferredAreaLabel || 'selected area'}</option>
+                  ) : (
+                    areaMatchedSchools.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name} ({s.city}{s.state ? `, ${s.state}` : ''})</option>
+                    ))
+                  )}
                 </select>
                 <button
                   className="btn btn-success btn-sm"
+                  disabled={!addSchoolId}
                   onClick={() => handleAddShortlist(addSchoolId)}
                 >
                   <CrmIcon name="plus" size={16} /> Shortlist School
