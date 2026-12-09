@@ -51,6 +51,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
   private processedMessageIds = new Map<string, number>();
   private recentlySentBotMsgIds = new Set<string>();
   private missedFollowUpSentIds = new Set<string>();
+  private jidProcessingQueue = new Map<string, Promise<void>>();
   private welcomeSentCooldownByKey = new Map<string, number>();
   private conversationStateByJid = new Map<
     string,
@@ -71,6 +72,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       selectedSchoolCity?: string;
       selectedSchoolFee?: number;
       visitMode?: 'ONLINE' | 'OFFLINE';
+      pendingDateText?: string;
       paymentPlan?: 'FULL' | 'INSTALLMENT';
       totalFee?: number;
       dueNow?: number;
@@ -363,7 +365,18 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           }
           for (const msg of m.messages) {
             const remoteJid = msg.key.remoteJid;
-            if (!remoteJid || remoteJid === 'status@broadcast' || remoteJid.endsWith('@g.us')) continue;
+            // Strictly accept ONLY real 1-to-1 personal WhatsApp chats (@s.whatsapp.net or @lid).
+            // Ignore WhatsApp Channels (@newsletter), Groups (@g.us), Status & Broadcasts (@broadcast)!
+            if (
+              !remoteJid ||
+              remoteJid === 'status@broadcast' ||
+              remoteJid.endsWith('@g.us') ||
+              remoteJid.endsWith('@newsletter') ||
+              remoteJid.endsWith('@broadcast') ||
+              (!remoteJid.endsWith('@s.whatsapp.net') && !remoteJid.endsWith('@lid'))
+            ) {
+              continue;
+            }
 
             // Strict idempotency: skip if this WhatsApp message_id was already processed
             const msgId = msg.key.id;
@@ -412,7 +425,17 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             }
 
             this.logger.log(`📥 WhatsApp message received from ${remoteJid}: "${text}"`);
-            await this.handleIncomingParentMessage(remoteJid, text.trim(), false, msg.pushName || undefined);
+            // Process messages from the same JID strictly sequentially so rapid consecutive messages never reply out of order
+            const prevChain = this.jidProcessingQueue.get(remoteJid) || Promise.resolve();
+            const nextChain: Promise<void> = prevChain
+              .then(async () => {
+                await this.handleIncomingParentMessage(remoteJid, text.trim(), false, msg.pushName || undefined);
+              })
+              .catch((err: any) => {
+                this.logger.error(`Error processing queued message for ${remoteJid}: ${err.message}`);
+              });
+            this.jidProcessingQueue.set(remoteJid, nextChain);
+            await nextChain;
           }
         } catch (err: any) {
           this.logger.error(`Error in messages.upsert handler: ${err.message}`);
@@ -544,6 +567,31 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     if ((meridiem === 'baje' || !meridiem) && hour >= 1 && hour <= 7) hour += 12;
 
     const target = new Date();
+    const monthNames: Record<string, number> = {
+      jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2,
+      apr: 3, april: 3, may: 4, jun: 5, june: 5, jul: 6, july: 6,
+      aug: 7, august: 7, sep: 8, sept: 8, september: 8, oct: 9, october: 9,
+      nov: 10, november: 10, dec: 11, december: 11,
+    };
+    const dayMonMatch =
+      lower.match(/\b(\d{1,2})\s*(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\b/i) ||
+      lower.match(/\b(jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december)\s*(\d{1,2})\b/i);
+
+    if (dayMonMatch) {
+      const isFirstNum = /^\d+$/.test(dayMonMatch[1]);
+      const dayNum = parseInt(isFirstNum ? dayMonMatch[1] : dayMonMatch[2], 10);
+      const monKey = (isFirstNum ? dayMonMatch[2] : dayMonMatch[1]).toLowerCase();
+      const monIdx = monthNames[monKey];
+      if (monIdx !== undefined && dayNum >= 1 && dayNum <= 31) {
+        target.setMonth(monIdx, dayNum);
+        target.setHours(hour, minute, 0, 0);
+        if (target.getTime() < Date.now() - 24 * 3600000) {
+          target.setFullYear(target.getFullYear() + 1);
+        }
+        return target;
+      }
+    }
+
     if (/\b(today|aaj)\b/i.test(lower)) {
       target.setHours(hour, minute, 0, 0);
       if (target.getTime() < Date.now() - 5 * 60000) {
@@ -1297,7 +1345,8 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
 
     // STAGE 4A: Parent replies with preferred Date & Time after selecting Online Visit
     if (convState?.stage === 'AWAITING_ONLINE_TIME') {
-      const parsedDate = this.parsePreferredDateTime(text);
+      const combinedInput = convState.pendingDateText ? `${convState.pendingDateText} ${text}` : text;
+      const parsedDate = this.parsePreferredDateTime(combinedInput) || this.parsePreferredDateTime(text);
       const targetDate = parsedDate || (() => {
         const d = new Date(Date.now() + 86400000);
         d.setHours(16, 0, 0, 0);
@@ -1421,7 +1470,9 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
 
       if (choseOnline) {
         const schoolName = convState.selectedSchoolName || sortedShortlists[0]?.school?.name || 'Partner Boarding School';
-        const inlineDate = this.parsePreferredDateTime(text);
+        const combinedTimeText = convState.pendingDateText ? `${convState.pendingDateText} ${text}` : text;
+        const hasExplicitTime = /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b|\b(?:morning|afternoon|evening|noon)\b/i.test(combinedTimeText);
+        const inlineDate = hasExplicitTime ? this.parsePreferredDateTime(combinedTimeText) : null;
 
         if (!inlineDate) {
           this.conversationStateByJid.set(remoteJid, {
@@ -1431,10 +1482,13 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             updatedAt: Date.now(),
           });
 
-          const askTimeReply =
-            `Great! You selected an *Online School Visit (Google Meet / Zoom)* for *${schoolName}* 🎥\n\n` +
-            `Please share your preferred *Date & Time* (for example: *"Tomorrow 4:00 PM"* or *"Today 5:30 PM"*).\n\n` +
-            `Our Admission Manager will manually send you the *Google Meet / Zoom link* according to your preferred time! 😊`;
+          const askTimeReply = convState.pendingDateText
+            ? `Great! You selected an *Online School Visit (Google Meet / Zoom)* for *${schoolName}* on *${convState.pendingDateText}* 🎥\n\n` +
+              `What *time* works best for you (for example: *"11:00 AM"* or *"4:00 PM"*)?\n\n` +
+              `Our Admission Manager will share the *Google Meet / Zoom link* according to your time! 😊`
+            : `Great! You selected an *Online School Visit (Google Meet / Zoom)* for *${schoolName}* 🎥\n\n` +
+              `Please share your preferred *Date & Time* (for example: *"12 Dec 4:00 PM"* or *"Tomorrow 5:30 PM"*).\n\n` +
+              `Our Admission Manager will manually send you the *Google Meet / Zoom link* according to your preferred time! 😊`;
           return await dispatchReply(askTimeReply);
         }
 
@@ -1561,6 +1615,27 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           `Our Admission Manager has been notified and will review the school and send you the exact *Campus Address & Visit Details* on WhatsApp shortly. 😊`;
 
         return await dispatchReply(offlineReply);
+      }
+
+      // Parent shared availability / date (e.g. "I am free on date 12dec", "tomorrow", "Saturday") before picking Online/Offline
+      const dateMatch = text.match(
+        /\b(\d{1,2}\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s*\d{1,2}|today|tomorrow|kal|parso|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}[-/]\d{1,2}(?:[-/]\d{2,4})?)\b/i,
+      );
+      if (dateMatch || /\b(free on|available on|date)\b/i.test(lowerText)) {
+        const cleanDateStr = dateMatch ? dateMatch[1].replace(/(\d)(?=[a-z])/i, '$1 ') : text.trim();
+        const schoolName = convState.selectedSchoolName || sortedShortlists[0]?.school?.name || 'Partner Boarding School';
+        this.conversationStateByJid.set(remoteJid, {
+          ...convState,
+          pendingDateText: cleanDateStr,
+          updatedAt: Date.now(),
+        });
+        const askModeWithDateReply =
+          `Noted! You are free on *${cleanDateStr}* for *${schoolName}*. 😊\n\n` +
+          `Would you like to book:\n` +
+          `• Reply *1* (or *Online*) for an *Online Visit (Google Meet / Zoom)*\n` +
+          `• Reply *2* (or *Offline*) for an *Offline Campus Visit*\n\n` +
+          `Also feel free to share your preferred *time* (e.g., *4:00 PM*)!`;
+        return await dispatchReply(askModeWithDateReply);
       }
     }
 
@@ -1713,8 +1788,9 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         .join('\n\n');
 
       const locHeader = matchedLocationLabel ? ` in *${matchedLocationLabel}*` : '';
+      const hasValidGrade = rawGrade && !/^tbd$/i.test(rawGrade);
       const stage2Reply =
-        `Here are the top *${matchedBudgetSchools.length} verified schools*${locHeader} matching your *${budgetLabel}* budget${lead ? ` for *${classGrade}*` : ''}:\n\n` +
+        `Here are the top *${matchedBudgetSchools.length} verified schools*${locHeader} matching your *${budgetLabel}* budget${lead && hasValidGrade ? ` for *${classGrade}*` : ''}:\n\n` +
         `${listLines}\n\n` +
         `Which school did you like? Reply with the *School Number (1–${matchedBudgetSchools.length})* (e.g. *"1"* or *"first school"*) or *School Name* to get full details! 😊`;
 
@@ -1745,13 +1821,42 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       }
       if (!chosenSchool && lastRecs.length > 0) {
         const recSchools = await this.prisma.school.findMany({ where: { id: { in: lastRecs } } });
-        chosenSchool = recSchools.find((s) => {
-          const words = s.name
-            .toLowerCase()
-            .split(/\s+/)
-            .filter((w) => w.length >= 4 && !['school', 'international', 'boarding', 'public', 'academy', 'residential', 'college', 'global'].includes(w));
-          return lowerText.includes(s.name.toLowerCase()) || words.some((w) => lowerText.includes(w));
-        });
+        const genericWords = new Set([
+          'school', 'international', 'boarding', 'public', 'academy',
+          'residential', 'college', 'global', 'english', 'children',
+          'the', 'for', 'and', 'of', 'high', 'convent', 'vidya', 'mandir',
+        ]);
+        let bestSchool: any = null;
+        let bestScore = 0;
+        for (const s of recSchools) {
+          const fullLower = s.name.toLowerCase().trim();
+          let score = 0;
+          if (lowerText.includes(fullLower)) {
+            score = 1000 + fullLower.length;
+          } else {
+            const words = fullLower
+              .split(/[^a-z0-9]+/)
+              .filter((w) => w.length >= 3 && !genericWords.has(w));
+            let matchedCount = 0;
+            let matchedChars = 0;
+            for (const w of words) {
+              if (new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(lowerText)) {
+                matchedCount += 1;
+                matchedChars += w.length;
+              }
+            }
+            if (matchedCount > 0) {
+              score = matchedCount * 25 + matchedChars;
+            }
+          }
+          if (score > bestScore) {
+            bestScore = score;
+            bestSchool = s;
+          }
+        }
+        if (bestSchool && bestScore >= 25) {
+          chosenSchool = bestSchool;
+        }
       }
 
       if (chosenSchool) {
@@ -2487,6 +2592,11 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       }
       return await dispatchReply(feeReply);
     } else {
+      // Short polite acknowledgements ("ok", "thanks", "hmm", "sure", "thik hai") -> crisp 1-line reply, no spammy menu!
+      if (/^(ok|okay|k|kk|thanks|thank\s*you|thx|tq|hmm+|sure|fine|alright|great|nice|cool|good|done|ji|haan\s*ji|thik\s*hai|theek\s*hai|noted|got\s*it)[!.\s👍🙏😊]*$/i.test(lowerText)) {
+        return await dispatchReply(`You're welcome, ${parentName}! 😊 Feel free to message anytime if you need help with schools, fees, or campus visits.`);
+      }
+
       // Context-aware fallback: NEVER reset back to Welcome mid-conversation unless user sends a fresh greeting!
       const isFreshGreeting = /^(hi+|hello+|hey+|namaste|hii+|good\s*(morning|afternoon|evening)|start|restart|menu)\b[!.\s]*$/i.test(
         lowerText,
@@ -2618,6 +2728,12 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (lead || !autoCreate) return lead;
+
+    // Guard: ignore bogus/channel/short IDs — only auto-create for real 10-digit Indian mobiles (starting with 6-9)
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      this.logger.debug(`Skipping auto-create for non-mobile WhatsApp ID: ${cleanPhone}`);
+      return null;
+    }
 
     // Unknown WhatsApp contact -> auto-create lead so 100% of their chats are recorded in Parent Communication!
     const formattedPhone = cleanPhone.length === 10 ? `+91${cleanPhone}` : `+${cleanPhone}`;
