@@ -398,7 +398,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
                 continue; // Already logged by bot/CRM send
               }
               if (ageSec <= 86400) {
-                await this.recordManualPhoneOutbound(remoteJid, text.trim());
+                await this.recordManualPhoneOutbound(remoteJid, text.trim(), msg.pushName || undefined);
               }
               continue;
             }
@@ -406,13 +406,13 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             if (ageSec > 120) {
               // Older than 2 min: silently archive parent's message to lifetime chat log without sending a stale auto-reply
               if (ageSec <= 86400) {
-                await this.recordManualPhoneInbound(remoteJid, text.trim());
+                await this.recordManualPhoneInbound(remoteJid, text.trim(), msg.pushName || undefined);
               }
               continue;
             }
 
             this.logger.log(`📥 WhatsApp message received from ${remoteJid}: "${text}"`);
-            await this.handleIncomingParentMessage(remoteJid, text.trim());
+            await this.handleIncomingParentMessage(remoteJid, text.trim(), false, msg.pushName || undefined);
           }
         } catch (err: any) {
           this.logger.error(`Error in messages.upsert handler: ${err.message}`);
@@ -919,6 +919,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     remoteJid: string,
     text: string,
     dryRun = false,
+    pushName?: string,
   ): Promise<string | null> {
     let lead: any = null;
     let cleanPhone = '';
@@ -960,29 +961,11 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
 
     this.logger.log(`Incoming WhatsApp message from ${cleanPhone} (JID: ${remoteJid}): "${text}"`);
 
-    // 1. Look up Lead in database
+    // 1. Look up Lead in database (if unknown WhatsApp number, auto-create Lead so EVERY unknown chat is recorded!)
     try {
-      lead = await this.prisma.lead.findFirst({
-        where: {
-          deletedAt: null,
-          OR: [
-            { parentPhone: { contains: cleanPhone } },
-            { alternateMobile: { contains: cleanPhone } },
-            { whatsappNumber: { contains: cleanPhone } },
-            { guardianMobile: { contains: cleanPhone } },
-          ],
-        },
-        include: {
-          shortlists: {
-            include: { school: true },
-          },
-          assignedCounsellor: {
-            select: { id: true, fullName: true },
-          },
-        },
-      });
+      lead = await this.findOrCreateWhatsappLead(cleanPhone, pushName, !dryRun);
     } catch (err: any) {
-      this.logger.warn(`Database lead lookup error: ${err.message}`);
+      this.logger.warn(`Database lead lookup/create error: ${err.message}`);
     }
 
     // Record EVERY incoming parent reply into WhatsappLog for full chat history
@@ -2611,22 +2594,66 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async recordManualPhoneInbound(remoteJid: string, text: string) {
+  private async findOrCreateWhatsappLead(
+    cleanPhone: string,
+    pushName?: string,
+    autoCreate = true,
+  ): Promise<any | null> {
+    if (!cleanPhone || cleanPhone.length < 7) return null;
+
+    let lead = await this.prisma.lead.findFirst({
+      where: {
+        deletedAt: null,
+        OR: [
+          { parentPhone: { contains: cleanPhone } },
+          { alternateMobile: { contains: cleanPhone } },
+          { whatsappNumber: { contains: cleanPhone } },
+          { guardianMobile: { contains: cleanPhone } },
+        ],
+      },
+      include: {
+        shortlists: { include: { school: true } },
+        assignedCounsellor: { select: { id: true, fullName: true } },
+      },
+    });
+
+    if (lead || !autoCreate) return lead;
+
+    // Unknown WhatsApp contact -> auto-create lead so 100% of their chats are recorded in Parent Communication!
+    const formattedPhone = cleanPhone.length === 10 ? `+91${cleanPhone}` : `+${cleanPhone}`;
+    const contactName = (pushName && pushName.trim()) ? pushName.trim() : `Unknown WhatsApp (${cleanPhone.slice(-4)})`;
+    const fallbackAdmin = await this.prisma.user
+      .findFirst({ where: { isActive: true }, select: { id: true } })
+      .catch(() => null);
+
+    const uniqueNum = `WA-${cleanPhone.slice(-6)}-${Math.floor(Math.random() * 90 + 10)}`;
+    lead = await this.prisma.lead.create({
+      data: {
+        leadNumber: uniqueNum,
+        studentName: 'Unknown Lead (WhatsApp)',
+        applyingForGrade: 'TBD',
+        parentName: contactName,
+        parentPhone: formattedPhone,
+        whatsappNumber: formattedPhone,
+        leadSource: 'whatsapp_unknown',
+        notes: 'Auto-captured from incoming/outgoing WhatsApp chat (Unknown Lead)',
+        createdById: fallbackAdmin?.id || undefined,
+      },
+      include: {
+        shortlists: { include: { school: true } },
+        assignedCounsellor: { select: { id: true, fullName: true } },
+      },
+    });
+    this.logger.log(`🆕 Auto-created Unknown WhatsApp Lead ${lead.leadNumber} for ${formattedPhone} (${contactName})`);
+    return lead;
+  }
+
+  private async recordManualPhoneInbound(remoteJid: string, text: string, pushName?: string) {
     try {
       const rawId = remoteJid.split('@')[0];
       const cleanPhone = this.lidToPhoneMap.get(remoteJid) || rawId.replace(/\D/g, '').slice(-10);
       if (!cleanPhone || cleanPhone.length < 7) return;
-      const lead = await this.prisma.lead.findFirst({
-        where: {
-          deletedAt: null,
-          OR: [
-            { parentPhone: { contains: cleanPhone } },
-            { alternateMobile: { contains: cleanPhone } },
-            { whatsappNumber: { contains: cleanPhone } },
-            { guardianMobile: { contains: cleanPhone } },
-          ],
-        },
-      });
+      const lead = await this.findOrCreateWhatsappLead(cleanPhone, pushName, true);
       if (!lead?.id) return;
       await this.recordWhatsappChatLog(lead, cleanPhone, 'inbound', text);
     } catch (err: any) {
@@ -2634,7 +2661,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async recordManualPhoneOutbound(remoteJid: string, text: string) {
+  private async recordManualPhoneOutbound(remoteJid: string, text: string, pushName?: string) {
     try {
       const rawId = remoteJid.split('@')[0];
       let cleanPhone = this.lidToPhoneMap.get(remoteJid) || rawId.replace(/\D/g, '').slice(-10);
@@ -2648,17 +2675,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         }
       }
       if (!cleanPhone || cleanPhone.length < 7) return;
-      const lead = await this.prisma.lead.findFirst({
-        where: {
-          deletedAt: null,
-          OR: [
-            { parentPhone: { contains: cleanPhone } },
-            { alternateMobile: { contains: cleanPhone } },
-            { whatsappNumber: { contains: cleanPhone } },
-            { guardianMobile: { contains: cleanPhone } },
-          ],
-        },
-      });
+      const lead = await this.findOrCreateWhatsappLead(cleanPhone, pushName, true);
       if (!lead?.id) return;
       await this.recordWhatsappChatLog(lead, cleanPhone, 'outbound', text);
     } catch (err: any) {
