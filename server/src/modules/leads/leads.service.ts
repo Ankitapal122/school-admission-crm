@@ -994,9 +994,14 @@ export class LeadsService implements OnModuleInit {
           }).catch(() => {});
         }
 
-        // Stage 1 Automated WhatsApp Outreach (ONLY fires automatically when CRM WhatsApp is connected)
+        // Stage 1 Automated WhatsApp Confirmation (ONLY fires automatically when Counsellor's / CRM WhatsApp is connected)
         if (this.whatsappBot?.isBotConnected()) {
-          await this.whatsappBot.triggerStage1WelcomeOutreach(created.id).catch(() => {});
+          const waConn = await this.whatsappBot.getCounsellorWhatsapp(user.id).catch(() => null);
+          if (waConn?.isConnected) {
+            await this.whatsappBot
+              .triggerStage1WelcomeOutreach(created.id, { submittedByUserId: user.id })
+              .catch(() => {});
+          }
         }
 
         await Promise.allSettled([

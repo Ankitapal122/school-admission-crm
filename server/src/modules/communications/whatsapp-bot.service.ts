@@ -3963,14 +3963,29 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Stage 1: Triggered automatically when a Lead is created in CRM (ONLY sends if WhatsApp is connected).
+   * Stage 1: Triggered automatically when a Counsellor submits a Lead in CRM
+   * (ONLY sends if Counsellor's / CRM WhatsApp is connected).
    */
-  async triggerStage1WelcomeOutreach(leadId: string, options?: { dryRun?: boolean }) {
+  async triggerStage1WelcomeOutreach(
+    leadId: string,
+    options?: { dryRun?: boolean; submittedByUserId?: string },
+  ) {
     const lead = await this.prisma.lead.findUnique({
       where: { id: leadId },
       include: { assignedCounsellor: { select: { fullName: true } } },
     });
     if (!lead) throw new BadRequestException('Lead not found');
+
+    // If a counsellor userId is provided, verify their WhatsApp is connected to CRM before sending
+    if (!options?.dryRun && options?.submittedByUserId) {
+      const waConn = await this.getCounsellorWhatsapp(options.submittedByUserId).catch(() => null);
+      if (!waConn?.isConnected || !this.isBotConnected()) {
+        this.logger.log(
+          `Skipping Stage 1 WhatsApp confirmation for ${lead.leadNumber} — Counsellor WhatsApp not connected.`,
+        );
+        return { sent: false, connected: false, reason: 'Counsellor WhatsApp not connected to CRM' };
+      }
+    }
 
     const cleanPhone = String(lead.parentPhone || lead.whatsappNumber || '').replace(/\D/g, '').slice(-10);
     if (cleanPhone.length !== 10) {
@@ -3997,102 +4012,33 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     const parentName = lead.fatherName || lead.parentName || 'Parent';
     const studentName = lead.studentName || 'Student';
     const rawGrade = String(lead.applyingForGrade || (lead as any).admissionClass || '6').trim();
-    const classNum = rawGrade.replace(/^class\s*/i, '');
     const classGrade = rawGrade.toLowerCase().startsWith('class') ? rawGrade : `Class ${rawGrade}`;
     const board = (lead as any).preferredBoard || (lead as any).board || 'CBSE';
+    const locationText =
+      String(lead.preferredLocation || lead.city || (lead as any).state || 'Preferred Location').trim();
     const minB = Number(lead.budgetMin || 300000);
     const maxB = Number(lead.budgetMax || 600000);
     const budgetText =
       lead.annualBudget ||
       `₹${(minB / 100000).toFixed(minB % 100000 === 0 ? 0 : 1)}L – ₹${(maxB / 100000).toFixed(maxB % 100000 === 0 ? 0 : 1)}L`;
 
-    // Fetch 2 auto-selected area schools (city first, then same state fallback) + any manually shortlisted schools together
-    const rawArea = String(lead.preferredLocation || lead.city || '').trim();
-    const locStr = rawArea.toLowerCase();
-    const parenMatch = rawArea.match(/\(([^)]+)\)/);
-    const cityPart = rawArea.replace(/\([^)]*\)/g, '').trim().toLowerCase();
-    const statePart = (parenMatch?.[1] || String((lead as any).state || '')).trim().toLowerCase();
-
-    const allSchools = await this.prisma.school.findMany({
-      take: 500,
-      orderBy: { rating: 'desc' },
-    }).catch(() => []);
-    const autoArea: any[] = [];
-    const addAuto = (s: any) => {
-      if (!s || !s.name || autoArea.length >= 2) return;
-      const k = String(s.id || s.name).trim().toLowerCase();
-      if (autoArea.some((x) => String(x.id || x.name).trim().toLowerCase() === k)) return;
-      autoArea.push(s);
-    };
-    allSchools
-      .filter((s: any) => {
-        if (!locStr) return true;
-        const c = String(s.city || '').trim().toLowerCase();
-        const st = String(s.state || '').trim().toLowerCase();
-        return (c && (locStr.includes(c) || (cityPart && c.includes(cityPart)))) ||
-          (st && (locStr.includes(st) || (statePart && st.includes(statePart))));
-      })
-      .forEach(addAuto);
-    if (autoArea.length < 2 && locStr) {
-      const fallbackState = statePart || String(autoArea[0]?.state || '').trim().toLowerCase();
-      if (fallbackState) {
-        allSchools
-          .filter((s: any) => {
-            const st = String(s.state || '').trim().toLowerCase();
-            return st && (st === fallbackState || st.includes(fallbackState) || fallbackState.includes(st));
-          })
-          .forEach(addAuto);
-      }
-    }
-    if (autoArea.length === 0) {
-      allSchools.slice(0, 2).forEach(addAuto);
-    }
-
-    const leadShortlists = await this.prisma.shortlist.findMany({
-      where: { leadId: lead.id },
-      include: { school: true },
-      orderBy: { priorityOrder: 'asc' },
-    }).catch(() => []);
-
-    const combinedSchools: any[] = [];
-    const seenKeys = new Set<string>();
-    const addCombined = (raw: any) => {
-      const s = raw?.school || raw;
-      if (!s || !s.name) return;
-      const k = String(s.id || s.name).trim().toLowerCase();
-      if (seenKeys.has(k)) return;
-      seenKeys.add(k);
-      combinedSchools.push(s);
-    };
-    autoArea.forEach(addCombined);
-    leadShortlists.forEach(addCombined);
-
-    const schoolLines =
-      combinedSchools.length > 0
-        ? combinedSchools
-            .map((s: any, idx: number) => {
-              const fMin = Number(s.minFeeAnnual || 0);
-              const fMax = Number(s.maxFeeAnnual || fMin);
-              const feeStr = fMin
-                ? `₹${(fMin / 100000).toFixed(2)}L - ₹${(fMax / 100000).toFixed(2)}L`
-                : 'On Request';
-              return `${idx + 1}. ${s.name} – ${feeStr}`;
-            })
-            .join('\n')
-        : '1. Top Verified Boarding Schools matching your profile';
-
     const welcomeMsg =
-      `Hello ${parentName}! Welcome to *BoardingEdu*\n\n` +
-      `Thank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\n` +
-      `Based on your requirements for *${studentName} (Class ${classNum} – ${board})* within your budget of *${budgetText}*, here are the recommended schools & fee structure:\n\n` +
-      `*Recommended Schools & Fee Structure*\n` +
-      `${schoolLines}\n\n` +
-      `Please reply with any school name if you would like its complete details.\n\n` +
-      `Thank you!\n` +
-      `*Team BoardingEdu*`;
+      `Thank you for connecting with BoardingEdu! 🎓\n` +
+      `Based on your recent admission inquiry, we have recorded your details below:\n` +
+      `👤 Parent Name: ${parentName}\n` +
+      `👦 Student Name: ${studentName}\n` +
+      `📌 Class: ${classGrade}\n` +
+      `📚 Curriculum: ${board}\n` +
+      `📍 Preferred Location: ${locationText}\n` +
+      `💰 Annual Fee Budget: ${budgetText}\n` +
+      `Please confirm if all the above details are correct by replying with "YES" (or let us know if any changes are needed).\n` +
+      `Our academic team is currently shortlisting the best boarding schools matching your preferences. Shortly after your confirmation, our Senior Admission Manager will personally connect with you to share the best school options and guide you through the complete admission process.\n` +
+      `Thank you once again for trusting BoardingEdu with ${studentName}’s future! 🙏\n` +
+      `Warm regards,\n` +
+      `Team BoardingEdu`;
 
     this.conversationStateByJid.set(remoteJid, {
-      stage: 'SCHOOLS_SHARED',
+      stage: 'AWAITING_YES_FOR_SCHOOLS',
       leadId: lead.id,
       budgetMin: minB,
       budgetMax: maxB,
@@ -4102,13 +4048,14 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     const canSendLive = !options?.dryRun && this.isBotConnected();
     if (canSendLive) {
       await this.sendAutomatedResponse(remoteJid, welcomeMsg);
+      await this.recordWhatsappChatLog(lead, cleanPhone, 'outbound', welcomeMsg);
       await this.prisma.leadRemark
         .create({
           data: {
             leadId: lead.id,
             userName: 'AI WhatsApp Bot',
             userRole: 'BOT',
-            content: `🤖 Stage 1 Auto-Outreach (welcome_budget_match) sent on WhatsApp to +91 ${cleanPhone} (${classGrade}, Budget: ${budgetText}).`,
+            content: `🤖 Lead Form Confirmation sent on WhatsApp to +91 ${cleanPhone} (${classGrade}, ${board}, ${locationText}, Budget: ${budgetText}).`,
           },
         })
         .catch(() => {});

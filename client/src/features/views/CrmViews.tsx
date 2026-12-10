@@ -2053,20 +2053,19 @@ const SMART_TEMPLATE_PRESETS = [
   },
 ];
 
-const DEFAULT_FIRST_MESSAGE_TEMPLATE = `Hello {{Parent_Name}}! Welcome to *BoardingEdu*
-
-Thank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.
-
-Based on your requirements for *{{Student_Name}} (Class {{Class}} – {{Board}})* within your budget of *{{Budget_Range}}*, here are the recommended schools & fee structure:
-
-*Recommended Schools & Fee Structure*
-1. {{School_1_Name}} – {{School_1_Fee}}
-2. {{School_2_Name}} – {{School_2_Fee}}
-
-Please reply with any school name if you would like its complete details.
-
-Thank you!
-*Team BoardingEdu*`;
+const DEFAULT_FIRST_MESSAGE_TEMPLATE = `Thank you for connecting with BoardingEdu! 🎓
+Based on your recent admission inquiry, we have recorded your details below:
+👤 Parent Name: {{Parent_Name}}
+👦 Student Name: {{Student_Name}}
+📌 Class: {{Class}}
+📚 Curriculum: {{Board}}
+📍 Preferred Location: {{Location}}
+💰 Annual Fee Budget: {{Budget}}
+Please confirm if all the above details are correct by replying with "YES" (or let us know if any changes are needed).
+Our academic team is currently shortlisting the best boarding schools matching your preferences. Shortly after your confirmation, our Senior Admission Manager will personally connect with you to share the best school options and guide you through the complete admission process.
+Thank you once again for trusting BoardingEdu with {{Student_Name}}’s future! 🙏
+Warm regards,
+Team BoardingEdu`;
 
 const DEFAULT_AUTO_CHAT_FLOWS = [
   {
