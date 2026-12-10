@@ -408,8 +408,21 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
 
             if (!text.trim()) continue;
 
-            // Check age: if message arrived while server was briefly offline (> 2 min, < 24h), still archive it to DB without triggering duplicate bot auto-reply!
-            const msgTsSec = Number((msg as any).messageTimestamp || 0);
+            // Capture real phone JID from Baileys multi-device remoteJidAlt / senderPn if remoteJid is @lid
+            const altJid = String((msg.key as any)?.remoteJidAlt || (msg.key as any)?.senderPn || '');
+            if (remoteJid.endsWith('@lid') && altJid && altJid.includes('@s.whatsapp.net')) {
+              const altDigits = altJid.split('@')[0].replace(/\D/g, '').slice(-10);
+              if (altDigits.length === 10) {
+                this.lidToPhoneMap.set(remoteJid, altDigits);
+              }
+            }
+
+            // Check age: if message arrived while server was briefly offline (> 5 min, < 24h), still archive it to DB without triggering duplicate bot auto-reply!
+            const rawTs: any = (msg as any).messageTimestamp;
+            const msgTsSec =
+              rawTs && typeof rawTs === 'object' && typeof rawTs.low === 'number'
+                ? Number(rawTs.low)
+                : Number(rawTs || 0);
             const ageSec = msgTsSec > 0 ? nowMs / 1000 - msgTsSec : 0;
 
             // If Admin/Manager/Counsellor sent a manual message from their connected phone, record it too!
@@ -430,8 +443,8 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
               continue;
             }
 
-            if (ageSec > 120) {
-              // Older than 2 min: silently archive parent's message to lifetime chat log without sending a stale auto-reply
+            if (ageSec > 300) {
+              // Older than 5 min: silently archive parent's message to lifetime chat log without sending a stale auto-reply
               if (ageSec <= 86400) {
                 await this.recordManualPhoneInbound(remoteJid, text.trim(), msg.pushName || undefined);
               }
@@ -1146,9 +1159,9 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           const pickedIdx = Number(numericChoiceMatch[1]);
           const lastOutbound = await this.prisma.whatsappLog.findFirst({
             where: { leadId: lead.id, direction: 'outbound' },
-            orderBy: { createdAt: 'desc' },
+            orderBy: { sentAt: 'desc' },
           }).catch(() => null);
-          const msgBody = String((lastOutbound as any)?.message || (lastOutbound as any)?.content || '');
+          const msgBody = String((lastOutbound as any)?.messageBody || (lastOutbound as any)?.message || '');
           if (msgBody && /Recommended Schools/i.test(msgBody)) {
             const lineRegex = new RegExp(`^\\s*${pickedIdx}\\.\\s+(.+?)\\s+[–-]\\s+`, 'm');
             const m = msgBody.match(lineRegex);
