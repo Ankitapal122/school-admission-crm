@@ -243,7 +243,7 @@ export class WhatsappController {
     return apiEnvelope(res, 'WhatsApp activity confirmed', res);
   }
 
-  @Roles('SUPER_ADMIN')
+  @Roles('SUPER_ADMIN', 'SENIOR_MANAGER')
   @Get('log')
   async listLogs(
     @Req() req: any,
@@ -254,7 +254,7 @@ export class WhatsappController {
     return apiEnvelope(logs, undefined, { logs });
   }
 
-  @Roles('SUPER_ADMIN')
+  @Roles('SUPER_ADMIN', 'SENIOR_MANAGER')
   @Get('chat-records/export-excel')
   async exportParentChatExcel(
     @Req() req: any,
@@ -277,7 +277,7 @@ export class WhatsappController {
     res.send(buffer);
   }
 
-  @Roles('SUPER_ADMIN')
+  @Roles('SUPER_ADMIN', 'SENIOR_MANAGER')
   @Get('chat-records/:leadId')
   async getLifetimeLeadChat(@Req() req: any, @Param('leadId') leadId: string) {
     const logs = await this.commService.getLifetimeLeadChat(req.user, leadId);

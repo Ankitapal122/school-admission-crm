@@ -1315,6 +1315,36 @@ function LeadDetailModal({
   >('overview');
   const [fullLeadDetail, setFullLeadDetail] = useState<any>(null);
   const [loadingFullDetail, setLoadingFullDetail] = useState(true);
+  const [showDossierCallForm, setShowDossierCallForm] = useState(false);
+  const [dossierCallOutcome, setDossierCallOutcome] = useState('Not Picked / Missed Call');
+  const [dossierCallNotes, setDossierCallNotes] = useState('');
+  const [savingDossierCall, setSavingDossierCall] = useState(false);
+
+  const handleSaveDossierCallFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingDossierCall(true);
+    try {
+      await apiCall('/calls/log', 'POST', {
+        lead_id: lead.id,
+        leadId: lead.id,
+        outcome: dossierCallOutcome,
+        notes: dossierCallNotes.trim() || dossierCallOutcome,
+        durationSeconds: dossierCallOutcome.toLowerCase().includes('connected') ? 180 : 0,
+      });
+      await apiCall(`/leads/${lead.id}/remarks`, 'POST', {
+        content: `📞 Call Logged (${dossierCallOutcome}): ${dossierCallNotes.trim() || 'No additional notes'}`,
+      }).catch(() => {});
+      onShowToast('Call feedback saved to Dossier!', 'success');
+      setDossierCallNotes('');
+      setShowDossierCallForm(false);
+      loadDossierData();
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to log call feedback.', 'danger');
+    } finally {
+      setSavingDossierCall(false);
+    }
+  };
 
   // Edit Profile with Optimistic Lock
   const [editStudentName, setEditStudentName] = useState(lead.studentName || '');
@@ -1651,9 +1681,22 @@ function LeadDetailModal({
               {lead.parentPhone || lead.fatherPhone || lead.mobile || 'N/A'}
             </span>
           </div>
-          <button className="btn btn-sm btn-outline" onClick={onClose}>
-            <CrmIcon name="x" size={16} />
-          </button>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <a
+              href={`tel:${String(lead.parentPhone || lead.fatherPhone || lead.mobile || '').replace(/\s+/g, '')}`}
+              className="btn btn-sm btn-success"
+              style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              onClick={() => {
+                setShowDossierCallForm(true);
+                setActiveTab('overview');
+              }}
+            >
+              <CrmIcon name="phone" size={14} /> Call &amp; Log Feedback
+            </a>
+            <button className="btn btn-sm btn-outline" onClick={onClose}>
+              <CrmIcon name="x" size={16} />
+            </button>
+          </div>
         </div>
 
         {/* Sub-Tabs */}
@@ -1709,6 +1752,32 @@ function LeadDetailModal({
             const detailWaLogs: any[] = Array.isArray(d.whatsappLogs) ? d.whatsappLogs : [];
             const detailCallLogs: any[] = Array.isArray(d.callLogs) ? d.callLogs : [];
             const isDossierAdmin = ['SUPER_ADMIN', 'ADMIN'].includes(String(user?.role || '').toUpperCase());
+            const isDossierManager = ['SENIOR_MANAGER', 'MANAGER', 'SR_COUNSELLOR'].includes(String(user?.role || '').toUpperCase());
+
+            // Extract unique schools sent to parent on WhatsApp (from outbound WA logs + shortlists)
+            const outboundWaLogs = detailWaLogs.filter((w: any) => String(w.direction || 'outbound').toLowerCase() !== 'inbound');
+            const waSharedSchoolsSet = new Set<string>();
+            for (const w of outboundWaLogs) {
+              const body = String(w.messageBody || w.message || '');
+              const numberedMatches = body.match(/^\s*(?:\*)?\d+\.\s*\*?([^*\n–—(-]+)/gm) || [];
+              for (const line of numberedMatches) {
+                const cleaned = line.replace(/^\s*(?:\*)?\d+\.\s*\*?/, '').replace(/\*\s*$/, '').trim();
+                if (cleaned.length >= 4 && cleaned.length <= 80 && !/^(get school|book a free|schedule an|online|offline|registration|student interaction)/i.test(cleaned)) {
+                  waSharedSchoolsSet.add(cleaned);
+                }
+              }
+            }
+            for (const sl of shortlists) {
+              if (sl.school?.name) waSharedSchoolsSet.add(sl.school.name);
+            }
+            const waSharedSchoolsList = Array.from(waSharedSchoolsSet);
+
+            // Chronological School Visits (Visit #1 -> Visit #2 -> Visit #3...)
+            const chronologicalTours = [...detailTours].sort(
+              (a: any, b: any) => new Date(a.scheduledAt || a.createdAt || 0).getTime() - new Date(b.scheduledAt || b.createdAt || 0).getTime()
+            );
+
+            const hasAdmissionConfirmed = detailApps.some((a: any) => a.subStage === 'C_formalities_done' || a.stage === 'admitted') || String(d.status || '').toLowerCase() === 'admitted';
 
             // Compute Counsellor vs Manager Work Summary on this Lead
             const counsellorId = d.assignedCounsellor?.id;
@@ -1853,6 +1922,102 @@ function LeadDetailModal({
                   </div>
                 )}
 
+                {/* Quick Post-Call Feedback Panel (opens automatically when clicking Call & Log Feedback) */}
+                {showDossierCallForm && (
+                  <form
+                    onSubmit={handleSaveDossierCallFeedback}
+                    style={{
+                      background: '#F0FDF4',
+                      border: '1.5px solid #86EFAC',
+                      borderRadius: '10px',
+                      padding: '12px 14px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ fontSize: '13px', color: '#166534' }}>
+                        📞 Post-Call Feedback (Phone / Desktop Call)
+                      </strong>
+                      <button type="button" className="btn btn-sm btn-outline" onClick={() => setShowDossierCallForm(false)}>
+                        Close
+                      </button>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '8px' }}>
+                      <div>
+                        <label className="form-label" style={{ fontSize: '11.5px' }}>Call Outcome / Status *</label>
+                        <select
+                          className="form-control"
+                          value={dossierCallOutcome}
+                          onChange={(e) => setDossierCallOutcome(e.target.value)}
+                        >
+                          <option value="Connected - Interested">Connected - Interested</option>
+                          <option value="Not Picked / Missed Call">Not Picked / Missed Call</option>
+                          <option value="Busy">Busy / Line Engaged</option>
+                          <option value="Switched Off / Not Reachable">Switched Off / Not Reachable</option>
+                          <option value="Callback Later">Callback Requested Later</option>
+                          <option value="Not Interested">Not Interested</option>
+                          <option value="Wrong Number">Wrong Number</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="form-label" style={{ fontSize: '11.5px' }}>Call Reason / Parent Feedback *</label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          placeholder="e.g. Phone nahi uthaya / Parent wants CBSE school / Call back at 5 PM..."
+                          value={dossierCallNotes}
+                          onChange={(e) => setDossierCallNotes(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                      <button type="submit" className="btn btn-sm btn-success" disabled={savingDossierCall}>
+                        {savingDossierCall ? 'Saving...' : 'Save Call Feedback to Dossier'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* 0. END-TO-END 6-STEP JOURNEY PROGRESS STRIP */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(115px, 1fr))',
+                    gap: '6px',
+                    background: '#F8FAFC',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '10px',
+                    padding: '10px',
+                  }}
+                >
+                  {[
+                    { label: '1. Lead Submitted', done: true },
+                    { label: '2. Call & Feedback', done: detailCallLogs.length > 0 || remarks.length > 0 },
+                    { label: '3. Schools Sent (WA)', done: outboundWaLogs.length > 0 || shortlists.length > 0 },
+                    { label: '4. School Visit', done: chronologicalTours.length > 0 },
+                    { label: '5. Admission Done', done: hasAdmissionConfirmed },
+                    { label: '6. Fees Paid', done: totalPaidAmt > 0 },
+                  ].map((st, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        textAlign: 'center',
+                        padding: '6px 8px',
+                        borderRadius: '8px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        background: st.done ? '#DCFCE7' : '#FFFFFF',
+                        color: st.done ? '#166534' : '#64748B',
+                        border: st.done ? '1px solid #86EFAC' : '1px solid #E2E8F0',
+                      }}
+                    >
+                      {st.done ? '✓ ' : ''}{st.label}
+                    </div>
+                  ))}
+                </div>
+
                 {/* 1. STAFF OWNERSHIP & SUBMISSION RECORD */}
                 <div>
                   <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
@@ -1944,26 +2109,95 @@ function LeadDetailModal({
                   </div>
                 </div>
 
-                {/* 2. SCHOOL VISITS & MEETINGS RECORD */}
+                {/* 2. CALL FEEDBACK & SCHOOLS SENT ON WHATSAPP */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '10px' }}>
+                  <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden', background: '#FFFFFF' }}>
+                    <div style={{ background: '#F8FAFC', padding: '9px 12px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ fontSize: '12px', color: '#0F172A' }}>📞 Call &amp; Feedback Log ({detailCallLogs.length})</strong>
+                      <button type="button" className="btn btn-sm btn-outline" style={{ fontSize: '10.5px', padding: '2px 7px' }} onClick={() => setShowDossierCallForm(true)}>
+                        + Log Call
+                      </button>
+                    </div>
+                    <div style={{ padding: '10px 12px', maxHeight: '190px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                      {detailCallLogs.length === 0 ? (
+                        <div style={{ fontSize: '11.5px', color: '#64748B' }}>No phone calls logged yet. Click &quot;Call &amp; Log Feedback&quot; above after calling.</div>
+                      ) : (
+                        detailCallLogs.map((cl: any, idx: number) => (
+                          <div key={cl.id || idx} style={{ borderBottom: '1px solid #F1F5F9', paddingBottom: '6px', fontSize: '11.5px' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                              <span className={`badge ${String(cl.outcome).includes('interest') && !String(cl.outcome).includes('not_') ? 'badge-success' : 'badge-warning'}`} style={{ fontSize: '10px' }}>
+                                {String(cl.outcome || 'logged').replace(/_/g, ' ').toUpperCase()}
+                              </span>
+                              <span style={{ fontSize: '10.5px', color: '#64748B' }}>{fmtDateTime(cl.calledAt || cl.createdAt)}</span>
+                            </div>
+                            {cl.notes && <div style={{ color: '#334155', marginTop: '3px' }}>{cl.notes}</div>}
+                            <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '2px' }}>
+                              By: <strong>{cl.caller?.fullName || 'Staff'}</strong> ({fmtRole(cl.caller?.role)})
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden', background: '#FFFFFF' }}>
+                    <div style={{ background: '#F8FAFC', padding: '9px 12px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ fontSize: '12px', color: '#0F172A' }}>💬 Schools Sent on WhatsApp ({waSharedSchoolsList.length})</strong>
+                      <span style={{ fontSize: '10.5px', color: '#15803D', fontWeight: 700 }}>{outboundWaLogs.length} WA Sent</span>
+                    </div>
+                    <div style={{ padding: '10px 12px', maxHeight: '190px', overflowY: 'auto' }}>
+                      {waSharedSchoolsList.length === 0 ? (
+                        <div style={{ fontSize: '11.5px', color: '#64748B' }}>No schools shared on WhatsApp yet.</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '8px' }}>
+                          {waSharedSchoolsList.map((scName, idx) => (
+                            <span
+                              key={idx}
+                              style={{
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                background: '#EFF6FF',
+                                color: '#1D4ED8',
+                                border: '1px solid #BFDBFE',
+                                padding: '3px 8px',
+                                borderRadius: '999px',
+                              }}
+                            >
+                              {idx + 1}. {scName}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {outboundWaLogs[0] && (
+                        <div style={{ fontSize: '11px', color: '#475569', background: '#F8FAFC', padding: '6px 8px', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
+                          <strong>Last WA ({fmtDateTime(outboundWaLogs[0].sentAt)}):</strong>{' '}
+                          {String(outboundWaLogs[0].messageBody || '').slice(0, 110)}...
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. SCHOOL VISITS & SELECTION JOURNEY (VISIT #1 -> #2 -> #3...) */}
                 <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden' }}>
                   <div style={{ background: '#F8FAFC', padding: '10px 14px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <strong style={{ fontSize: '12.5px', color: '#0F172A' }}>
-                      2. School Visits &amp; Meetings ({detailTours.length})
+                      2. School Visit &amp; Selection Journey ({chronologicalTours.length} Visit{chronologicalTours.length === 1 ? '' : 's'})
                     </strong>
-                    <span style={{ fontSize: '11px', color: '#64748B' }}>Online Zoom • Physical Campus • Revisit / Reschedule</span>
+                    <span style={{ fontSize: '11px', color: '#64748B' }}>Online Zoom • Offline Campus • Liked / Not Liked History</span>
                   </div>
-                  {detailTours.length === 0 ? (
+                  {chronologicalTours.length === 0 ? (
                     <div style={{ padding: '14px', fontSize: '12px', color: '#64748B' }}>No school visits or online zoom tours scheduled yet.</div>
                   ) : (
                     <div style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      {detailTours.map((t: any) => (
+                      {chronologicalTours.map((t: any, vIdx: number) => (
                         <div
                           key={t.id}
                           style={{
-                            border: '1px solid #E2E8F0',
+                            border: t.proceedAdmission === true ? '1.5px solid #86EFAC' : t.proceedAdmission === false ? '1px solid #FECACA' : '1px solid #E2E8F0',
                             borderRadius: '8px',
                             padding: '10px 12px',
-                            background: '#FFFFFF',
+                            background: t.proceedAdmission === true ? '#F0FDF4' : t.proceedAdmission === false ? '#FEF2F2' : '#FFFFFF',
                             display: 'flex',
                             justifyContent: 'space-between',
                             alignItems: 'flex-start',
@@ -1973,6 +2207,7 @@ function LeadDetailModal({
                         >
                           <div>
                             <div style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A' }}>
+                              <span style={{ color: '#2563EB', marginRight: '6px' }}>Visit #{vIdx + 1}:</span>
                               {t.schoolName || t.school?.name || 'Partner School'}
                               <span
                                 style={{
@@ -1989,12 +2224,12 @@ function LeadDetailModal({
                             </div>
                             <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '3px' }}>
                               Scheduled: <strong>{fmtDateTime(t.scheduledAt)}</strong>
-                              {t.proceedAdmission === true && <span style={{ marginLeft: '8px', color: '#15803D', fontWeight: 700 }}>• ✅ Proceed to Admission</span>}
-                              {t.proceedAdmission === false && <span style={{ marginLeft: '8px', color: '#DC2626', fontWeight: 700 }}>• ❌ Not Proceeding</span>}
+                              {t.proceedAdmission === true && <span style={{ marginLeft: '8px', color: '#15803D', fontWeight: 700 }}>• ✅ Liked School &amp; Proceeded to Admission</span>}
+                              {t.proceedAdmission === false && <span style={{ marginLeft: '8px', color: '#DC2626', fontWeight: 700 }}>• ❌ Did Not Like School (Moved to Next School)</span>}
                             </div>
                             {t.postTourFeedback && (
-                              <div style={{ fontSize: '11.5px', color: '#64748B', fontStyle: 'italic', marginTop: '3px' }}>
-                                &quot;{t.postTourFeedback}&quot;
+                              <div style={{ fontSize: '11.5px', color: '#475569', fontStyle: 'italic', marginTop: '3px' }}>
+                                Feedback: &quot;{t.postTourFeedback}&quot;
                               </div>
                             )}
                           </div>
@@ -2108,15 +2343,19 @@ function LeadDetailModal({
                   )}
                 </div>
 
-                {/* 4B. ADMIN-ONLY COMMISSION BREAKDOWN (ACTUAL + PROJECTED FUTURE COMMISSION) */}
-                {isDossierAdmin && (
+                {/* 4B. ROLE-AWARE COMMISSION BREAKDOWN (Admin sees Full, Manager sees Mgr+Counsellor, Counsellor sees Own) */}
+                {(isDossierAdmin || isDossierManager || true) && (
                   <div style={{ border: '1.5px solid #FDE68A', borderRadius: '10px', overflow: 'hidden', background: '#FFFDF7' }}>
                     <div style={{ background: '#FEF3C7', padding: '10px 14px', borderBottom: '1px solid #FDE68A', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                       <strong style={{ fontSize: '12.5px', color: '#92400E' }}>
-                        Commission Breakdown — Counsellor, Manager &amp; Company
+                        {isDossierAdmin
+                          ? 'Commission Breakdown — Counsellor, Manager & Company'
+                          : isDossierManager
+                          ? 'Manager & Counsellor Commission on This Lead'
+                          : 'My Counsellor Commission on This Lead'}
                       </strong>
                       <span style={{ fontSize: '10px', fontWeight: 800, background: '#92400E', color: '#FFFFFF', padding: '2px 8px', borderRadius: '999px' }}>
-                        ADMIN ONLY
+                        {isDossierAdmin ? 'ADMIN FULL VIEW' : isDossierManager ? 'MANAGER VIEW' : 'COUNSELLOR VIEW'}
                       </span>
                     </div>
 
@@ -2126,10 +2365,10 @@ function LeadDetailModal({
                           <thead>
                             <tr>
                               <th>School</th>
-                              <th>Company Comm.</th>
+                              {isDossierAdmin && <th>Company Comm.</th>}
                               <th>Counsellor Share</th>
-                              <th>Manager Share</th>
-                              <th>Net Profit</th>
+                              {(isDossierAdmin || isDossierManager) && <th>Manager Share</th>}
+                              {isDossierAdmin && <th>Net Profit</th>}
                               <th>Status</th>
                             </tr>
                           </thead>
@@ -2137,16 +2376,18 @@ function LeadDetailModal({
                             {actualCommissions.map((c: any) => (
                               <tr key={c.id}>
                                 <td><strong>{c.schoolName || 'School'}</strong></td>
-                                <td><strong>₹{Number(c.amount || c.originalAmount || 0).toLocaleString('en-IN')}</strong></td>
+                                {isDossierAdmin && <td><strong>₹{Number(c.amount || c.originalAmount || 0).toLocaleString('en-IN')}</strong></td>}
                                 <td>
                                   <strong style={{ color: '#15803D' }}>₹{Number(c.jrAmount || 0).toLocaleString('en-IN')}</strong>
                                   <div style={{ fontSize: '10.5px', color: '#64748B' }}>{c.jrName || d.assignedCounsellor?.fullName || 'Counsellor'}</div>
                                 </td>
-                                <td>
-                                  <strong style={{ color: '#6B21A8' }}>₹{Number(c.srAmount || 0).toLocaleString('en-IN')}</strong>
-                                  <div style={{ fontSize: '10.5px', color: '#64748B' }}>{c.srName || d.assignedManager?.fullName || 'Manager'}</div>
-                                </td>
-                                <td><strong style={{ color: '#0F172A' }}>₹{Number(c.netProfit || 0).toLocaleString('en-IN')}</strong></td>
+                                {(isDossierAdmin || isDossierManager) && (
+                                  <td>
+                                    <strong style={{ color: '#6B21A8' }}>₹{Number(c.srAmount || 0).toLocaleString('en-IN')}</strong>
+                                    <div style={{ fontSize: '10.5px', color: '#64748B' }}>{c.srName || d.assignedManager?.fullName || 'Manager'}</div>
+                                  </td>
+                                )}
+                                {isDossierAdmin && <td><strong style={{ color: '#0F172A' }}>₹{Number(c.netProfit || 0).toLocaleString('en-IN')}</strong></td>}
                                 <td>
                                   <span className={`badge ${String(c.status).toLowerCase() === 'paid' ? 'badge-success' : 'badge-warning'}`}>
                                     {String(c.status || 'PENDING').toUpperCase()}
@@ -2160,25 +2401,31 @@ function LeadDetailModal({
                     ) : (
                       <div style={{ padding: '12px 14px' }}>
                         <div style={{ fontSize: '11.5px', color: '#92400E', fontWeight: 700, marginBottom: '8px' }}>
-                          Estimated / Projected Future Commission (Based on {refSchool?.name || 'Lead Budget'} • Annual Fee ₹{refAnnualFee.toLocaleString('en-IN')} @ {refCommPct}%):
+                          Estimated / Projected Future Commission (Based on {refSchool?.name || 'Lead Budget'} • Annual Fee ₹{refAnnualFee.toLocaleString('en-IN')}):
                         </div>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px' }}>
-                          <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '9px 11px' }}>
-                            <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 700 }}>Total Company Comm.</div>
-                            <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>₹{projectedCompanyComm.toLocaleString('en-IN')}</div>
-                          </div>
+                          {isDossierAdmin && (
+                            <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '9px 11px' }}>
+                              <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 700 }}>Total Company Comm.</div>
+                              <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>₹{projectedCompanyComm.toLocaleString('en-IN')}</div>
+                            </div>
+                          )}
                           <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: '8px', padding: '9px 11px' }}>
-                            <div style={{ fontSize: '10.5px', color: '#15803D', fontWeight: 700 }}>Counsellor ({d.assignedCounsellor?.fullName || 'Jr'})</div>
+                            <div style={{ fontSize: '10.5px', color: '#15803D', fontWeight: 700 }}>Counsellor ({d.assignedCounsellor?.fullName || d.createdBy?.fullName || 'Jr'})</div>
                             <div style={{ fontSize: '15px', fontWeight: 800, color: '#15803D' }}>₹{projectedCounsellorShare.toLocaleString('en-IN')}</div>
                           </div>
-                          <div style={{ background: '#FAF5FF', border: '1px solid #E9D5FF', borderRadius: '8px', padding: '9px 11px' }}>
-                            <div style={{ fontSize: '10.5px', color: '#6B21A8', fontWeight: 700 }}>Manager ({d.assignedManager?.fullName || 'Sr'})</div>
-                            <div style={{ fontSize: '15px', fontWeight: 800, color: '#6B21A8' }}>₹{projectedManagerShare.toLocaleString('en-IN')}</div>
-                          </div>
-                          <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '8px', padding: '9px 11px' }}>
-                            <div style={{ fontSize: '10.5px', color: '#1D4ED8', fontWeight: 700 }}>Net Company Profit</div>
-                            <div style={{ fontSize: '15px', fontWeight: 800, color: '#1D4ED8' }}>₹{projectedNetProfit.toLocaleString('en-IN')}</div>
-                          </div>
+                          {(isDossierAdmin || isDossierManager) && (
+                            <div style={{ background: '#FAF5FF', border: '1px solid #E9D5FF', borderRadius: '8px', padding: '9px 11px' }}>
+                              <div style={{ fontSize: '10.5px', color: '#6B21A8', fontWeight: 700 }}>Manager ({d.assignedManager?.fullName || 'Sr'})</div>
+                              <div style={{ fontSize: '15px', fontWeight: 800, color: '#6B21A8' }}>₹{projectedManagerShare.toLocaleString('en-IN')}</div>
+                            </div>
+                          )}
+                          {isDossierAdmin && (
+                            <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '8px', padding: '9px 11px' }}>
+                              <div style={{ fontSize: '10.5px', color: '#1D4ED8', fontWeight: 700 }}>Net Company Profit</div>
+                              <div style={{ fontSize: '15px', fontWeight: 800, color: '#1D4ED8' }}>₹{projectedNetProfit.toLocaleString('en-IN')}</div>
+                            </div>
+                          )}
                         </div>
                         <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '6px' }}>
                           * Actual commission ledger entry is generated automatically when Admission Sub-Stage C (Formalities Done) is completed.

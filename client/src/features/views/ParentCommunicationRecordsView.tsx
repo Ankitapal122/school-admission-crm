@@ -491,7 +491,7 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
                   borderRadius: '999px',
                 }}
               >
-                ADMIN ONLY
+                ADMIN &amp; MANAGER
               </span>
             </h2>
             <p style={{ fontSize: '12.5px', color: '#64748B', margin: '4px 0 0 0' }}>

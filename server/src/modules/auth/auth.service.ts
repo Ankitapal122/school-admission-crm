@@ -289,35 +289,12 @@ export class AuthService {
 
     let user: any = await this.findUserByEmailOrPhoneOrId(identifier);
 
-    // If a brand new valid email + password is entered on Login Page, auto-create the user account so it goes through 1-minute Email OTP Verification
-    if (!user && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier)) {
-      const requestedRoleStr = String(dto.role || 'counsellor').toLowerCase();
-      const assignedRole =
-        requestedRoleStr === 'admin' || requestedRoleStr === 'super_admin'
-          ? 'SUPER_ADMIN'
-          : requestedRoleStr === 'manager' || requestedRoleStr === 'senior_manager'
-            ? 'SENIOR_MANAGER'
-            : 'COUNSELLOR';
-      const passwordHash = await bcrypt.hash(dto.password, 10);
-      const emailPrefix = identifier.split('@')[0].replace(/[^a-zA-Z0-9 ]/g, ' ').trim() || 'User';
-      const formattedName = emailPrefix.charAt(0).toUpperCase() + emailPrefix.slice(1);
-      user = await this.prisma.user.create({
-        data: {
-          employeeId: `EMP-${assignedRole.slice(0, 3)}-${Date.now().toString().slice(-4)}`,
-          email: identifier.toLowerCase(),
-          passwordHash,
-          fullName: formattedName,
-          phone: '9876543210',
-          role: assignedRole as any,
-          status: 'active',
-          isActive: true,
-          passwordUpdatedAt: new Date(),
-        },
-      });
-    }
-
+    // STRICT SECURITY: Never auto-create unregistered accounts on login!
+    // Only accounts explicitly created by Admin in Staff Management are allowed to log in.
     if (!user) {
-      throw new UnauthorizedException('Invalid email/mobile number or password.');
+      throw new UnauthorizedException(
+        'Account not registered. Only Admin-created accounts can log in. Please contact your Administrator.',
+      );
     }
 
     const isSuperAdminUser =

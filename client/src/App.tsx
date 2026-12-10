@@ -507,7 +507,7 @@ export default function App() {
 
             {currentTab === 'whatsapp' && <WhatsAppView onShowToast={showToast} />}
 
-            {currentTab === 'parent-communication' && hasRole(user?.role, 'SUPER_ADMIN', 'ADMIN') && (
+            {currentTab === 'parent-communication' && hasRole(user?.role, 'SUPER_ADMIN', 'ADMIN', 'SENIOR_MANAGER', 'MANAGER', 'SR_COUNSELLOR') && (
               <ParentCommunicationRecordsView onShowToast={showToast} />
             )}
 

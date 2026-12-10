@@ -710,6 +710,21 @@ export default function Sidebar({
                 >
                   <span>Communication Template</span>
                 </a>
+                <a
+                  className={`nav-item ${currentTab === 'parent-communication' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('parent-communication')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 10px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'parent-communication' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  <span>Parent Communication</span>
+                </a>
               </div>
             )}
             <a

@@ -392,16 +392,17 @@ export class CommunicationsService {
 
   async getWhatsappLogs(actor: any, leadRef?: string, staffId?: string) {
     const canon = normalizeCanonicalRole(actor.role);
+    const isAdminOrManager = canon === 'SUPER_ADMIN' || canon === 'SENIOR_MANAGER';
     const where: any = {};
     if (leadRef) {
       const lead = await this.resolveLead(leadRef);
       where.leadId = lead.id;
-    } else if (canon !== 'SUPER_ADMIN') {
-      // Non-admin users cannot view all-staff parent chat records
+    } else if (!isAdminOrManager) {
+      // Counsellors cannot view all-staff parent chat records
       where.sentBy = actor.id;
     }
 
-    if (canon === 'SUPER_ADMIN' && staffId && staffId !== 'ALL') {
+    if (isAdminOrManager && staffId && staffId !== 'ALL') {
       where.OR = [
         { sentBy: staffId },
         { lead: { assignedManagerId: staffId } },
@@ -449,8 +450,8 @@ export class CommunicationsService {
    */
   async getLifetimeLeadChat(actor: any, leadRef: string) {
     const canon = normalizeCanonicalRole(actor.role);
-    if (canon !== 'SUPER_ADMIN') {
-      throw new ForbiddenException('Only Admin can view full lifetime parent chat records.');
+    if (canon !== 'SUPER_ADMIN' && canon !== 'SENIOR_MANAGER') {
+      throw new ForbiddenException('Only Admin and Manager can view full lifetime parent chat records.');
     }
 
     const lead = await this.resolveLead(leadRef);
@@ -505,8 +506,8 @@ export class CommunicationsService {
     opts?: { leadId?: string; staffId?: string },
   ): Promise<Buffer> {
     const canon = normalizeCanonicalRole(actor.role);
-    if (canon !== 'SUPER_ADMIN') {
-      throw new ForbiddenException('Only Admin can export Parent Communication chat records.');
+    if (canon !== 'SUPER_ADMIN' && canon !== 'SENIOR_MANAGER') {
+      throw new ForbiddenException('Only Admin and Manager can export Parent Communication chat records.');
     }
 
     const logs = await this.getWhatsappLogs(actor, opts?.leadId, opts?.staffId);

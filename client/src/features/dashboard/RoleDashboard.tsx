@@ -959,7 +959,7 @@ export default function RoleDashboard({
                     letterSpacing: '-0.3px',
                   }}
                 >
-                  Hello!
+                  Welcome Counsellor
                 </h2>
                 <div style={{ fontSize: '13px', color: 'rgba(255,255,255,0.88)', marginTop: '3px' }}>
                   Here&apos;s your performance and latest updates.
@@ -4596,11 +4596,6 @@ export default function RoleDashboard({
                             >
                               {empTeamName ? empTeamName : '—'}
                             </button>
-                            {!isEmpMgr && empManagerName && (
-                              <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '2px' }}>
-                                Mgr: {empManagerName}
-                              </div>
-                            )}
                           </td>
                           <td>
                             {isOnlineEmp ? (
