@@ -1948,6 +1948,72 @@ function LeadDetailModal({
             const counsellorRemarks = remarks.filter((r: any) => fmtRole(r.userRole) === 'Counsellor' || (d.assignedCounsellor?.fullName && r.userName === d.assignedCounsellor.fullName));
             const managerRemarks = remarks.filter((r: any) => fmtRole(r.userRole) === 'Manager' || (d.assignedManager?.fullName && r.userName === d.assignedManager.fullName));
 
+            // Collect complete timestamped Manager Work Activity on this Lead (kab-kab kaam kiya)
+            const managerActivities: Array<{ at: string; label: string }> = [];
+            for (const c of detailCallLogs) {
+              if (c.calledBy === managerId || fmtRole(c.caller?.role) === 'Manager') {
+                const ts = c.calledAt || c.createdAt;
+                if (ts) {
+                  managerActivities.push({
+                    at: ts,
+                    label: `Call Logged (${String(c.outcome || 'Connected').replace(/_/g, ' ')})`,
+                  });
+                }
+              }
+            }
+            for (const w of detailWaLogs) {
+              if (w.direction !== 'inbound' && (w.sentBy === managerId || fmtRole(w.sender?.role) === 'Manager')) {
+                const ts = w.sentAt || w.createdAt;
+                if (ts) {
+                  managerActivities.push({ at: ts, label: 'WhatsApp Sent' });
+                }
+              }
+            }
+            for (const r of managerRemarks) {
+              if (r.createdAt) {
+                const snippet = String(r.content || r.remark || '').replace(/\s+/g, ' ').trim().slice(0, 42);
+                managerActivities.push({
+                  at: r.createdAt,
+                  label: snippet ? `Remark: "${snippet}${String(r.content || '').length > 42 ? '…' : ''}"` : 'Remark Added',
+                });
+              }
+            }
+            if (d.verifiedAt) {
+              managerActivities.push({
+                at: d.verifiedAt,
+                label: `Lead Verification (${d.verificationStatus || 'VERIFIED'})`,
+              });
+            }
+            for (const sl of shortlists) {
+              if (sl.createdAt) {
+                managerActivities.push({
+                  at: sl.createdAt,
+                  label: `Shortlisted: ${sl.school?.name || sl.schoolName || 'School'}`,
+                });
+              }
+            }
+            for (const t of detailTours) {
+              const ts = t.createdAt || t.scheduledAt;
+              if (ts) {
+                managerActivities.push({
+                  at: ts,
+                  label: `School Visit (${t.schoolName || t.school?.name || 'Campus'})`,
+                });
+              }
+            }
+            for (const app of detailApps) {
+              const ts = app.updatedAt || app.createdAt;
+              if (ts) {
+                managerActivities.push({
+                  at: ts,
+                  label: `Application (${app.school?.name || app.schoolName || 'School'})`,
+                });
+              }
+            }
+            managerActivities.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+            const managerLastWorkedAt = managerActivities[0]?.at || null;
+            const managerFirstWorkedAt = managerActivities.length > 0 ? managerActivities[managerActivities.length - 1].at : null;
+
             // Collect actual commissions (deduplicated) + projected future commission for Admin
             const commMap = new Map<string, any>();
             for (const c of Array.isArray(d.commissions) ? d.commissions : []) {
@@ -2267,6 +2333,9 @@ function LeadDetailModal({
                       {d.team?.name && (
                         <div style={{ fontSize: '10.5px', color: '#6B21A8', fontWeight: 700, marginTop: '3px' }}>Team: {d.team.name}</div>
                       )}
+                      <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '4px' }}>
+                        {managerLastWorkedAt ? `Last Worked: ${fmtDateTime(managerLastWorkedAt)}` : 'No activity recorded yet'}
+                      </div>
                     </div>
 
                     <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '10px', padding: '11px 12px' }}>
@@ -2305,6 +2374,13 @@ function LeadDetailModal({
                       Manager Work on This Lead ({d.assignedManager?.fullName || d.verifiedBy?.fullName || 'Admin / Team'})
                     </div>
                     <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12px', color: '#334155', lineHeight: 1.6 }}>
+                      <li>
+                        Last Worked:{' '}
+                        <strong>{managerLastWorkedAt ? fmtDateTime(managerLastWorkedAt) : 'Not started yet'}</strong>
+                        {managerFirstWorkedAt && managerFirstWorkedAt !== managerLastWorkedAt ? (
+                          <span style={{ color: '#64748B' }}> (First: {fmtDateTime(managerFirstWorkedAt)})</span>
+                        ) : null}
+                      </li>
                       <li>Lead Verification: <strong>{d.verificationStatus || 'DRAFT'}</strong>{d.verifiedBy?.fullName ? ` (by ${d.verifiedBy.fullName})` : ''}</li>
                       <li>Schools Shortlisted: <strong>{shortlists.length}</strong> &bull; School Visits Handled: <strong>{detailTours.length}</strong></li>
                       <li>Applications Managed: <strong>{detailApps.length}</strong> &bull; Calls/WA: <strong>{managerCallCount + managerWaCount}</strong></li>
@@ -2312,6 +2388,29 @@ function LeadDetailModal({
                         <li style={{ color: '#475569', fontStyle: 'italic' }}>Latest Note: &quot;{String(managerRemarks[0].content).slice(0, 90)}&quot;</li>
                       )}
                     </ul>
+                    {managerActivities.length > 0 && (
+                      <div
+                        style={{
+                          marginTop: '8px',
+                          paddingTop: '8px',
+                          borderTop: '1px dashed #E9D5FF',
+                          maxHeight: '110px',
+                          overflowY: 'auto',
+                        }}
+                      >
+                        <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#6B21A8', marginBottom: '4px', textTransform: 'uppercase' }}>
+                          Manager Activity Timestamps ({managerActivities.length})
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '11px', color: '#334155' }}>
+                          {managerActivities.slice(0, 12).map((act, idx) => (
+                            <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                              <span style={{ fontWeight: 600, color: '#4C1D95' }}>{act.label}</span>
+                              <span style={{ color: '#64748B', whiteSpace: 'nowrap' }}>{fmtDateTime(act.at)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 

@@ -210,12 +210,42 @@ export default function LeadReportModal({
     }
   };
 
+  const getVisitSchoolOptions = () => {
+    const shortlistPool = shortlistedSchools.map((s: any) => s.school || s).filter((s: any) => s?.id);
+    const allPool = [
+      ...suggestedSchools.map((s: any) => s.school || s),
+      ...masterSchoolsList,
+    ].filter((s: any) => s?.id);
+
+    let areaPool = leadPreferredAreaRaw
+      ? allPool.filter((s: any) => matchesLeadPreferredArea(s))
+      : allPool;
+
+    // Fallback to same state if specific city has no matching schools in DB
+    if (areaPool.length === 0 && leadPreferredAreaRaw) {
+      const parenMatch = leadPreferredAreaRaw.match(/\(([^)]+)\)/);
+      const targetState = (
+        parenMatch?.[1] ||
+        String(lead?.state || lead?.remarksJson?.state || '')
+      ).trim().toLowerCase();
+      if (targetState) {
+        areaPool = allPool.filter((s: any) => {
+          const st = String(s.state || '').trim().toLowerCase();
+          return st && (st === targetState || st.includes(targetState) || targetState.includes(st));
+        });
+      }
+    }
+
+    const combined = [...shortlistPool, ...areaPool];
+    const finalPool = combined.length > 0 ? combined : allPool.slice(0, 50);
+    return finalPool.filter(
+      (s: any, idx: number, arr: any[]) => s?.id && arr.findIndex((x: any) => x?.id === s.id) === idx
+    );
+  };
+
   const openVisitCalendarModal = () => {
-    const defaultSchool =
-      shortlistedSchools[0]?.school ||
-      shortlistedSchools[0] ||
-      suggestedSchools[0] ||
-      masterSchoolsList[0];
+    const options = getVisitSchoolOptions();
+    const defaultSchool = options[0];
     if (defaultSchool?.id) setVisitSchoolId(defaultSchool.id);
     setVisitSavedSuccess(false);
     setShowVisitCalendarModal(true);
@@ -3654,7 +3684,7 @@ export default function LeadReportModal({
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: '10px' }}>
                   <div>
                     <label style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
-                      Select School
+                      Select School{leadPreferredAreaRaw ? ` (${leadPreferredAreaRaw})` : ''}
                     </label>
                     <select
                       className="form-control form-control-sm"
@@ -3662,17 +3692,11 @@ export default function LeadReportModal({
                       onChange={(e) => setVisitSchoolId(e.target.value)}
                       style={{ borderRadius: '8px', fontSize: '12.5px', fontWeight: 600 }}
                     >
-                      {[
-                        ...shortlistedSchools.map((s: any) => s.school || s),
-                        ...suggestedSchools,
-                        ...masterSchoolsList.slice(0, 100),
-                      ]
-                        .filter((s: any, idx: number, arr: any[]) => s?.id && arr.findIndex((x: any) => x?.id === s.id) === idx)
-                        .map((s: any) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name} ({s.city || 'India'})
-                          </option>
-                        ))}
+                      {getVisitSchoolOptions().map((s: any) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.city || s.state || 'India'})
+                        </option>
+                      ))}
                     </select>
                   </div>
 
