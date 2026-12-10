@@ -1469,11 +1469,36 @@ export class CrmCoreService implements OnModuleInit {
       include: { manager: true, members: true },
     });
 
+    if (managerId) {
+      await this.prisma.user
+        .update({
+          where: { id: managerId },
+          data: { teamId: team.id },
+        })
+        .catch(() => {});
+    }
+
     if (Array.isArray(body.counsellorIds) && body.counsellorIds.length > 0) {
       await this.prisma.user.updateMany({
         where: { id: { in: body.counsellorIds } },
-        data: { teamId: team.id, managerId: managerId || undefined },
+        data: { teamId: team.id, managerId: managerId || null },
       });
+      // Immediately route those counsellors' leads to this team & manager
+      await this.prisma.lead
+        .updateMany({
+          where: {
+            deletedAt: null,
+            OR: [
+              { createdById: { in: body.counsellorIds } },
+              { assignedCounsellorId: { in: body.counsellorIds } },
+            ],
+          },
+          data: {
+            teamId: team.id,
+            ...(managerId ? { assignedManagerId: managerId } : {}),
+          },
+        })
+        .catch(() => {});
     }
 
     await this.prisma.auditLog.create({
@@ -1499,16 +1524,67 @@ export class CrmCoreService implements OnModuleInit {
     });
     if (!team) throw new NotFoundException('Team not found');
 
+    const nextManagerId = body.managerId !== undefined ? (body.managerId || null) : team.managerId;
+
     const updated = await this.prisma.team.update({
       where: { id: team.id },
       data: {
         name: body.teamName || body.name || team.name,
         description: body.region || body.description || team.description,
+        managerId: nextManagerId,
         targetAdmissions: body.targetAdmissions
           ? Number(body.targetAdmissions)
           : team.targetAdmissions,
       },
+      include: { manager: true, members: true },
     });
+
+    if (nextManagerId) {
+      await this.prisma.user
+        .update({
+          where: { id: nextManagerId },
+          data: { teamId: team.id },
+        })
+        .catch(() => {});
+    }
+
+    if (Array.isArray(body.counsellorIds)) {
+      const selectedIds: string[] = body.counsellorIds.filter(Boolean);
+      // Unlink counsellors removed from this team (never unlink the team's manager)
+      await this.prisma.user
+        .updateMany({
+          where: {
+            teamId: team.id,
+            id: {
+              notIn: [...selectedIds, ...(nextManagerId ? [nextManagerId] : [])],
+            },
+          },
+          data: { teamId: null, managerId: null },
+        })
+        .catch(() => {});
+
+      if (selectedIds.length > 0) {
+        await this.prisma.user.updateMany({
+          where: { id: { in: selectedIds } },
+          data: { teamId: team.id, managerId: nextManagerId },
+        });
+        await this.prisma.lead
+          .updateMany({
+            where: {
+              deletedAt: null,
+              OR: [
+                { createdById: { in: selectedIds } },
+                { assignedCounsellorId: { in: selectedIds } },
+              ],
+            },
+            data: {
+              teamId: team.id,
+              ...(nextManagerId ? { assignedManagerId: nextManagerId } : {}),
+            },
+          })
+          .catch(() => {});
+      }
+    }
 
     this.clearCaches();
     return apiEnvelope(updated, 'Team updated successfully', { team: updated });

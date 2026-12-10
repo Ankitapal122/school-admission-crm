@@ -90,15 +90,26 @@ export class LeadsService implements OnModuleInit {
         { team: { managerId: user.id } },
       ];
       if (actorTeamId) memberOr.push({ teamId: actorTeamId });
-      const teamMembers = await this.prisma.user.findMany({
-        where: { deletedAt: null, OR: memberOr },
-        select: { id: true },
-      });
+      const [teamMembers, managedTeams] = await Promise.all([
+        this.prisma.user.findMany({
+          where: { deletedAt: null, OR: memberOr },
+          select: { id: true },
+        }),
+        this.prisma.team.findMany({
+          where: { managerId: user.id },
+          select: { id: true },
+        }),
+      ]);
       const memberIds = Array.from(new Set([user.id, ...teamMembers.map((u) => u.id)]));
+      const managedTeamIds = Array.from(
+        new Set([...managedTeams.map((t) => t.id), ...(actorTeamId ? [actorTeamId] : [])]),
+      );
       return {
         deletedAt: null,
         OR: [
           { assignedManagerId: user.id },
+          { assignedManagerId: null },
+          ...(managedTeamIds.length > 0 ? [{ teamId: { in: managedTeamIds } }] : []),
           { assignedCounsellorId: { in: memberIds } },
           { createdById: { in: memberIds } },
         ],

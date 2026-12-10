@@ -2070,6 +2070,128 @@ export default function RoleDashboard({
             </div>
           </div>
 
+          {/* Manager's Assigned Team & Counsellors Directory Card */}
+          {(() => {
+            const myManagedTeams = teams.filter(
+              (t: any) =>
+                t.managerId === user?.id ||
+                t.manager?.id === user?.id ||
+                (user?.teamId && (t.id === user.teamId || t.teamCode === user.teamId))
+            );
+            const myTeamIds = new Set(myManagedTeams.map((t: any) => t.id));
+            if (user?.teamId) myTeamIds.add(user.teamId);
+
+            const staffPool = allEmployees.length > 0
+              ? allEmployees
+              : myManagedTeams.flatMap((t: any) => (Array.isArray(t.members) ? t.members : Array.isArray(t.counsellors) ? t.counsellors : []));
+
+            const myTeamCounsellors = staffPool.filter((u: any) => {
+              if (!u || u.id === user?.id) return false;
+              const r = String(u.role || '').toUpperCase();
+              if (r.includes('ADMIN') || r.includes('MANAGER')) return false;
+              const uTeamId = u.teamId || u.team?.id;
+              return u.managerId === user?.id || (uTeamId && myTeamIds.has(uTeamId));
+            });
+
+            const myTeamDisplayName =
+              myManagedTeams.map((t: any) => t.name).join(', ') ||
+              teams.find((t: any) => t.id === user?.teamId)?.name ||
+              mgrSelectedTeam ||
+              'Assigned Team';
+
+            return (
+              <div
+                className="card"
+                style={{
+                  marginBottom: 0,
+                  border: '1.5px solid #BFDBFE',
+                  background: 'linear-gradient(135deg, #FFFFFF 0%, #F8FAFC 100%)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '10px',
+                    marginBottom: '12px',
+                  }}
+                >
+                  <div>
+                    <h3 style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
+                      My Team: {myTeamDisplayName} &bull; Manager: {user?.fullName || 'Manager'}
+                    </h3>
+                    <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>
+                      <strong>{myTeamCounsellors.length} Counsellor(s)</strong> working under you — all leads submitted by your team appear directly in your Lead Management
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => onNavigateTab('leads')}
+                  >
+                    Open Team Leads ({leads.length}) →
+                  </button>
+                </div>
+
+                {myTeamCounsellors.length === 0 ? (
+                  <div style={{ fontSize: '12.5px', color: '#64748B', padding: '10px', background: '#F8FAFC', borderRadius: '8px', border: '1px dashed #CBD5E1' }}>
+                    No counsellors assigned to your team yet. Ask Admin to assign counsellors in Staff Management → Team Management.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    {myTeamCounsellors.map((c: any) => {
+                      const cLeadsCount = leads.filter(
+                        (l: any) => l.createdById === c.id || l.assignedCounsellorId === c.id
+                      ).length;
+                      return (
+                        <div
+                          key={c.id}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            background: '#FFFFFF',
+                            border: '1px solid #CBD5E1',
+                            borderRadius: '10px',
+                            padding: '7px 12px',
+                            fontSize: '12.5px',
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: '26px',
+                              height: '26px',
+                              borderRadius: '50%',
+                              background: '#2563EB',
+                              color: '#FFFFFF',
+                              fontWeight: 800,
+                              fontSize: '11px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            {String(c.fullName || c.name || 'C').slice(0, 2).toUpperCase()}
+                          </span>
+                          <div>
+                            <div style={{ fontWeight: 700, color: '#0F172A', lineHeight: 1.2 }}>
+                              {c.fullName || c.name}
+                            </div>
+                            <div style={{ fontSize: '11px', color: '#64748B' }}>
+                              {c.email} &bull; <strong style={{ color: '#15803D' }}>{cLeadsCount} Leads</strong>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Manager 8 Main Tabs Quick-Access Bar (Phase 2 Specification) */}
           <div
             style={{

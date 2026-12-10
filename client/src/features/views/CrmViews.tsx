@@ -71,19 +71,42 @@ export function TeamsView({
     return Array.isArray(team.counsellors) ? team.counsellors : [];
   };
 
-  // Helper to get all counsellors across CRM
+  // Helper to get all counsellors & managers across CRM
   const allCounsellors = users.filter((u: any) => {
     const r = String(u.role || u.rawRole || '').toLowerCase();
     return !r.includes('admin');
   });
+  const allManagersList = users.filter((u: any) => {
+    const r = String(u.role || u.rawRole || '').toLowerCase();
+    return r.includes('manager') || r.includes('sr_counsellor');
+  });
+  const onlyCounsellorsList = users.filter((u: any) => {
+    const r = String(u.role || u.rawRole || '').toLowerCase();
+    return !r.includes('admin') && !r.includes('manager') && !r.includes('sr_counsellor');
+  });
+
+  const [newTeamManagerId, setNewTeamManagerId] = useState('');
+  const [newTeamCounsellorIds, setNewTeamCounsellorIds] = useState<string[]>([]);
+  const [createCounsellorSearch, setCreateCounsellorSearch] = useState('');
 
   const handleCreateTeam = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiCall('/teams', 'POST', { name: teamName.trim(), region: region.trim() });
-      onShowToast('Team created cleanly!', 'success');
+      await apiCall('/teams', 'POST', {
+        name: teamName.trim(),
+        region: region.trim(),
+        managerId: newTeamManagerId || undefined,
+        counsellorIds: newTeamCounsellorIds,
+      });
+      onShowToast(
+        `Team "${teamName.trim()}" created with ${newTeamCounsellorIds.length} counsellor(s)!`,
+        'success'
+      );
       setShowCreate(false);
       setTeamName('');
+      setNewTeamManagerId('');
+      setNewTeamCounsellorIds([]);
+      setCreateCounsellorSearch('');
       onRefresh();
     } catch (err: any) {
       onShowToast(err?.message || 'Team creation failed.', 'danger');
@@ -926,24 +949,25 @@ export function TeamsView({
         </div>
       )}
 
-      {/* Modal 3: Create Team Modal */}
+      {/* Modal 3: Create Team Modal (Team Name + Region + Manager + Multi-Select Counsellors) */}
       {showCreate && (
         <div className="modal-overlay" onClick={() => setShowCreate(false)}>
-          <div className="modal-content" style={{ maxWidth: '420px' }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 style={{ fontSize: '15px', fontWeight: 800 }}><CrmIcon name="plus" size={16} /> Create Regional Team</h3>
+          <div className="modal-content" style={{ maxWidth: '540px', maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header" style={{ flexShrink: 0 }}>
+              <h3 style={{ fontSize: '15px', fontWeight: 800 }}><CrmIcon name="plus" size={16} /> Create Team &amp; Assign Manager / Counsellors</h3>
               <button className="btn btn-sm btn-outline" onClick={() => setShowCreate(false)}>
                 <CrmIcon name="x" size={16} />
               </button>
             </div>
-            <form onSubmit={handleCreateTeam}>
-              <div className="modal-body">
+            <form onSubmit={handleCreateTeam} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+              <div className="modal-body" style={{ overflowY: 'auto', flex: 1, minHeight: 0 }}>
                 <div className="form-group">
                   <label className="form-label">Team Name *</label>
                   <input
                     type="text"
                     className="form-control"
                     required
+                    placeholder="e.g. Team North / Team Maharashtra"
                     value={teamName}
                     onChange={(e) => setTeamName(e.target.value)}
                   />
@@ -957,13 +981,118 @@ export function TeamsView({
                     onChange={(e) => setRegion(e.target.value)}
                   />
                 </div>
+                <div className="form-group">
+                  <label className="form-label">Assign Team Manager *</label>
+                  <select
+                    className="form-control"
+                    required
+                    value={newTeamManagerId}
+                    onChange={(e) => setNewTeamManagerId(e.target.value)}
+                  >
+                    <option value="">-- Select Team Manager --</option>
+                    {allManagersList.map((m: any) => (
+                      <option key={m.id} value={m.id}>
+                        {m.fullName || m.name} ({m.email})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                    <label className="form-label" style={{ margin: 0 }}>
+                      Select Counsellors in This Team ({newTeamCounsellorIds.length} Selected)
+                    </label>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        style={{ fontSize: '11px', padding: '2px 8px' }}
+                        onClick={() => setNewTeamCounsellorIds(onlyCounsellorsList.map((c: any) => c.id))}
+                      >
+                        Select All ({onlyCounsellorsList.length})
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        style={{ fontSize: '11px', padding: '2px 8px' }}
+                        onClick={() => setNewTeamCounsellorIds([])}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    className="form-control"
+                    style={{ marginBottom: '8px', fontSize: '12px' }}
+                    placeholder="Search counsellor by name or email..."
+                    value={createCounsellorSearch}
+                    onChange={(e) => setCreateCounsellorSearch(e.target.value)}
+                  />
+                  <div
+                    style={{
+                      border: '1px solid #CBD5E1',
+                      borderRadius: '8px',
+                      maxHeight: '180px',
+                      overflowY: 'auto',
+                      background: '#F8FAFC',
+                      padding: '6px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '4px',
+                    }}
+                  >
+                    {onlyCounsellorsList
+                      .filter((c: any) => {
+                        const q = createCounsellorSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return `${c.fullName || c.name || ''} ${c.email || ''}`.toLowerCase().includes(q);
+                      })
+                      .map((c: any) => {
+                        const checked = newTeamCounsellorIds.includes(c.id);
+                        return (
+                          <label
+                            key={c.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '8px',
+                              padding: '6px 8px',
+                              borderRadius: '6px',
+                              background: checked ? '#EFF6FF' : '#FFFFFF',
+                              border: checked ? '1px solid #93C5FD' : '1px solid #E2E8F0',
+                              cursor: 'pointer',
+                              fontSize: '12.5px',
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setNewTeamCounsellorIds((prev) =>
+                                  prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id]
+                                )
+                              }
+                            />
+                            <span style={{ fontWeight: 700, color: '#0F172A' }}>{c.fullName || c.name}</span>
+                            <span style={{ fontSize: '11px', color: '#64748B' }}>({c.email})</span>
+                          </label>
+                        );
+                      })}
+                    {onlyCounsellorsList.length === 0 && (
+                      <div style={{ padding: '10px', fontSize: '12px', color: '#64748B', textAlign: 'center' }}>
+                        No counsellors found. Click &quot;+ Add New Counsellor&quot; first.
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
-              <div className="modal-footer">
+              <div className="modal-footer" style={{ flexShrink: 0 }}>
                 <button type="button" className="btn btn-outline" onClick={() => setShowCreate(false)}>
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary">
-                  Save Team
+                  Save Team ({newTeamCounsellorIds.length} Counsellors)
                 </button>
               </div>
             </form>
