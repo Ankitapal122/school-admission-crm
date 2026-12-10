@@ -65,7 +65,8 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         | 'VISIT_SCHEDULED'
         | 'AWAITING_PAYMENT_MODE'
         | 'AWAITING_PAYMENT_CONFIRMATION'
-        | 'ADMITTED';
+        | 'ADMITTED'
+        | 'MANAGER_HANDOVER';
       leadId?: string;
       selectedSchoolId?: string;
       selectedSchoolName?: string;
@@ -418,6 +419,13 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
               }
               if (ageSec <= 86400) {
                 await this.recordManualPhoneOutbound(remoteJid, text.trim(), msg.pushName || undefined);
+                // Manager manually replied from phone — hand over conversation so bot stops auto-replying
+                const existingState = this.conversationStateByJid.get(remoteJid);
+                this.conversationStateByJid.set(remoteJid, {
+                  ...(existingState || { updatedAt: Date.now() }),
+                  stage: 'MANAGER_HANDOVER',
+                  updatedAt: Date.now(),
+                });
               }
               continue;
             }
@@ -858,10 +866,40 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         cities: ['Kochi', 'Cochin', 'Thiruvananthapuram', 'Kottayam', 'Thrissur'],
       },
       {
-        keywords: ['bihar', 'patna', 'jharkhand', 'ranchi', 'odisha', 'bhubaneswar', 'assam', 'guwahati', 'goa', 'sikkim', 'gangtok'],
-        label: 'Requested State',
-        states: ['Bihar', 'Jharkhand', 'Odisha', 'Assam', 'Goa', 'Sikkim'],
-        cities: ['Patna', 'Ranchi', 'Bhubaneswar', 'Guwahati', 'Gangtok'],
+        keywords: ['goa', 'gao', 'panaji', 'panjim', 'margao', 'madgaon', 'vasco', 'mapusa', 'ponda'],
+        label: 'Goa',
+        states: ['Goa'],
+        cities: ['Goa', 'Panaji', 'Panjim', 'Margao', 'Madgaon', 'Vasco da Gama', 'Mapusa', 'Ponda'],
+      },
+      {
+        keywords: ['bihar', 'patna', 'gaya', 'muzaffarpur', 'bhagalpur', 'darbhanga'],
+        label: 'Bihar',
+        states: ['Bihar'],
+        cities: ['Patna', 'Gaya', 'Muzaffarpur', 'Bhagalpur', 'Darbhanga'],
+      },
+      {
+        keywords: ['jharkhand', 'ranchi', 'jamshedpur', 'dhanbad', 'bokaro'],
+        label: 'Jharkhand',
+        states: ['Jharkhand'],
+        cities: ['Ranchi', 'Jamshedpur', 'Dhanbad', 'Bokaro'],
+      },
+      {
+        keywords: ['odisha', 'orissa', 'bhubaneswar', 'cuttack', 'puri', 'rourkela'],
+        label: 'Odisha',
+        states: ['Odisha'],
+        cities: ['Bhubaneswar', 'Cuttack', 'Puri', 'Rourkela'],
+      },
+      {
+        keywords: ['assam', 'guwahati', 'dibrugarh', 'silchar', 'jorhat'],
+        label: 'Assam',
+        states: ['Assam'],
+        cities: ['Guwahati', 'Dibrugarh', 'Silchar', 'Jorhat'],
+      },
+      {
+        keywords: ['sikkim', 'gangtok'],
+        label: 'Sikkim',
+        states: ['Sikkim'],
+        cities: ['Gangtok'],
       },
     ];
 
@@ -1022,9 +1060,26 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`Database lead lookup/create error: ${err.message}`);
     }
 
-    // Record EVERY incoming parent reply into WhatsappLog for full chat history
+    // Record EVERY incoming parent reply into WhatsappLog for full chat history (BOTH Known CRM Leads & Unknown Leads!)
     if (!dryRun && lead?.id && text.trim()) {
       await this.recordWhatsappChatLog(lead, cleanPhone, 'inbound', text.trim());
+    }
+
+    const convState = this.conversationStateByJid.get(remoteJid);
+
+    // =========================================================================
+    // STRICT AUTO-REPLY POLICY:
+    // 1. Known CRM Lead (where Manager/Counsellor created lead or manually sent schools):
+    //    -> ALWAYS record chat history above, NEVER send bot auto-reply!
+    // 2. Unknown Lead after Manager Handover (parent already gave visit/time or Manager replied):
+    //    -> ALWAYS record chat history above, NEVER send bot auto-reply!
+    // =========================================================================
+    const isUnknownWhatsappLead = !lead || lead.source === 'whatsapp_unknown';
+    if (!dryRun && (!isUnknownWhatsappLead || convState?.stage === 'MANAGER_HANDOVER')) {
+      this.logger.log(
+        `📝 Chat history saved silently for ${cleanPhone} (source=${lead?.source || 'unknown'}, stage=${convState?.stage || 'NONE'}) — no auto-reply (Manager handles manually).`,
+      );
+      return null;
     }
 
     const parentName = lead?.fatherName || lead?.parentName || 'Parent';
@@ -1039,7 +1094,43 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     );
 
     const lowerText = text.toLowerCase().trim();
-    const convState = this.conversationStateByJid.get(remoteJid);
+
+    // =========================================================================
+    // SHORT POLITE HANDOVER FOR UNKNOWN LEADS:
+    // If parent mentions scheduling/visiting online or offline (e.g. "kal school online dekhunga",
+    // "tomorrow online visit", "offline visit", "free on 12 dec"), reply ONLY "Okay, thank you!"
+    // and hand over to Manager (stop all further auto-replies; keep recording history).
+    // =========================================================================
+    const mentionsVisitOrSchedule =
+      /\b(online\s*(visit|dekh|dekhu|dekhunga|dekhungi|tour|zoom|meet|session|school)|offline\s*(visit|dekh|dekhu|dekhunga|dekhungi|tour|campus)|campus\s*visit|zoom\s*(call|meet|visit|session)|google\s*meet|kal\s*(school|online|offline|visit|dekh)|tomorrow\s*(school|online|offline|visit)|parso\s*(school|online|offline|visit))\b/i.test(
+        lowerText,
+      ) ||
+      (convState?.stage === 'AWAITING_VISIT_MODE' &&
+        /\b(online|offline|zoom|meet|visit|kal|tomorrow|dec|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov)\b/i.test(
+          lowerText,
+        ));
+
+    if (mentionsVisitOrSchedule) {
+      this.conversationStateByJid.set(remoteJid, {
+        ...(convState || { updatedAt: Date.now() }),
+        stage: 'MANAGER_HANDOVER',
+        leadId: lead?.id || convState?.leadId,
+        updatedAt: Date.now(),
+      });
+      if (lead?.id) {
+        await this.prisma.leadRemark
+          .create({
+            data: {
+              leadId: lead.id,
+              userName: 'AI WhatsApp Bot',
+              userRole: 'BOT',
+              content: `💬 Parent WhatsApp Visit Note: "${text.trim()}" — Bot replied "Okay, thank you!" and handed over to Manager.`,
+            },
+          })
+          .catch(() => {});
+      }
+      return await dispatchReply(`Okay, thank you! 🙏`);
+    }
 
     // =========================================================================
     // FIRST-MESSAGE OPTION 1 / 2 / 3 PROBABILITY-BASED AUTO-CHAT HANDLER
@@ -1651,13 +1742,16 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       convState?.stage === 'AWAITING_BUDGET',
     );
     const requestedLoc = this.extractRequestedLocation(lowerText);
+    const mentionedGradeMatch = lowerText.match(/\b(?:class|std|standard|grade)\s*(\d{1,2})\b|\b(\d{1,2})(?:st|nd|rd|th)?\s*(?:std|standard|class|grade)\b/i);
+    const mentionedGradeNum = mentionedGradeMatch ? (mentionedGradeMatch[1] || mentionedGradeMatch[2]) : '';
+    const effectiveClassGrade = mentionedGradeNum ? `Class ${mentionedGradeNum}` : classGrade;
     const isYesForSchools =
       convState?.stage === 'AWAITING_YES_FOR_SCHOOLS' &&
       /\b(yes|yeah|yep|ok|okay|sure|haan|ha|show|send|please)\b/i.test(lowerText);
 
-    if (parsedBudget || isYesForSchools) {
-      const minB = parsedBudget ? parsedBudget.min : Number(lead?.budgetMin || convState?.budgetMin || 400000);
-      const maxB = parsedBudget ? parsedBudget.max : Number(lead?.budgetMax || convState?.budgetMax || 600000);
+    if (parsedBudget || requestedLoc || isYesForSchools) {
+      const minB = parsedBudget ? parsedBudget.min : Number(convState?.budgetMin || lead?.budgetMin || 400000);
+      const maxB = parsedBudget ? parsedBudget.max : Number(convState?.budgetMax || lead?.budgetMax || 600000);
       const budgetLabel =
         parsedBudget?.label ||
         `₹${(minB / 100000).toFixed(minB % 100000 === 0 ? 0 : 1)}–${(maxB / 100000).toFixed(maxB % 100000 === 0 ? 0 : 1)} Lakh`;
@@ -1730,6 +1824,12 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
 
         if (matchedBudgetSchools.length > 0) {
           matchedLocationLabel = requestedLoc!.label;
+        } else {
+          // STRICT SAME-LOCATION RULE: Never suggest other-state schools when parent explicitly asked for a specific state/city!
+          const noSchoolReply =
+            `Hello ${parentName}, currently we do not have verified partner boarding schools listed in *${requestedLoc!.label}* in our CRM.\n\n` +
+            `Would you like me to share the top verified boarding schools in nearby states (for example: *Maharashtra*, *Karnataka*, or *Gujarat*) matching your *${budgetLabel}* budget? Please reply with a preferred state or city! 😊`;
+          return await dispatchReply(noSchoolReply);
         }
       }
 
@@ -1794,9 +1894,9 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         .join('\n\n');
 
       const locHeader = matchedLocationLabel ? ` in *${matchedLocationLabel}*` : '';
-      const hasValidGrade = rawGrade && !/^tbd$/i.test(rawGrade);
+      const hasValidGrade = Boolean(mentionedGradeNum) || (rawGrade && !/^tbd$/i.test(rawGrade));
       const stage2Reply =
-        `Here are the top *${matchedBudgetSchools.length} verified schools*${locHeader} matching your *${budgetLabel}* budget${lead && hasValidGrade ? ` for *${classGrade}*` : ''}:\n\n` +
+        `Here are the top *${matchedBudgetSchools.length} verified schools*${locHeader} matching your *${budgetLabel}* budget${lead && hasValidGrade ? ` for *${effectiveClassGrade}*` : ''}:\n\n` +
         `${listLines}\n\n` +
         `Which school did you like? Reply with the *School Number (1–${matchedBudgetSchools.length})* (e.g. *"1"* or *"first school"*) or *School Name* to get full details! 😊`;
 

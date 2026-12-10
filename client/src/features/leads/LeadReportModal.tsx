@@ -37,7 +37,56 @@ export default function LeadReportModal({
   const [loadingAllSchools, setLoadingAllSchools] = useState(false);
   const [showManualSchoolSelect, setShowManualSchoolSelect] = useState(false);
   const [manualSearchQuery, setManualSearchQuery] = useState('');
-  const [manualStateFilter, setManualStateFilter] = useState('ALL');
+  const leadPreferredAreaRaw = String(
+    lead?.preferredLocation || lead?.city || lead?.state || lead?.remarksJson?.state || ''
+  ).trim();
+
+  const matchesLeadPreferredArea = (s: any) => {
+    if (!leadPreferredAreaRaw) return true;
+    const rawLoc = leadPreferredAreaRaw;
+    const parenMatch = rawLoc.match(/\(([^)]+)\)/);
+    const statesFromParen = parenMatch
+      ? parenMatch[1].split(/[,&]/).map((st) => st.trim().toLowerCase()).filter(Boolean)
+      : [];
+    const fallbackState = String(lead?.state || lead?.remarksJson?.state || '').trim().toLowerCase();
+    const states = statesFromParen.length > 0 ? statesFromParen : (fallbackState ? [fallbackState] : []);
+    const citiesPart = parenMatch ? rawLoc.slice(0, parenMatch.index).trim() : rawLoc;
+    const rawTokens = citiesPart
+      .split(/[,/|]/)
+      .map((t) => t.trim().toLowerCase())
+      .filter((t) => t.length >= 2);
+    const cityTokens = rawTokens.filter(
+      (tok) =>
+        !/^all(\s+cities|\s+states|\s+areas)?$/i.test(tok) &&
+        !states.some((st) => st === tok)
+    );
+    const escapeRx = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const scCity = String(s.city || '').trim().toLowerCase();
+    const scState = String(s.state || '').trim().toLowerCase();
+    const scArea = String(s.area || s.locality || '').trim().toLowerCase();
+
+    // 1. If state(s) are specified, school MUST be in one of those states
+    if (states.length > 0 && scState && !states.some((st) => scState === st || scState.includes(st) || st.includes(scState))) {
+      return false;
+    }
+
+    // 2. If specific city/cities are specified (e.g., "Nashik (Maharashtra)"), STRICTLY match those cities
+    if (cityTokens.length > 0) {
+      return cityTokens.some((tok) => {
+        if (scCity === tok || scState === tok) return true;
+        const rx = new RegExp(`\\b${escapeRx(tok)}\\b`, 'i');
+        return rx.test(scCity) || rx.test(scArea) || (!parenMatch && rx.test(scState));
+      });
+    }
+
+    // 3. Otherwise (whole state selected, e.g., "Maharashtra"), match all schools in that state
+    if (states.length > 0 && scState) {
+      return states.some((st) => scState === st || scState.includes(st) || st.includes(scState));
+    }
+    return false;
+  };
+
+  const [manualStateFilter, setManualStateFilter] = useState(leadPreferredAreaRaw ? 'LEAD_AREA' : 'ALL');
   const [addingSchoolId, setAddingSchoolId] = useState<string | null>(null);
 
   // WhatsApp Preview & Translation Modal State (Image 2)
@@ -53,7 +102,7 @@ export default function LeadReportModal({
   const [waSelectedSchools, setWaSelectedSchools] = useState<any[]>([]);
   const [showWaAddSchool, setShowWaAddSchool] = useState(false);
   const [waSchoolSearch, setWaSchoolSearch] = useState('');
-  const [waStateFilter, setWaStateFilter] = useState('ALL');
+  const [waStateFilter, setWaStateFilter] = useState(leadPreferredAreaRaw ? 'LEAD_AREA' : 'ALL');
   const [locationInvalidReason, setLocationInvalidReason] = useState<string | null>(null);
 
   // School Detailed Dossier & Prospectus Modal State
@@ -74,12 +123,47 @@ export default function LeadReportModal({
   const [editBudget, setEditBudget] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // Call Logging Modal state
+  // Call Logging Modal state (Feedback opens ONLY after call finishes, NOT immediately on clicking Call)
   const [showCallModal, setShowCallModal] = useState(false);
+  const [activeCallStartMs, setActiveCallStartMs] = useState<number | null>(null);
+  const [activeCallElapsedSec, setActiveCallElapsedSec] = useState<number>(0);
   const [callOutcome, setCallOutcome] = useState('Connected - Interested');
   const [callDuration, setCallDuration] = useState('03:30');
   const [callNotes, setCallNotes] = useState('');
   const [savingCall, setSavingCall] = useState(false);
+
+  useEffect(() => {
+    if (!activeCallStartMs) return;
+    const timer = setInterval(() => {
+      setActiveCallElapsedSec(Math.max(0, Math.floor((Date.now() - activeCallStartMs) / 1000)));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [activeCallStartMs]);
+
+  const formatCallSeconds = (totalSec: number) => {
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  };
+
+  const handleStartCall = () => {
+    const ph = String(lead.fatherPhone || lead.mobile || '').replace(/\D/g, '').slice(-10);
+    setActiveCallStartMs(Date.now());
+    setActiveCallElapsedSec(0);
+    if (ph) {
+      window.location.href = `tel:+91${ph}`;
+    }
+  };
+
+  const handleEndCallAndOpenFeedback = () => {
+    const elapsed = activeCallStartMs
+      ? Math.max(1, Math.floor((Date.now() - activeCallStartMs) / 1000))
+      : activeCallElapsedSec;
+    setCallDuration(formatCallSeconds(elapsed));
+    setActiveCallStartMs(null);
+    setActiveCallElapsedSec(0);
+    setShowCallModal(true);
+  };
 
   // Follow-up modal
   const [showFollowUpEdit, setShowFollowUpEdit] = useState(false);
@@ -449,23 +533,35 @@ export default function LeadReportModal({
     return '₹4L – ₹5L';
   };
 
-  // Helper to get active list of real schools for WhatsApp
+  // Helper to get active list of real schools for WhatsApp (STRICTLY 2 auto-suggested schools from lead's selected city/state; Manager can manually add more)
   const getActiveSchoolsForWhatsApp = () => {
     if (shortlistedSchools && shortlistedSchools.length > 0) {
       return shortlistedSchools.map((item: any) => item.school || item);
     }
     if (suggestedSchools && suggestedSchools.length > 0) {
-      return suggestedSchools.slice(0, 4).map((item: any) => item.school || item);
+      const areaSuggested = suggestedSchools
+        .map((item: any) => item.school || item)
+        .filter((s: any) => matchesLeadPreferredArea(s));
+      if (areaSuggested.length > 0) {
+        return areaSuggested.slice(0, 2);
+      }
     }
     const pool = (allSchools && allSchools.length > 0) ? allSchools : (schools || []);
     if (pool.length > 0) {
-      const pBudgetMax = Number(lead.budgetMax || 500000);
-      const budgetMatched = pool.filter((s: any) => {
-        const min = Number(s.minFeeAnnual || s.min_fee_annual || s.minFee || 0);
-        return min > 0 && min <= pBudgetMax * 1.35;
-      }).slice(0, 4);
-      if (budgetMatched.length > 0) return budgetMatched;
-      return pool.slice(0, 4);
+      const areaPool = leadPreferredAreaRaw
+        ? pool.filter((s: any) => matchesLeadPreferredArea(s))
+        : pool;
+      if (areaPool.length > 0) {
+        const pBudgetMax = Number(lead.budgetMax || 500000);
+        const budgetMatched = areaPool.filter((s: any) => {
+          const min = Number(s.minFeeAnnual || s.min_fee_annual || s.minFee || 0);
+          return min > 0 && min <= pBudgetMax * 1.35;
+        }).slice(0, 2);
+        if (budgetMatched.length > 0) return budgetMatched;
+        return areaPool.slice(0, 2);
+      }
+      if (leadPreferredAreaRaw) return [];
+      return pool.slice(0, 2);
     }
     return [];
   };
@@ -483,7 +579,7 @@ export default function LeadReportModal({
         ? `₹${(Number(lead.budgetMin || 300000) / 100000).toFixed(0)}L – ₹${(Number(lead.budgetMax || 600000) / 100000).toFixed(0)}L`
         : 'your preferred budget');
 
-    const activeList = ((schoolsToSend && schoolsToSend.length > 0) ? schoolsToSend : getActiveSchoolsForWhatsApp()).slice(0, 4);
+    const activeList = (schoolsToSend && schoolsToSend.length > 0) ? schoolsToSend : getActiveSchoolsForWhatsApp();
 
     const schoolLines = activeList.length > 0
       ? activeList.map((item, idx) => {
@@ -621,6 +717,7 @@ export default function LeadReportModal({
     setIsEditingTranslated(false);
     setShowWaAddSchool(false);
     setWaSchoolSearch('');
+    setWaStateFilter(leadPreferredAreaRaw ? 'LEAD_AREA' : 'ALL');
     setShowWhatsAppModal(true);
   };
 
@@ -843,9 +940,15 @@ export default function LeadReportModal({
     )
   ).sort((a, b) => a.localeCompare(b));
 
+  const leadAreaSchoolsCount = leadPreferredAreaRaw
+    ? masterSchoolsList.filter((s: any) => matchesLeadPreferredArea(s)).length
+    : masterSchoolsList.length;
+
   // Filtered manual schools for search & state filter
   const filteredManualSchools = masterSchoolsList.filter((s: any) => {
-    if (manualStateFilter !== 'ALL' && String(s.state || '').trim().toLowerCase() !== manualStateFilter.toLowerCase()) {
+    if (manualStateFilter === 'LEAD_AREA') {
+      if (!matchesLeadPreferredArea(s)) return false;
+    } else if (manualStateFilter !== 'ALL' && String(s.state || '').trim().toLowerCase() !== manualStateFilter.toLowerCase()) {
       return false;
     }
     if (!manualSearchQuery.trim()) return true;
@@ -1144,13 +1247,9 @@ export default function LeadReportModal({
                 <div style={{ display: 'flex', gap: '8px', marginTop: '14px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    onClick={() => {
-                      const ph = String(lead.fatherPhone || lead.mobile || '').replace(/\D/g, '').slice(-10);
-                      window.location.href = `tel:+91${ph}`;
-                      setShowCallModal(true);
-                    }}
+                    onClick={handleStartCall}
                     style={{
-                      backgroundColor: '#0284C7',
+                      backgroundColor: activeCallStartMs ? '#15803D' : '#0284C7',
                       color: '#FFFFFF',
                       border: 'none',
                       borderRadius: '8px',
@@ -1163,7 +1262,7 @@ export default function LeadReportModal({
                       gap: '5px',
                     }}
                   >
-                    <CrmIcon name="phone" size={13} /> Call
+                    <CrmIcon name="phone" size={13} /> {activeCallStartMs ? `On Call (${formatCallSeconds(activeCallElapsedSec)})` : 'Call'}
                   </button>
 
                   <button
@@ -1226,6 +1325,69 @@ export default function LeadReportModal({
                     <CrmIcon name="edit" size={13} /> Edit
                   </button>
                 </div>
+
+                {/* Live Active Call Bar — Feedback opens ONLY after Manager ends the call */}
+                {activeCallStartMs && (
+                  <div
+                    style={{
+                      marginTop: '12px',
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      backgroundColor: '#F0FDF4',
+                      border: '1.5px solid #22C55E',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', fontWeight: 700, color: '#166534' }}>
+                      <CrmIcon name="phone" size={15} color="#16A34A" />
+                      <span>
+                        Call in progress with {lead.fatherName || lead.motherName || 'Parent'} ({lead.fatherPhone || lead.mobile || 'Phone'}) •{' '}
+                        <span style={{ fontFamily: 'monospace', fontSize: '13px' }}>{formatCallSeconds(activeCallElapsedSec)}</span>
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={handleEndCallAndOpenFeedback}
+                        style={{
+                          backgroundColor: '#DC2626',
+                          color: '#FFFFFF',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '6px 14px',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        End Call &amp; Fill Feedback
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveCallStartMs(null);
+                          setActiveCallElapsedSec(0);
+                        }}
+                        style={{
+                          backgroundColor: '#FFFFFF',
+                          color: '#64748B',
+                          border: '1px solid #CBD5E1',
+                          borderRadius: '8px',
+                          padding: '5px 10px',
+                          fontSize: '11.5px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* 2. Recommended & Shortlisted Schools Matching Parent Budget Card */}
@@ -1526,6 +1688,11 @@ export default function LeadReportModal({
                         onChange={(e) => setManualStateFilter(e.target.value)}
                         style={{ flex: '0 1 200px', fontSize: '12px', padding: '7px 10px', fontWeight: 600 }}
                       >
+                        {leadPreferredAreaRaw && (
+                          <option value="LEAD_AREA">
+                            Lead Area: {leadPreferredAreaRaw} ({leadAreaSchoolsCount})
+                          </option>
+                        )}
                         <option value="ALL">All States ({masterSchoolsList.length})</option>
                         {allSchoolStates.map((st) => {
                           const cnt = masterSchoolsList.filter((s: any) => String(s.state || '').trim() === st).length;
@@ -2173,7 +2340,9 @@ export default function LeadReportModal({
                 return (ex.id || ex._id || ex.name) === scId;
               });
               if (alreadyAdded) return false;
-              if (waStateFilter !== 'ALL' && String(sc.state || '').trim().toLowerCase() !== waStateFilter.toLowerCase()) {
+              if (waStateFilter === 'LEAD_AREA') {
+                if (!matchesLeadPreferredArea(sc)) return false;
+              } else if (waStateFilter !== 'ALL' && String(sc.state || '').trim().toLowerCase() !== waStateFilter.toLowerCase()) {
                 return false;
               }
               if (waSearchTokens.length === 0) return true;
@@ -2361,7 +2530,12 @@ export default function LeadReportModal({
                               fontWeight: 600,
                             }}
                           >
-                            <option value="ALL">All States ({masterSchoolsList.length})</option>
+                            {leadPreferredAreaRaw && (
+                          <option value="LEAD_AREA">
+                            Lead Area: {leadPreferredAreaRaw} ({leadAreaSchoolsCount})
+                          </option>
+                        )}
+                        <option value="ALL">All States ({masterSchoolsList.length})</option>
                             {allSchoolStates.map((st) => (
                               <option key={st} value={st}>
                                 {st}

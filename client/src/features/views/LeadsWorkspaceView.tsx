@@ -1311,7 +1311,7 @@ function LeadDetailModal({
 }) {
   const { user } = useAuthStore();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'profile' | 'remarks' | 'shortlist' | 'applications' | 'lifecycle' | 'comms'
+    'overview' | 'wa_chat' | 'profile' | 'remarks' | 'shortlist' | 'applications' | 'lifecycle' | 'comms'
   >('overview');
   const [fullLeadDetail, setFullLeadDetail] = useState<any>(null);
   const [loadingFullDetail, setLoadingFullDetail] = useState(true);
@@ -1681,7 +1681,15 @@ function LeadDetailModal({
               {lead.parentPhone || lead.fatherPhone || lead.mobile || 'N/A'}
             </span>
           </div>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              onClick={() => setActiveTab('wa_chat')}
+            >
+              <CrmIcon name="message-square" size={14} /> WhatsApp Chat History
+            </button>
             <a
               href={`tel:${String(lead.parentPhone || lead.fatherPhone || lead.mobile || '').replace(/\s+/g, '')}`}
               className="btn btn-sm btn-success"
@@ -1704,6 +1712,7 @@ function LeadDetailModal({
           {(
             [
               ['overview', 'Full Dossier (Complete Record)'],
+              ['wa_chat', `WhatsApp Chat History (${(fullLeadDetail?.whatsappLogs || []).length})`],
               ['profile', 'Profile (v' + (lead.version || 1) + ')'],
               ['remarks', `Remarks (${remarks.length})`],
               ['shortlist', `AI Match & Shortlist (${shortlists.length})`],
@@ -1762,7 +1771,11 @@ function LeadDetailModal({
               const numberedMatches = body.match(/^\s*(?:\*)?\d+\.\s*\*?([^*\n–—(-]+)/gm) || [];
               for (const line of numberedMatches) {
                 const cleaned = line.replace(/^\s*(?:\*)?\d+\.\s*\*?/, '').replace(/\*\s*$/, '').trim();
-                if (cleaned.length >= 4 && cleaned.length <= 80 && !/^(get school|book a free|schedule an|online|offline|registration|student interaction)/i.test(cleaned)) {
+                if (
+                  cleaned.length >= 4 &&
+                  cleaned.length <= 80 &&
+                  !/^(get school|book a free|schedule an|online|offline|registration|student interaction|document verification|offer letter|baseline assessment|admission process)/i.test(cleaned)
+                ) {
                   waSharedSchoolsSet.add(cleaned);
                 }
               }
@@ -2475,6 +2488,124 @@ function LeadDetailModal({
                     )}
                   </div>
                 </div>
+              </div>
+            );
+          })()}
+
+          {activeTab === 'wa_chat' && (() => {
+            const d = fullLeadDetail || lead;
+            const chatLogs: any[] = [...(Array.isArray(d.whatsappLogs) ? d.whatsappLogs : [])].sort(
+              (a, b) => new Date(a.sentAt || a.createdAt || 0).getTime() - new Date(b.sentAt || b.createdAt || 0).getTime()
+            );
+            const parentPhoneClean = String(d.parentPhone || d.fatherPhone || d.mobile || '').replace(/\D/g, '').slice(-10);
+            const isAdminOrMgr = ['SUPER_ADMIN', 'ADMIN', 'SENIOR_MANAGER', 'MANAGER', 'SR_COUNSELLOR'].includes(
+              String(user?.role || '').toUpperCase()
+            );
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '10px',
+                    background: '#0F172A',
+                    color: '#FFFFFF',
+                    padding: '12px 16px',
+                    borderRadius: '10px',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '14px', fontWeight: 800 }}>
+                      WhatsApp Chat History — {d.parentName || d.fatherName || 'Parent'} ({d.studentName})
+                    </div>
+                    <div style={{ fontSize: '11.5px', color: '#CBD5E1', marginTop: '2px' }}>
+                      {d.leadNumber || ''} &bull; {d.parentPhone || d.mobile || 'Phone N/A'} &bull; {chatLogs.length} message(s) recorded
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    {isAdminOrMgr && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        onClick={() => {
+                          onClose();
+                          window.dispatchEvent(new CustomEvent('crm-navigate-tab', { detail: { tab: 'parent-communication' } }));
+                        }}
+                      >
+                        Open Parent Communication →
+                      </button>
+                    )}
+                    {parentPhoneClean.length === 10 && (
+                      <a
+                        href={`https://wa.me/91${parentPhoneClean}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-sm btn-success"
+                        style={{ textDecoration: 'none' }}
+                      >
+                        Open WhatsApp
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                {chatLogs.length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '28px', background: '#F8FAFC', borderRadius: '10px', border: '1px dashed #CBD5E1', color: '#64748B', fontSize: '13px' }}>
+                    No WhatsApp chat messages recorded yet for this parent.
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      background: '#F0F2F5',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: '10px',
+                      padding: '14px',
+                      maxHeight: '420px',
+                      overflowY: 'auto',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                    }}
+                  >
+                    {chatLogs.map((msg: any, idx: number) => {
+                      const isInbound = String(msg.direction || 'outbound').toLowerCase() === 'inbound';
+                      const ts = msg.sentAt || msg.createdAt
+                        ? new Date(msg.sentAt || msg.createdAt).toLocaleString('en-IN', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            hour12: true,
+                          })
+                        : '';
+                      return (
+                        <div key={msg.id || idx} style={{ display: 'flex', justifyContent: isInbound ? 'flex-start' : 'flex-end' }}>
+                          <div
+                            style={{
+                              maxWidth: '85%',
+                              background: isInbound ? '#FFFFFF' : '#DCFCE7',
+                              border: isInbound ? '1px solid #CBD5E1' : '1px solid #86EFAC',
+                              borderRadius: isInbound ? '12px 12px 12px 3px' : '12px 12px 3px 12px',
+                              padding: '9px 12px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', fontSize: '10.5px', fontWeight: 700, color: isInbound ? '#1D4ED8' : '#15803D', marginBottom: '4px' }}>
+                              <span>{isInbound ? `${d.parentName || 'Parent'} (Parent)` : (msg.sender?.fullName || 'CRM / Bot')}</span>
+                              <span style={{ textTransform: 'uppercase' }}>{isInbound ? 'PARENT' : (msg.status || 'SENT')}</span>
+                            </div>
+                            <div style={{ fontSize: '12.5px', color: '#0F172A', lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                              {msg.messageBody || msg.message || '(No text)'}
+                            </div>
+                            <div style={{ fontSize: '10px', color: '#64748B', marginTop: '4px', textAlign: 'right' }}>{ts}</div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })()}

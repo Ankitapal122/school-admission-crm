@@ -50,6 +50,14 @@ export default function App() {
       sessionStorage.setItem('crm_active_tab', tab);
     } catch {}
   };
+
+  useEffect(() => {
+    const onNavTab = (e: any) => {
+      if (e?.detail?.tab) setCurrentTab(e.detail.tab);
+    };
+    window.addEventListener('crm-navigate-tab', onNavTab);
+    return () => window.removeEventListener('crm-navigate-tab', onNavTab);
+  }, []);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
