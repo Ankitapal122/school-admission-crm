@@ -1021,7 +1021,7 @@ export function LeadsView({
                 {reasonModal.action === 'suspend' && (
                   <div className="form-group">
                     <label className="form-label">Suspend Period (Manager Approval)</label>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginBottom: '8px' }}>
+                    <div className="crm-grid-4" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '6px', marginBottom: '8px' }}>
                       {[
                         { val: '30', label: '1 Month' },
                         { val: '90', label: '3 Months' },
@@ -1057,7 +1057,7 @@ export function LeadsView({
                 {reasonModal.action === 'expire' && (
                   <div className="form-group">
                     <label className="form-label">90-Day Cycle Decision (No Auto-Expire)</label>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                    <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
                       <button
                         type="button"
                         className={`btn btn-sm ${expireDecision === 'EXTEND' ? 'btn-success' : 'btn-outline'}`}
@@ -1243,7 +1243,7 @@ export function LeadsView({
 
                 <div className="form-group" style={{ margin: 0 }}>
                   <label className="form-label">Lead Assessment (For Manager Review) *</label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
                     <button
                       type="button"
                       className={`btn btn-sm ${callFbGenuine ? 'btn-success' : 'btn-outline'}`}
@@ -1326,7 +1326,7 @@ export function LeadsView({
                 <p style={{ fontSize: '12.5px', color: '#475569' }}>
                   All remarks, shortlists, school applications, and commission records from the Secondary lead will be atomically transferred to the Primary lead, and the Secondary lead will be marked <code>merged</code>.
                 </p>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px' }}>
                   <div className="form-group">
                     <label className="form-label">Primary Lead (Keep Active) *</label>
                     <select
@@ -1363,9 +1363,10 @@ export function LeadsView({
 
                 {primaryLeadObj && secondaryLeadObj && (
                   <div
+                    className="crm-grid-2"
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: '1fr 1fr',
+                      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
                       gap: '12px',
                       background: '#F8FAFC',
                       border: '1px solid #CBD5E1',
@@ -3339,7 +3340,7 @@ function LeadDetailModal({
                     </button>
                   ))}
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr auto', gap: '8px', alignItems: 'end' }}>
+                <div className="crm-grid-3" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr) auto', gap: '8px', alignItems: 'end' }}>
                   <div>
                     <label className="form-label">Follow-up Date</label>
                     <input

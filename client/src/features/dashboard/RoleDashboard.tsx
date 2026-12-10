@@ -3892,7 +3892,7 @@ export default function RoleDashboard({
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
               gap: '16px',
               marginBottom: '16px',
             }}
@@ -5295,13 +5295,14 @@ export default function RoleDashboard({
 
                 {/* Spoke With Person & Parent Name Input */}
                 <div
+                  className="crm-grid-2"
                   style={{
                     background: '#F8FAFC',
                     border: '1px solid #E2E8F0',
                     borderRadius: '10px',
                     padding: '10px 12px',
                     display: 'grid',
-                    gridTemplateColumns: '1fr 1.3fr',
+                    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.3fr)',
                     gap: '10px',
                     alignItems: 'center',
                   }}
@@ -5478,7 +5479,7 @@ export default function RoleDashboard({
                     <CrmIcon name="clipboard" size={14} color="#2563EB" /> Parent Requirements &amp; Feedback (Instant Manager Alert)
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
                     <div>
                       <label className="form-label" style={{ fontSize: '11px', fontWeight: 700 }}>
                         Parent Requirements
@@ -5505,7 +5506,7 @@ export default function RoleDashboard({
                     </div>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.2fr', gap: '10px', alignItems: 'center' }}>
+                  <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.2fr)', gap: '10px', alignItems: 'center' }}>
                     <div>
                       <label className="form-label" style={{ fontSize: '11px', fontWeight: 700 }}>
                         Parent Budget (₹)

@@ -1182,7 +1182,7 @@ export default function LeadReportModal({
                 >
                   <CrmIcon name="user" size={16} color="#2563EB" />
                   <span>
-                    {lead.studentName || 'Student Name'} | Class {lead.admissionClass || lead.applyingForGrade || '6'} | {lead.board || lead.preferredBoard || 'CBSE'}
+                    {lead.studentName || 'Student Name'} | Class {String(lead.admissionClass || lead.applyingForGrade || '6').replace(/^class\s*/i, '')} | {lead.board || lead.preferredBoard || 'CBSE'}
                   </span>
                 </div>
 
@@ -1276,7 +1276,7 @@ export default function LeadReportModal({
                         onChange={(e) => setEditMotherName(e.target.value)}
                       />
                     </div>
-                    <div style={{ gridColumn: 'span 2', display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '6px' }}>
+                    <div style={{ gridColumn: '1 / -1', display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '6px', flexWrap: 'wrap' }}>
                       <button
                         type="button"
                         className="btn btn-sm btn-outline"
@@ -3607,7 +3607,7 @@ export default function LeadReportModal({
               {/* Scrollable Body */}
               <div className="wa-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                 {/* Visit Mode Toggle */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
                   <button
                     type="button"
                     onClick={() => setVisitMode('ONLINE_ZOOM')}

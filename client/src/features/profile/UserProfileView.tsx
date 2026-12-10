@@ -342,7 +342,7 @@ export function UserProfileView({
       </div>
 
       {/* Main Grid: Details + Settings */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '20px' }}>
         {/* Card 1: Personal & Contact Information */}
         <div className="card" style={{ padding: '20px', borderRadius: '14px' }}>
           <div

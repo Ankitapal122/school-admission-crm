@@ -630,7 +630,7 @@ export default function EditLeadModal({
                     </div>
                   )}
                 </div>
-                <div style={{ gridColumn: 'span 2' }}>
+                <div style={{ gridColumn: '1 / -1' }}>
                   <label className="form-label" style={{ fontWeight: 600 }}>Parent Requirements &amp; Special Needs</label>
                   <textarea
                     className="form-control"

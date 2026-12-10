@@ -209,7 +209,7 @@ export function ReportsView({
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '12px', marginBottom: '10px' }}>
+        <div className="crm-grid-3" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr)', gap: '12px', marginBottom: '10px' }}>
           <div>
             <label className="form-label">Select Blueprint Report (1–20)</label>
             <select
@@ -359,7 +359,7 @@ export function ReportsView({
 
       {/* Super Admin Governance: S3 Cold Archive & Referential Integrity */}
       {hasRole(user?.role, 'SUPER_ADMIN') && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+        <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '16px' }}>
           <div className="card">
             <div className="card-header">
               <h3 className="card-title"><CrmIcon name="archive" size={16} /> 90-Day S3 (.json.gz) Retention Archive</h3>
@@ -3094,7 +3094,7 @@ export function UsersView({
                   </div>
                 ) : (
                   <div style={{ fontSize: '12.5px', color: '#334155', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                    <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
                       <div style={{ padding: '8px 10px', background: '#F8FAFC', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
                         <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 700 }}>EMAIL</div>
                         <div style={{ fontWeight: 600, wordBreak: 'break-all' }}>{st.email || '—'}</div>
@@ -4104,7 +4104,7 @@ export function AuthenticatorSetupView({
   };
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+    <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '16px' }}>
       <div className="card">
         <div className="card-header">
           <h3 className="card-title"><CrmIcon name="shield" size={16} /> Two-Factor Authentication (TOTP)</h3>

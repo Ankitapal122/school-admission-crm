@@ -1180,7 +1180,7 @@ export function CommissionsView({
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
                   Commission Beneficiary Role <span style={{ color: '#DC2626' }}>*</span>
                 </label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
                   <button
                     type="button"
                     onClick={() => handleRoleTypeChange('counsellor')}
@@ -2223,7 +2223,7 @@ export function BulkImportModal({
           </button>
         </div>
         <div className="modal-body">
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
+          <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px', marginBottom: '12px' }}>
             <div>
               <label className="form-label">Upload .csv / .xlsx (.xlsm blocked)</label>
               <input type="file" accept=".csv,.xlsx,.xlsm" className="form-control" onChange={handleFileChange} />

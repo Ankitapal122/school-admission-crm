@@ -1089,7 +1089,7 @@ export function FeeInstallmentTracker({
             <form onSubmit={handleCustomInstallmentSubmit}>
               <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 {/* Quick Mode Selector: Full Fee vs Installment Plan */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
                   <button
                     type="button"
                     className={`btn btn-sm ${customTitle.toLowerCase().includes('full') ? 'btn-success' : 'btn-outline'}`}
@@ -1120,7 +1120,7 @@ export function FeeInstallmentTracker({
                   </button>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
                   <div className="form-group">
                     <label className="form-label">Installment Name *</label>
                     <input
@@ -1146,7 +1146,7 @@ export function FeeInstallmentTracker({
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
                   <div className="form-group">
                     <label className="form-label">Record As *</label>
                     <select
@@ -1171,7 +1171,7 @@ export function FeeInstallmentTracker({
                 </div>
 
                 {customStatus === 'PAID' && (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
                     <div className="form-group">
                       <label className="form-label">Payment Mode *</label>
                       <select

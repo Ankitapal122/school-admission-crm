@@ -1020,3 +1020,79 @@ img, svg {
     justify-content: center !important;
   }
 }
+
+/* ============================================================================
+   UNIVERSAL CRM RESPONSIVE SYSTEM (Zero Overlapping Inputs / Zero Overflow)
+   ============================================================================ */
+html,
+body,
+#root {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.lead-form-grid-2 > *,
+.lead-form-grid-3 > *,
+.lead-info-grid-3 > *,
+.crm-grid-2 > *,
+.crm-grid-3 > *,
+.crm-grid-4 > * {
+  min-width: 0;
+}
+
+.modal-content input:not([type="checkbox"]):not([type="radio"]),
+.modal-content select,
+.modal-content textarea,
+.lead-form-grid-2 input:not([type="checkbox"]):not([type="radio"]),
+.lead-form-grid-2 select,
+.lead-form-grid-2 textarea,
+.crm-grid-2 input:not([type="checkbox"]):not([type="radio"]),
+.crm-grid-2 select,
+.crm-grid-2 textarea,
+.crm-grid-3 input:not([type="checkbox"]):not([type="radio"]),
+.crm-grid-3 select,
+.crm-grid-3 textarea {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+@media (max-width: 768px) {
+  .crm-grid-2,
+  .crm-grid-3,
+  .lead-form-grid-2,
+  .lead-form-grid-3 {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Prevent any inline gridColumn: span 2 from creating implicit overlapping columns on 1-col mobile */
+  .crm-grid-2 > *,
+  .crm-grid-3 > *,
+  .lead-form-grid-2 > *,
+  .lead-form-grid-3 > * {
+    grid-column: 1 / -1 !important;
+    min-width: 0 !important;
+  }
+  .crm-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .lead-modal-header {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .table-container,
+  .table-responsive {
+    width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .lead-modal-body {
+    padding: 10px 12px !important;
+  }
+  .crm-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
