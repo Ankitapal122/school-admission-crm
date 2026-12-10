@@ -2229,6 +2229,13 @@ export function WhatsAppView({
     }
   };
 
+  const handleOpenAddAutoFlow = () => {
+    setEditingAutoIdx(-1);
+    setEditAutoName('');
+    setEditAutoTrigger('');
+    setEditAutoBody('Hello {{Parent_Name}}! Thank you for contacting *BoardingEdu*. How can we help you for {{Student_Name}}?');
+  };
+
   const handleOpenEditAutoFlow = (idx: number) => {
     const item = autoChatFlows[idx];
     if (!item) return;
@@ -2236,6 +2243,23 @@ export function WhatsAppView({
     setEditAutoName(item.name);
     setEditAutoTrigger(item.trigger);
     setEditAutoBody(item.body);
+  };
+
+  const handleDeleteAutoFlow = async (idx: number) => {
+    const target = autoChatFlows[idx];
+    if (!target) return;
+    const updatedList = autoChatFlows.filter((_, i) => i !== idx);
+    try {
+      await apiCall('/settings/wa_auto_chat_templates', 'PUT', {
+        value: updatedList,
+        category: 'whatsapp',
+        description: 'Automated WhatsApp Bot Smart Reply Templates',
+      });
+      setAutoChatFlows(updatedList);
+      onShowToast(`Deleted "${target.name}" auto-chat template.`, 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to delete automated chat template.', 'danger');
+    }
   };
 
   const handleSaveAutoEdit = async (e: React.FormEvent) => {
@@ -2247,24 +2271,39 @@ export function WhatsAppView({
     }
     setSavingAutoEdit(true);
     try {
-      const updatedList = autoChatFlows.map((item, idx) =>
-        idx === editingAutoIdx
-          ? {
-              ...item,
-              name: editAutoName.trim(),
-              trigger: editAutoTrigger.trim() || item.trigger,
-              body: editAutoBody.trim(),
-            }
-          : item
-      );
+      const updatedList =
+        editingAutoIdx === -1
+          ? [
+              ...autoChatFlows,
+              {
+                id: `custom_${Date.now()}`,
+                name: editAutoName.trim(),
+                trigger: editAutoTrigger.trim() || 'Custom keyword trigger',
+                body: editAutoBody.trim(),
+              },
+            ]
+          : autoChatFlows.map((item, idx) =>
+              idx === editingAutoIdx
+                ? {
+                    ...item,
+                    name: editAutoName.trim(),
+                    trigger: editAutoTrigger.trim() || item.trigger,
+                    body: editAutoBody.trim(),
+                  }
+                : item
+            );
       await apiCall('/settings/wa_auto_chat_templates', 'PUT', {
         value: updatedList,
         category: 'whatsapp',
         description: 'Automated WhatsApp Bot Smart Reply Templates',
       });
       setAutoChatFlows(updatedList);
+      const wasAdding = editingAutoIdx === -1;
       setEditingAutoIdx(null);
-      onShowToast('Automated chat template updated!', 'success');
+      onShowToast(
+        wasAdding ? 'New Automated Chat Template added & activated on WhatsApp Bot!' : 'Automated chat template updated!',
+        'success'
+      );
     } catch (err: any) {
       onShowToast(err?.message || 'Failed to save automated chat template.', 'danger');
     } finally {
@@ -2848,19 +2887,28 @@ export function WhatsAppView({
               Automatic WhatsApp Bot responses triggered by parent replies (Option 1, 2, 3, school names, budget, or payment intent)
             </span>
           </div>
-          <span
-            style={{
-              fontSize: '11px',
-              fontWeight: 800,
-              background: '#EFF6FF',
-              color: '#1D4ED8',
-              border: '1px solid #BFDBFE',
-              padding: '4px 10px',
-              borderRadius: '999px',
-            }}
-          >
-            7 SMART AUTO-CHAT FLOWS ACTIVE
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <span
+              style={{
+                fontSize: '11px',
+                fontWeight: 800,
+                background: '#EFF6FF',
+                color: '#1D4ED8',
+                border: '1px solid #BFDBFE',
+                padding: '4px 10px',
+                borderRadius: '999px',
+              }}
+            >
+              {autoChatFlows.length} SMART AUTO-CHAT FLOWS ACTIVE
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={handleOpenAddAutoFlow}
+            >
+              + Add Auto-Chat Template
+            </button>
+          </div>
         </div>
 
         <div className="table-container">
@@ -2915,6 +2963,16 @@ export function WhatsAppView({
                       >
                         Copy
                       </button>
+                      {String(flow.id || '').startsWith('custom_') && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          style={{ color: '#DC2626', borderColor: '#FCA5A5' }}
+                          onClick={() => handleDeleteAutoFlow(idx)}
+                        >
+                          Delete
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -2978,7 +3036,9 @@ export function WhatsAppView({
         <div className="modal-overlay" onClick={() => setEditingAutoIdx(null)}>
           <div className="modal-content" style={{ maxWidth: '560px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 style={{ fontSize: '15px', fontWeight: 800 }}>Edit Automated Chat Template</h3>
+              <h3 style={{ fontSize: '15px', fontWeight: 800 }}>
+                {editingAutoIdx === -1 ? 'Add New Automated Chat Template' : 'Edit Automated Chat Template'}
+              </h3>
               <button type="button" className="btn btn-sm btn-outline" onClick={() => setEditingAutoIdx(null)}>
                 <CrmIcon name="x" size={16} />
               </button>
@@ -2990,19 +3050,25 @@ export function WhatsAppView({
                   <input
                     type="text"
                     className="form-control"
+                    placeholder="e.g. Hostel & Food Details, Scholarship Info"
                     required
                     value={editAutoName}
                     onChange={(e) => setEditAutoName(e.target.value)}
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">Trigger / Parent Probability Match</label>
+                  <label className="form-label">Trigger Keywords (Parent Message Match) *</label>
                   <input
                     type="text"
                     className="form-control"
+                    placeholder='e.g. "hostel", "food", "mess", "scholarship"'
+                    required
                     value={editAutoTrigger}
                     onChange={(e) => setEditAutoTrigger(e.target.value)}
                   />
+                  <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
+                    Write comma-separated or quoted keywords — WhatsApp Bot will automatically reply with this template whenever a parent sends any matching keyword.
+                  </div>
                 </div>
                 <div className="form-group">
                   <label className="form-label">Automated Reply Message *</label>
@@ -3013,6 +3079,9 @@ export function WhatsAppView({
                     value={editAutoBody}
                     onChange={(e) => setEditAutoBody(e.target.value)}
                   />
+                  <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
+                    Placeholders: {'{{Parent_Name}}'}, {'{{Student_Name}}'}, {'{{Class}}'}, {'{{Board}}'}, {'{{Budget_Range}}'}, {'{{School_Name}}'}
+                  </div>
                 </div>
               </div>
               <div className="modal-footer">

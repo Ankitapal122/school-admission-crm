@@ -1068,95 +1068,12 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     const convState = this.conversationStateByJid.get(remoteJid);
 
     // =========================================================================
-    // STRICT AUTO-REPLY POLICY:
-    // 1. Known CRM Lead (where Manager/Counsellor created lead or manually sent schools):
-    //    -> ALWAYS record chat history above.
-    //    -> ONLY auto-reply if the parent specifically asks for a school's details (mentions a real school name)!
-    //    -> Otherwise NO auto-reply (Manager handles chat manually).
-    // 2. Unknown Lead after Manager Handover:
-    //    -> ALWAYS record chat history above, NEVER send bot auto-reply!
+    // FULL AUTOMATIC WHATSAPP CHAT POLICY (Known & Unknown Parents):
+    // 1. Check Custom Auto-Chat Templates saved in Communication Templates (Section 2).
+    // 2. If parent asks for a specific school (by name or list number 1/2/3), reply with full school details.
+    // 3. Otherwise, ALWAYS continue into the full BoardingEdu AI Auto-Chat engine so parents
+    //    messaging later (e.g. "Hii", "Hi", state/budget/visit queries) ALWAYS get a proper reply!
     // =========================================================================
-    const isUnknownWhatsappLead = !lead || lead.source === 'whatsapp_unknown';
-    if (!dryRun && !isUnknownWhatsappLead) {
-      const cleanedQuery = text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
-      const genericWords = new Set(['the', 'school', 'international', 'public', 'high', 'academy', 'boarding', 'residential', 'convent', 'global', 'english', 'medium', 'world', 'central', 'model', 'vidya', 'mandir', 'details', 'detail', 'about', 'more', 'info', 'information', 'fees', 'fee', 'structure', 'want', 'know', 'please', 'send', 'share', 'give', 'tell', 'of', 'for', 'in', 'me']);
-      const queryWords = cleanedQuery.split(' ').filter((w) => w.length >= 3 && !genericWords.has(w));
-      const numericChoiceMatch = cleanedQuery.match(/^(?:school\s*|option\s*|no\.?\s*)?([1-9])$/);
-      if (queryWords.length >= 1 || numericChoiceMatch) {
-        try {
-          const allDbSchools = await this.prisma.school.findMany({ take: 2000 });
-          let bestSchool: any = null;
-          let bestScore = 0;
-
-          // If parent replied with a school number (e.g., "1" or "2"), match against the last outbound Recommended Schools list
-          if (numericChoiceMatch && lead?.id) {
-            const pickedIdx = Number(numericChoiceMatch[1]);
-            const lastOutbound = await this.prisma.whatsappLog.findFirst({
-              where: { leadId: lead.id, direction: 'outbound' },
-              orderBy: { createdAt: 'desc' },
-            }).catch(() => null);
-            const msgBody = String((lastOutbound as any)?.message || (lastOutbound as any)?.content || '');
-            if (msgBody && /Recommended Schools/i.test(msgBody)) {
-              const lineRegex = new RegExp(`^\\s*${pickedIdx}\\.\\s+(.+?)\\s+[–-]\\s+`, 'm');
-              const m = msgBody.match(lineRegex);
-              const targetSchoolName = m?.[1]?.trim().toLowerCase();
-              if (targetSchoolName) {
-                bestSchool =
-                  allDbSchools.find((sc: any) => String(sc.name || '').trim().toLowerCase() === targetSchoolName) ||
-                  allDbSchools.find((sc: any) => String(sc.name || '').trim().toLowerCase().includes(targetSchoolName));
-              }
-            }
-          }
-
-          if (!bestSchool && queryWords.length >= 1) {
-            for (const sc of allDbSchools) {
-              const normName = String(sc.name || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
-              if (!normName || normName.length < 4) continue;
-              if (cleanedQuery.includes(normName)) {
-                const score = 100 + normName.length;
-                if (score > bestScore) {
-                  bestScore = score;
-                  bestSchool = sc;
-                }
-                continue;
-              }
-              const nameSigWords = normName.split(' ').filter((w) => w.length >= 3 && !genericWords.has(w));
-              if (nameSigWords.length === 0) continue;
-              const matchedCount = nameSigWords.filter((w) => cleanedQuery.includes(w)).length;
-              const ratio = matchedCount / nameSigWords.length;
-              if ((nameSigWords.length >= 2 && matchedCount >= 2 && ratio >= 0.6) || (nameSigWords.length === 1 && matchedCount === 1 && nameSigWords[0].length >= 5)) {
-                const score = matchedCount * 15 + ratio * 10;
-                if (score > bestScore) {
-                  bestScore = score;
-                  bestSchool = sc;
-                }
-              }
-            }
-          }
-          if (bestSchool) {
-            const detailMsg =
-              `Here are the complete details for *${bestSchool.name}*:\n\n` +
-              `${this.buildDetailedSchoolProfile(bestSchool)}\n\n` +
-              `Thank you! Our Admission Manager is here to help if you have any further questions. 🙏`;
-            return await dispatchReply(detailMsg);
-          }
-        } catch (err: any) {
-          this.logger.warn(`Known lead school detail lookup error: ${err.message}`);
-        }
-      }
-      this.logger.log(
-        `📝 Chat history saved silently for known CRM lead ${cleanPhone} (source=${lead?.source}) — no auto-reply.`,
-      );
-      return null;
-    }
-
-    if (!dryRun && convState?.stage === 'MANAGER_HANDOVER') {
-      this.logger.log(
-        `📝 Chat history saved silently for ${cleanPhone} (stage=MANAGER_HANDOVER) — Manager handles manually.`,
-      );
-      return null;
-    }
-
     const parentName = lead?.fatherName || lead?.parentName || 'Parent';
     const studentName = lead?.studentName || 'Student';
     const rawGrade = String(lead?.admissionClass || lead?.applyingForGrade || '2').trim();
@@ -1169,12 +1086,123 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     );
 
     const lowerText = text.toLowerCase().trim();
+    const cleanedQuery = lowerText.replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+
+    // 1. Check Custom Auto-Chat Templates from CRM Communication Templates (wa_auto_chat_templates)
+    try {
+      const customSetting = await this.prisma.systemSetting
+        .findUnique({ where: { key: 'wa_auto_chat_templates' } })
+        .catch(() => null);
+      const savedFlows = Array.isArray((customSetting as any)?.value)
+        ? ((customSetting as any).value as any[])
+        : [];
+      const customFlows = savedFlows.filter((f: any) => String(f?.id || '').startsWith('custom_') && f?.body);
+      for (const cf of customFlows) {
+        const rawTrigger = String(cf.trigger || '');
+        const quotedMatches = Array.from(rawTrigger.matchAll(/"([^"]+)"/g)).map((m) => m[1].trim().toLowerCase());
+        const keywords =
+          quotedMatches.length > 0
+            ? quotedMatches
+            : rawTrigger
+                .split(/[,;|]/)
+                .map((k) => k.replace(/['"]/g, '').trim().toLowerCase())
+                .filter((k) => k.length >= 2);
+        const matched = keywords.some((kw) => {
+          if (!kw) return false;
+          const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          return new RegExp(`(^|\\b)${escaped}(\\b|$)`, 'i').test(cleanedQuery);
+        });
+        if (matched) {
+          const topSchool = sortedShortlists[0]?.school;
+          const budgetStr =
+            lead?.annualBudget ||
+            (lead?.budgetMax ? `₹${(Number(lead.budgetMax) / 100000).toFixed(0)}L` : 'your preferred budget');
+          const rendered = String(cf.body)
+            .replace(/\{\{Parent_Name\}\}|\{parentName\}|\{parent_name\}/gi, parentName)
+            .replace(/\{\{Student_Name\}\}|\{studentName\}|\{student_name\}/gi, studentName)
+            .replace(/\{\{Class\}\}|\{class_grade\}/gi, rawGrade.replace(/^class\s*/i, ''))
+            .replace(/\{\{Board\}\}|\{board\}/gi, leadBoard)
+            .replace(/\{\{Budget_Range\}\}/gi, budgetStr)
+            .replace(/\{\{Preferred_Location\}\}/gi, lead?.preferredLocation || lead?.city || 'your preferred area')
+            .replace(/\{\{School_Name\}\}|\{schoolName\}|\{school_name\}/gi, topSchool?.name || 'our partner boarding schools');
+          return await dispatchReply(rendered);
+        }
+      }
+    } catch (err: any) {
+      this.logger.warn(`Custom auto-chat template lookup error: ${err.message}`);
+    }
+
+    // 2. Direct School Detail Lookup (when parent replies with a school name or number 1/2/3 from Recommended Schools)
+    const genericWords = new Set(['the', 'school', 'international', 'public', 'high', 'academy', 'boarding', 'residential', 'convent', 'global', 'english', 'medium', 'world', 'central', 'model', 'vidya', 'mandir', 'details', 'detail', 'about', 'more', 'info', 'information', 'fees', 'fee', 'structure', 'want', 'know', 'please', 'send', 'share', 'give', 'tell', 'of', 'for', 'in', 'me', 'hi', 'hii', 'hiii', 'hello', 'hey', 'namaste', 'admission', 'admin', 'state', 'only', 'not', 'any', 'other']);
+    const queryWords = cleanedQuery.split(' ').filter((w) => w.length >= 3 && !genericWords.has(w));
+    const numericChoiceMatch = cleanedQuery.match(/^(?:school\s*|no\.?\s*)?([1-9])$/);
+    if (queryWords.length >= 1 || numericChoiceMatch) {
+      try {
+        const allDbSchools = await this.prisma.school.findMany({ take: 2000 });
+        let bestSchool: any = null;
+        let bestScore = 0;
+
+        if (numericChoiceMatch && lead?.id) {
+          const pickedIdx = Number(numericChoiceMatch[1]);
+          const lastOutbound = await this.prisma.whatsappLog.findFirst({
+            where: { leadId: lead.id, direction: 'outbound' },
+            orderBy: { createdAt: 'desc' },
+          }).catch(() => null);
+          const msgBody = String((lastOutbound as any)?.message || (lastOutbound as any)?.content || '');
+          if (msgBody && /Recommended Schools/i.test(msgBody)) {
+            const lineRegex = new RegExp(`^\\s*${pickedIdx}\\.\\s+(.+?)\\s+[–-]\\s+`, 'm');
+            const m = msgBody.match(lineRegex);
+            const targetSchoolName = m?.[1]?.trim().toLowerCase();
+            if (targetSchoolName) {
+              bestSchool =
+                allDbSchools.find((sc: any) => String(sc.name || '').trim().toLowerCase() === targetSchoolName) ||
+                allDbSchools.find((sc: any) => String(sc.name || '').trim().toLowerCase().includes(targetSchoolName));
+            }
+          }
+        }
+
+        if (!bestSchool && queryWords.length >= 1) {
+          for (const sc of allDbSchools) {
+            const normName = String(sc.name || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+            if (!normName || normName.length < 4) continue;
+            if (cleanedQuery.includes(normName)) {
+              const score = 100 + normName.length;
+              if (score > bestScore) {
+                bestScore = score;
+                bestSchool = sc;
+              }
+              continue;
+            }
+            const nameSigWords = normName.split(' ').filter((w) => w.length >= 3 && !genericWords.has(w));
+            if (nameSigWords.length === 0) continue;
+            const matchedCount = nameSigWords.filter((w) => cleanedQuery.includes(w)).length;
+            const ratio = matchedCount / nameSigWords.length;
+            if ((nameSigWords.length >= 2 && matchedCount >= 2 && ratio >= 0.6) || (nameSigWords.length === 1 && matchedCount === 1 && nameSigWords[0].length >= 5)) {
+              const score = matchedCount * 15 + ratio * 10;
+              if (score > bestScore) {
+                bestScore = score;
+                bestSchool = sc;
+              }
+            }
+          }
+        }
+        if (bestSchool) {
+          const detailMsg =
+            `Here are the complete details for *${bestSchool.name}*:\n\n` +
+            `${this.buildDetailedSchoolProfile(bestSchool)}\n\n` +
+            `Thank you! Our Admission Manager is here to help if you have any further questions. 🙏`;
+          return await dispatchReply(detailMsg);
+        }
+      } catch (err: any) {
+        this.logger.warn(`School detail lookup error: ${err.message}`);
+      }
+    }
 
     // =========================================================================
-    // SHORT POLITE HANDOVER FOR UNKNOWN LEADS:
+    // SHORT POLITE HANDOVER WHEN PARENT GIVES VISIT SCHEDULE:
     // If parent mentions scheduling/visiting online or offline (e.g. "kal school online dekhunga",
-    // "tomorrow online visit", "offline visit", "free on 12 dec"), reply ONLY "Okay, thank you!"
-    // and hand over to Manager (stop all further auto-replies; keep recording history).
+    // "tomorrow online visit", "offline visit", "free on 12 dec"), reply "Okay, thank you! 🙏"
+    // and log the note for Manager (without silencing future new conversations).
     // =========================================================================
     const mentionsVisitOrSchedule =
       /\b(online\s*(visit|dekh|dekhu|dekhunga|dekhungi|tour|zoom|meet|session|school)|offline\s*(visit|dekh|dekhu|dekhunga|dekhungi|tour|campus)|campus\s*visit|zoom\s*(call|meet|visit|session)|google\s*meet|kal\s*(school|online|offline|visit|dekh)|tomorrow\s*(school|online|offline|visit)|parso\s*(school|online|offline|visit))\b/i.test(
