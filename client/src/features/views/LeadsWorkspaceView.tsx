@@ -55,12 +55,22 @@ export function LeadsView({
   const [expireDecision, setExpireDecision] = useState<'EXPIRE' | 'EXTEND'>('EXPIRE');
   const [busyAction, setBusyAction] = useState(false);
 
-  // Automatic Post-Call Feedback Modal (opens when Counsellor/Manager calls parent from CRM)
+  // Post-Call Feedback Modal (opens ONLY AFTER Manager ends the call, NOT immediately on clicking Call)
+  const [activeCallLead, setActiveCallLead] = useState<{ lead: any; startedAt: number } | null>(null);
+  const [activeCallSec, setActiveCallSec] = useState(0);
   const [callFeedbackLead, setCallFeedbackLead] = useState<any | null>(null);
   const [callFbOutcome, setCallFbOutcome] = useState('Connected - Interested');
   const [callFbNotes, setCallFbNotes] = useState('');
   const [callFbGenuine, setCallFbGenuine] = useState(true);
   const [callFbBudget, setCallFbBudget] = useState('');
+
+  useEffect(() => {
+    if (!activeCallLead) return;
+    const t = setInterval(() => {
+      setActiveCallSec(Math.max(0, Math.floor((Date.now() - activeCallLead.startedAt) / 1000)));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [activeCallLead]);
   const [savingCallFb, setSavingCallFb] = useState(false);
 
   const handleSubmitCallFeedback = async (e: React.FormEvent) => {
@@ -553,14 +563,11 @@ export function LeadsView({
                               justifyContent: 'center',
                               borderRadius: '8px',
                             }}
-                            title="Call Parent & Log Feedback"
+                            title="Call Parent (Feedback opens after call ends)"
                             aria-label="Call Parent"
                             onClick={() => {
-                              setCallFeedbackLead(l);
-                              setCallFbOutcome('Connected - Interested');
-                              setCallFbNotes('');
-                              setCallFbGenuine(true);
-                              setCallFbBudget(l.budgetMax ? String(l.budgetMax) : '');
+                              setActiveCallLead({ lead: l, startedAt: Date.now() });
+                              setActiveCallSec(0);
                             }}
                           >
                             <CrmIcon name="phone" size={15} />
@@ -590,19 +597,66 @@ export function LeadsView({
                               const cNum = String(l.admissionClass || l.applyingForGrade || l.classGrade || '6').replace(/^class\s*/i, '');
                               const brd = l.board || l.preferredBoard || 'CBSE';
                               const bRange = l.annualBudget || (l.budgetMax ? `₹${(Number(l.budgetMax) / 100000).toFixed(0)}L` : 'your preferred budget');
-                              const locLower = String(l.preferredLocation || l.city || l.state || '').toLowerCase();
-                              const matchedSchools = (schools || [])
-                                .filter((sc: any) => !locLower || locLower.includes(String(sc.city || '').toLowerCase()) || locLower.includes(String(sc.state || '').toLowerCase()))
-                                .slice(0, 4);
-                              const schoolListText = matchedSchools.length > 0
-                                ? matchedSchools.map((sc: any, idx: number) => {
+                              const rawArea = String(l.preferredLocation || l.city || l.state || '').trim();
+                              const locLower = rawArea.toLowerCase();
+                              const parenMatch = rawArea.match(/\(([^)]+)\)/);
+                              const cityPart = rawArea.replace(/\([^)]*\)/g, '').trim().toLowerCase();
+                              const statePart = (parenMatch?.[1] || String(l.state || '')).trim().toLowerCase();
+                              const allPool = schools || [];
+
+                              // 1. Auto-select 2 schools from lead's area (city first, then same state if city has < 2 schools)
+                              const autoAreaSchools: any[] = [];
+                              const addAuto = (sc: any) => {
+                                if (!sc || !sc.name || autoAreaSchools.length >= 2) return;
+                                const k = String(sc.id || sc._id || sc.name).trim().toLowerCase();
+                                if (autoAreaSchools.some((x) => String(x.id || x._id || x.name).trim().toLowerCase() === k)) return;
+                                autoAreaSchools.push(sc);
+                              };
+                              const areaMatches = allPool.filter((sc: any) => {
+                                if (!locLower) return true;
+                                const c = String(sc.city || '').trim().toLowerCase();
+                                const st = String(sc.state || '').trim().toLowerCase();
+                                return (c && (locLower.includes(c) || (cityPart && c.includes(cityPart)))) ||
+                                  (st && (locLower.includes(st) || (statePart && st.includes(statePart))));
+                              });
+                              areaMatches.forEach(addAuto);
+                              if (autoAreaSchools.length < 2 && locLower) {
+                                const fallbackState = statePart || String(autoAreaSchools[0]?.state || '').trim().toLowerCase();
+                                if (fallbackState) {
+                                  allPool
+                                    .filter((sc: any) => {
+                                      const st = String(sc.state || '').trim().toLowerCase();
+                                      return st && (st === fallbackState || st.includes(fallbackState) || fallbackState.includes(st));
+                                    })
+                                    .forEach(addAuto);
+                                }
+                              }
+
+                              // 2. Combine the 2 auto-selected area schools + ALL manually shortlisted schools together (deduplicated)
+                              const combinedSchools: any[] = [];
+                              const seenKeys = new Set<string>();
+                              const addCombined = (raw: any) => {
+                                const sc = raw?.school || raw;
+                                if (!sc || !sc.name) return;
+                                const k = String(sc.id || sc._id || sc.name).trim().toLowerCase();
+                                if (seenKeys.has(k)) return;
+                                seenKeys.add(k);
+                                combinedSchools.push(sc);
+                              };
+                              autoAreaSchools.forEach(addCombined);
+                              if (Array.isArray(l.shortlists)) {
+                                l.shortlists.forEach(addCombined);
+                              }
+
+                              const schoolListText = combinedSchools.length > 0
+                                ? combinedSchools.map((sc: any, idx: number) => {
                                     const minF = Number(sc.minFeeAnnual || sc.annualFeeMin || 0);
                                     const maxF = Number(sc.maxFeeAnnual || sc.annualFeeMax || 0);
                                     const fStr = minF && maxF ? `₹${(minF / 100000).toFixed(2)}L - ₹${(maxF / 100000).toFixed(2)}L` : (sc.annualFee || 'On Request');
                                     return `${idx + 1}. ${sc.name} – ${fStr}`;
                                   }).join('\n')
                                 : '1. Top Verified Boarding Schools matching your profile';
-                              const tpl = `Hello ${pName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${sName} (Class ${cNum} – ${brd})* within your budget of *${bRange}*, our counselling team has shortlisted the following boarding schools for admission:\n\n*Recommended Schools & Fee Structure*\n${schoolListText}\n\nOur team has carefully shortlisted these options to help you find a suitable school for ${sName}.\n\nPlease reply with:\n*1* – Get school brochure & campus details\n*2* – Book a free Online Zoom Counselling session\n*3* – Schedule an Offline Campus Visit\n\nReply with the school name or number (1, 2, or 3) to proceed!`;
+                              const tpl = `Hello ${pName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${sName} (Class ${cNum} – ${brd})* within your budget of *${bRange}*, here are the recommended schools & fee structure:\n\n*Recommended Schools & Fee Structure*\n${schoolListText}\n\nPlease reply with any school name if you would like its complete details.\n\nThank you!\n*Team BoardingEdu*`;
                               // 1. If CRM WhatsApp Bot is connected, send directly with ZERO pop-up!
                               try {
                                 const botRes = await apiCall('/whatsapp/bot/counsellor/send', 'POST', {
@@ -1055,7 +1109,87 @@ export function LeadsView({
         </div>
       )}
 
-      {/* Post-Call Feedback Modal (Auto-opens on CRM Call -> Sends Feedback to Manager for Genuine Approval) */}
+      {/* Floating Live Call Banner — Feedback opens ONLY after Manager clicks End Call */}
+      {activeCallLead && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '20px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 2600,
+            background: '#0F172A',
+            color: '#FFFFFF',
+            padding: '12px 18px',
+            borderRadius: '14px',
+            boxShadow: '0 16px 40px rgba(15, 23, 42, 0.38)',
+            border: '1.5px solid #22C55E',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '14px',
+            flexWrap: 'wrap',
+            maxWidth: '94vw',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 700 }}>
+            <CrmIcon name="phone" size={16} color="#4ADE80" />
+            <span>
+              Call in progress: {activeCallLead.lead.studentName} ({activeCallLead.lead.fatherPhone || activeCallLead.lead.parentPhone || activeCallLead.lead.mobile || 'Parent'}) •{' '}
+              <span style={{ fontFamily: 'monospace', color: '#4ADE80' }}>
+                {String(Math.floor(activeCallSec / 60)).padStart(2, '0')}:{String(activeCallSec % 60).padStart(2, '0')}
+              </span>
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              type="button"
+              onClick={() => {
+                const l = activeCallLead.lead;
+                setActiveCallLead(null);
+                setActiveCallSec(0);
+                setCallFeedbackLead(l);
+                setCallFbOutcome('Connected - Interested');
+                setCallFbNotes('');
+                setCallFbGenuine(true);
+                setCallFbBudget(l.budgetMax ? String(l.budgetMax) : '');
+              }}
+              style={{
+                background: '#DC2626',
+                color: '#FFFFFF',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '7px 14px',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              End Call &amp; Fill Feedback
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveCallLead(null);
+                setActiveCallSec(0);
+              }}
+              style={{
+                background: 'rgba(255,255,255,0.12)',
+                color: '#E2E8F0',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '7px 10px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Post-Call Feedback Modal (Opens after Manager finishes call) */}
       {callFeedbackLead && (
         <div className="modal-overlay" onClick={() => setCallFeedbackLead(null)}>
           <div
@@ -1316,7 +1450,17 @@ function LeadDetailModal({
   const [fullLeadDetail, setFullLeadDetail] = useState<any>(null);
   const [loadingFullDetail, setLoadingFullDetail] = useState(true);
   const [showDossierCallForm, setShowDossierCallForm] = useState(false);
+  const [dossierCallStartedAt, setDossierCallStartedAt] = useState<number | null>(null);
+  const [dossierCallElapsedSec, setDossierCallElapsedSec] = useState(0);
   const [dossierCallOutcome, setDossierCallOutcome] = useState('Not Picked / Missed Call');
+
+  useEffect(() => {
+    if (!dossierCallStartedAt) return;
+    const t = setInterval(() => {
+      setDossierCallElapsedSec(Math.max(0, Math.floor((Date.now() - dossierCallStartedAt) / 1000)));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [dossierCallStartedAt]);
   const [dossierCallNotes, setDossierCallNotes] = useState('');
   const [savingDossierCall, setSavingDossierCall] = useState(false);
 
@@ -1695,11 +1839,12 @@ function LeadDetailModal({
               className="btn btn-sm btn-success"
               style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
               onClick={() => {
-                setShowDossierCallForm(true);
+                setDossierCallStartedAt(Date.now());
+                setDossierCallElapsedSec(0);
                 setActiveTab('overview');
               }}
             >
-              <CrmIcon name="phone" size={14} /> Call &amp; Log Feedback
+              <CrmIcon name="phone" size={14} /> {dossierCallStartedAt ? `On Call (${String(Math.floor(dossierCallElapsedSec / 60)).padStart(2, '0')}:${String(dossierCallElapsedSec % 60).padStart(2, '0')})` : 'Call Parent'}
             </a>
             <button className="btn btn-sm btn-outline" onClick={onClose}>
               <CrmIcon name="x" size={16} />
@@ -1935,7 +2080,54 @@ function LeadDetailModal({
                   </div>
                 )}
 
-                {/* Quick Post-Call Feedback Panel (opens automatically when clicking Call & Log Feedback) */}
+                {/* Active Call Bar in Dossier — Feedback opens ONLY when Manager finishes call */}
+                {dossierCallStartedAt && (
+                  <div
+                    style={{
+                      background: '#F0FDF4',
+                      border: '1.5px solid #22C55E',
+                      borderRadius: '10px',
+                      padding: '10px 14px',
+                      marginBottom: '12px',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '10px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <strong style={{ fontSize: '12.5px', color: '#166534', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <CrmIcon name="phone" size={15} color="#16A34A" />
+                      Call in progress • {String(Math.floor(dossierCallElapsedSec / 60)).padStart(2, '0')}:{String(dossierCallElapsedSec % 60).padStart(2, '0')}
+                    </strong>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        style={{ background: '#DC2626', color: '#FFFFFF', border: 'none' }}
+                        onClick={() => {
+                          setDossierCallStartedAt(null);
+                          setDossierCallElapsedSec(0);
+                          setShowDossierCallForm(true);
+                        }}
+                      >
+                        End Call &amp; Fill Feedback
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        onClick={() => {
+                          setDossierCallStartedAt(null);
+                          setDossierCallElapsedSec(0);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Quick Post-Call Feedback Panel (opens AFTER Manager finishes call) */}
                 {showDossierCallForm && (
                   <form
                     onSubmit={handleSaveDossierCallFeedback}

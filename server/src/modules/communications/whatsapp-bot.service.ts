@@ -1070,14 +1070,89 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     // =========================================================================
     // STRICT AUTO-REPLY POLICY:
     // 1. Known CRM Lead (where Manager/Counsellor created lead or manually sent schools):
-    //    -> ALWAYS record chat history above, NEVER send bot auto-reply!
-    // 2. Unknown Lead after Manager Handover (parent already gave visit/time or Manager replied):
+    //    -> ALWAYS record chat history above.
+    //    -> ONLY auto-reply if the parent specifically asks for a school's details (mentions a real school name)!
+    //    -> Otherwise NO auto-reply (Manager handles chat manually).
+    // 2. Unknown Lead after Manager Handover:
     //    -> ALWAYS record chat history above, NEVER send bot auto-reply!
     // =========================================================================
     const isUnknownWhatsappLead = !lead || lead.source === 'whatsapp_unknown';
-    if (!dryRun && (!isUnknownWhatsappLead || convState?.stage === 'MANAGER_HANDOVER')) {
+    if (!dryRun && !isUnknownWhatsappLead) {
+      const cleanedQuery = text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      const genericWords = new Set(['the', 'school', 'international', 'public', 'high', 'academy', 'boarding', 'residential', 'convent', 'global', 'english', 'medium', 'world', 'central', 'model', 'vidya', 'mandir', 'details', 'detail', 'about', 'more', 'info', 'information', 'fees', 'fee', 'structure', 'want', 'know', 'please', 'send', 'share', 'give', 'tell', 'of', 'for', 'in', 'me']);
+      const queryWords = cleanedQuery.split(' ').filter((w) => w.length >= 3 && !genericWords.has(w));
+      const numericChoiceMatch = cleanedQuery.match(/^(?:school\s*|option\s*|no\.?\s*)?([1-9])$/);
+      if (queryWords.length >= 1 || numericChoiceMatch) {
+        try {
+          const allDbSchools = await this.prisma.school.findMany({ take: 2000 });
+          let bestSchool: any = null;
+          let bestScore = 0;
+
+          // If parent replied with a school number (e.g., "1" or "2"), match against the last outbound Recommended Schools list
+          if (numericChoiceMatch && lead?.id) {
+            const pickedIdx = Number(numericChoiceMatch[1]);
+            const lastOutbound = await this.prisma.whatsappLog.findFirst({
+              where: { leadId: lead.id, direction: 'outbound' },
+              orderBy: { createdAt: 'desc' },
+            }).catch(() => null);
+            const msgBody = String((lastOutbound as any)?.message || (lastOutbound as any)?.content || '');
+            if (msgBody && /Recommended Schools/i.test(msgBody)) {
+              const lineRegex = new RegExp(`^\\s*${pickedIdx}\\.\\s+(.+?)\\s+[–-]\\s+`, 'm');
+              const m = msgBody.match(lineRegex);
+              const targetSchoolName = m?.[1]?.trim().toLowerCase();
+              if (targetSchoolName) {
+                bestSchool =
+                  allDbSchools.find((sc: any) => String(sc.name || '').trim().toLowerCase() === targetSchoolName) ||
+                  allDbSchools.find((sc: any) => String(sc.name || '').trim().toLowerCase().includes(targetSchoolName));
+              }
+            }
+          }
+
+          if (!bestSchool && queryWords.length >= 1) {
+            for (const sc of allDbSchools) {
+              const normName = String(sc.name || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+              if (!normName || normName.length < 4) continue;
+              if (cleanedQuery.includes(normName)) {
+                const score = 100 + normName.length;
+                if (score > bestScore) {
+                  bestScore = score;
+                  bestSchool = sc;
+                }
+                continue;
+              }
+              const nameSigWords = normName.split(' ').filter((w) => w.length >= 3 && !genericWords.has(w));
+              if (nameSigWords.length === 0) continue;
+              const matchedCount = nameSigWords.filter((w) => cleanedQuery.includes(w)).length;
+              const ratio = matchedCount / nameSigWords.length;
+              if ((nameSigWords.length >= 2 && matchedCount >= 2 && ratio >= 0.6) || (nameSigWords.length === 1 && matchedCount === 1 && nameSigWords[0].length >= 5)) {
+                const score = matchedCount * 15 + ratio * 10;
+                if (score > bestScore) {
+                  bestScore = score;
+                  bestSchool = sc;
+                }
+              }
+            }
+          }
+          if (bestSchool) {
+            const detailMsg =
+              `Here are the complete details for *${bestSchool.name}*:\n\n` +
+              `${this.buildDetailedSchoolProfile(bestSchool)}\n\n` +
+              `Thank you! Our Admission Manager is here to help if you have any further questions. 🙏`;
+            return await dispatchReply(detailMsg);
+          }
+        } catch (err: any) {
+          this.logger.warn(`Known lead school detail lookup error: ${err.message}`);
+        }
+      }
       this.logger.log(
-        `📝 Chat history saved silently for ${cleanPhone} (source=${lead?.source || 'unknown'}, stage=${convState?.stage || 'NONE'}) — no auto-reply (Manager handles manually).`,
+        `📝 Chat history saved silently for known CRM lead ${cleanPhone} (source=${lead?.source}) — no auto-reply.`,
+      );
+      return null;
+    }
+
+    if (!dryRun && convState?.stage === 'MANAGER_HANDOVER') {
+      this.logger.log(
+        `📝 Chat history saved silently for ${cleanPhone} (stage=MANAGER_HANDOVER) — Manager handles manually.`,
       );
       return null;
     }
@@ -3890,23 +3965,70 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       lead.annualBudget ||
       `₹${(minB / 100000).toFixed(minB % 100000 === 0 ? 0 : 1)}L – ₹${(maxB / 100000).toFixed(maxB % 100000 === 0 ? 0 : 1)}L`;
 
-    // Fetch up to 4 matching schools for the standardized First Message
-    const locStr = String(lead.preferredLocation || lead.city || '').toLowerCase();
+    // Fetch 2 auto-selected area schools (city first, then same state fallback) + any manually shortlisted schools together
+    const rawArea = String(lead.preferredLocation || lead.city || '').trim();
+    const locStr = rawArea.toLowerCase();
+    const parenMatch = rawArea.match(/\(([^)]+)\)/);
+    const cityPart = rawArea.replace(/\([^)]*\)/g, '').trim().toLowerCase();
+    const statePart = (parenMatch?.[1] || String((lead as any).state || '')).trim().toLowerCase();
+
     const allSchools = await this.prisma.school.findMany({
-      take: 60,
+      take: 500,
       orderBy: { rating: 'desc' },
     }).catch(() => []);
-    const matched = allSchools
+    const autoArea: any[] = [];
+    const addAuto = (s: any) => {
+      if (!s || !s.name || autoArea.length >= 2) return;
+      const k = String(s.id || s.name).trim().toLowerCase();
+      if (autoArea.some((x) => String(x.id || x.name).trim().toLowerCase() === k)) return;
+      autoArea.push(s);
+    };
+    allSchools
       .filter((s: any) => {
-        const c = String(s.city || '').toLowerCase();
-        const st = String(s.state || '').toLowerCase();
-        return !locStr || (c && locStr.includes(c)) || (st && locStr.includes(st));
+        if (!locStr) return true;
+        const c = String(s.city || '').trim().toLowerCase();
+        const st = String(s.state || '').trim().toLowerCase();
+        return (c && (locStr.includes(c) || (cityPart && c.includes(cityPart)))) ||
+          (st && (locStr.includes(st) || (statePart && st.includes(statePart))));
       })
-      .slice(0, 4);
-    const top4 = matched.length > 0 ? matched : allSchools.slice(0, 4);
+      .forEach(addAuto);
+    if (autoArea.length < 2 && locStr) {
+      const fallbackState = statePart || String(autoArea[0]?.state || '').trim().toLowerCase();
+      if (fallbackState) {
+        allSchools
+          .filter((s: any) => {
+            const st = String(s.state || '').trim().toLowerCase();
+            return st && (st === fallbackState || st.includes(fallbackState) || fallbackState.includes(st));
+          })
+          .forEach(addAuto);
+      }
+    }
+    if (autoArea.length === 0) {
+      allSchools.slice(0, 2).forEach(addAuto);
+    }
+
+    const leadShortlists = await this.prisma.shortlist.findMany({
+      where: { leadId: lead.id },
+      include: { school: true },
+      orderBy: { priorityOrder: 'asc' },
+    }).catch(() => []);
+
+    const combinedSchools: any[] = [];
+    const seenKeys = new Set<string>();
+    const addCombined = (raw: any) => {
+      const s = raw?.school || raw;
+      if (!s || !s.name) return;
+      const k = String(s.id || s.name).trim().toLowerCase();
+      if (seenKeys.has(k)) return;
+      seenKeys.add(k);
+      combinedSchools.push(s);
+    };
+    autoArea.forEach(addCombined);
+    leadShortlists.forEach(addCombined);
+
     const schoolLines =
-      top4.length > 0
-        ? top4
+      combinedSchools.length > 0
+        ? combinedSchools
             .map((s: any, idx: number) => {
               const fMin = Number(s.minFeeAnnual || 0);
               const fMax = Number(s.maxFeeAnnual || fMin);
@@ -3921,15 +4043,12 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     const welcomeMsg =
       `Hello ${parentName}! Welcome to *BoardingEdu*\n\n` +
       `Thank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\n` +
-      `Based on your requirements for *${studentName} (Class ${classNum} – ${board})* within your budget of *${budgetText}*, our counselling team has shortlisted the following boarding schools for admission:\n\n` +
+      `Based on your requirements for *${studentName} (Class ${classNum} – ${board})* within your budget of *${budgetText}*, here are the recommended schools & fee structure:\n\n` +
       `*Recommended Schools & Fee Structure*\n` +
       `${schoolLines}\n\n` +
-      `Our team has carefully shortlisted these options to help you find a suitable school for ${studentName}.\n\n` +
-      `Please reply with:\n` +
-      `*1* – Get school brochure & campus details\n` +
-      `*2* – Book a free Online Zoom Counselling session\n` +
-      `*3* – Schedule an Offline Campus Visit\n\n` +
-      `Reply with the school name or number (1, 2, or 3) to proceed!`;
+      `Please reply with any school name if you would like its complete details.\n\n` +
+      `Thank you!\n` +
+      `*Team BoardingEdu*`;
 
     this.conversationStateByJid.set(remoteJid, {
       stage: 'SCHOOLS_SHARED',

@@ -1425,7 +1425,7 @@ export function AIView({
     const feeMin = Number(school.minFeeAnnual || school.annualFeeMin || 0);
     const feeMax = Number(school.maxFeeAnnual || school.annualFeeMax || 0);
     const feeStr = feeMin && feeMax ? `₹${(feeMin / 100000).toFixed(2)}L - ₹${(feeMax / 100000).toFixed(2)}L` : (school.annualFee || 'On Request');
-    const msg = `Hello ${parentName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${studentName} (Class ${classNum} – ${leadBoard})* within your budget of *${budgetRange}*, our counselling team has shortlisted the following boarding schools for admission:\n\n*Recommended Schools & Fee Structure*\n1. ${school.name} – ${feeStr}\n\nOur team has carefully shortlisted these options to help you find a suitable school for ${studentName}.\n\nPlease reply with:\n*1* – Get school brochure & campus details\n*2* – Book a free Online Zoom Counselling session\n*3* – Schedule an Offline Campus Visit\n\nReply with the school name or number (1, 2, or 3) to proceed!`;
+    const msg = `Hello ${parentName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${studentName} (Class ${classNum} – ${leadBoard})* within your budget of *${budgetRange}*, here are the recommended schools & fee structure:\n\n*Recommended Schools & Fee Structure*\n1. ${school.name} – ${feeStr}\n\nPlease reply with any school name if you would like its complete details.\n\nThank you!\n*Team BoardingEdu*`;
     const targetPhone = String(selectedLead?.whatsappNumber || selectedLead?.parentPhone || '').replace(/\D/g, '').slice(-10);
     const fallbackUrl = targetPhone ? `https://wa.me/91${targetPhone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
 
@@ -1486,7 +1486,7 @@ export function AIView({
       return `${idx + 1}. ${s.name} – ${feeStr}`;
     }).join('\n');
 
-    const msg = `Hello ${parentName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${studentName} (Class ${classNum} – ${leadBoard})* within your budget of *${budgetRange}*, our counselling team has shortlisted the following boarding schools for admission:\n\n*Recommended Schools & Fee Structure*\n${schoolLines}\n\nOur team has carefully shortlisted these options to help you find a suitable school for ${studentName}.\n\nPlease reply with:\n*1* – Get school brochure & campus details\n*2* – Book a free Online Zoom Counselling session\n*3* – Schedule an Offline Campus Visit\n\nReply with the school name or number (1, 2, or 3) to proceed!`;
+    const msg = `Hello ${parentName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${studentName} (Class ${classNum} – ${leadBoard})* within your budget of *${budgetRange}*, here are the recommended schools & fee structure:\n\n*Recommended Schools & Fee Structure*\n${schoolLines}\n\nPlease reply with any school name if you would like its complete details.\n\nThank you!\n*Team BoardingEdu*`;
 
     const targetPhone = String(selectedLead?.whatsappNumber || selectedLead?.parentPhone || '').replace(/\D/g, '').slice(-10);
     const fallbackUrl = targetPhone ? `https://wa.me/91${targetPhone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
@@ -2057,22 +2057,16 @@ const DEFAULT_FIRST_MESSAGE_TEMPLATE = `Hello {{Parent_Name}}! Welcome to *Board
 
 Thank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.
 
-Based on your requirements for *{{Student_Name}} (Class {{Class}} – {{Board}})* within your budget of *{{Budget_Range}}*, our counselling team has shortlisted the following boarding schools for admission:
+Based on your requirements for *{{Student_Name}} (Class {{Class}} – {{Board}})* within your budget of *{{Budget_Range}}*, here are the recommended schools & fee structure:
 
 *Recommended Schools & Fee Structure*
 1. {{School_1_Name}} – {{School_1_Fee}}
 2. {{School_2_Name}} – {{School_2_Fee}}
-3. {{School_3_Name}} – {{School_3_Fee}}
-4. {{School_4_Name}} – {{School_4_Fee}}
 
-Our team has carefully shortlisted these options to help you find a suitable school for {{Student_Name}}.
+Please reply with any school name if you would like its complete details.
 
-Please reply with:
-*1* – Get school brochure & campus details
-*2* – Book a free Online Zoom Counselling session
-*3* – Schedule an Offline Campus Visit
-
-Reply with the school name or number (1, 2, or 3) to proceed!`;
+Thank you!
+*Team BoardingEdu*`;
 
 const DEFAULT_AUTO_CHAT_FLOWS = [
   {

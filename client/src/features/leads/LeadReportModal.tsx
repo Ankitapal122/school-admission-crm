@@ -533,37 +533,85 @@ export default function LeadReportModal({
     return '₹4L – ₹5L';
   };
 
-  // Helper to get active list of real schools for WhatsApp (STRICTLY 2 auto-suggested schools from lead's selected city/state; Manager can manually add more)
+  // Helper to get active list of real schools for WhatsApp:
+  // ALWAYS includes 2 auto-suggested area schools + ALL manually shortlisted schools together (deduplicated)!
   const getActiveSchoolsForWhatsApp = () => {
-    if (shortlistedSchools && shortlistedSchools.length > 0) {
-      return shortlistedSchools.map((item: any) => item.school || item);
-    }
+    const combined: any[] = [];
+    const seenKeys = new Set<string>();
+    const addUnique = (raw: any) => {
+      const sc = raw?.school || raw;
+      if (!sc || !sc.name) return;
+      const key = String(sc.id || sc._id || sc.name).trim().toLowerCase();
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      combined.push(sc);
+    };
+
+    // 1. Collect up to 2 auto-suggested schools matching the lead's selected area (city first, then same state if city has < 2 schools)
+    const autoAreaSchools: any[] = [];
+    const addAuto = (raw: any) => {
+      if (autoAreaSchools.length >= 2) return;
+      const sc = raw?.school || raw;
+      if (!sc || !sc.name) return;
+      const key = String(sc.id || sc._id || sc.name).trim().toLowerCase();
+      if (autoAreaSchools.some((x) => String(x.id || x._id || x.name).trim().toLowerCase() === key)) return;
+      autoAreaSchools.push(sc);
+    };
+
     if (suggestedSchools && suggestedSchools.length > 0) {
-      const areaSuggested = suggestedSchools
+      suggestedSchools
         .map((item: any) => item.school || item)
-        .filter((s: any) => matchesLeadPreferredArea(s));
-      if (areaSuggested.length > 0) {
-        return areaSuggested.slice(0, 2);
-      }
+        .filter((s: any) => matchesLeadPreferredArea(s))
+        .forEach(addAuto);
     }
+
     const pool = (allSchools && allSchools.length > 0) ? allSchools : (schools || []);
-    if (pool.length > 0) {
+    if (autoAreaSchools.length < 2 && pool.length > 0) {
       const areaPool = leadPreferredAreaRaw
         ? pool.filter((s: any) => matchesLeadPreferredArea(s))
         : pool;
-      if (areaPool.length > 0) {
-        const pBudgetMax = Number(lead.budgetMax || 500000);
-        const budgetMatched = areaPool.filter((s: any) => {
+      const pBudgetMax = Number(lead.budgetMax || 500000);
+      areaPool
+        .filter((s: any) => {
           const min = Number(s.minFeeAnnual || s.min_fee_annual || s.minFee || 0);
           return min > 0 && min <= pBudgetMax * 1.35;
-        }).slice(0, 2);
-        if (budgetMatched.length > 0) return budgetMatched;
-        return areaPool.slice(0, 2);
+        })
+        .forEach(addAuto);
+      if (autoAreaSchools.length < 2) {
+        areaPool.forEach(addAuto);
       }
-      if (leadPreferredAreaRaw) return [];
-      return pool.slice(0, 2);
+      // If specific city (e.g. Nashik) only has 1 school in DB, pick the 2nd school from the SAME state (e.g. Maharashtra)
+      if (autoAreaSchools.length < 2 && leadPreferredAreaRaw) {
+        const parenMatch = leadPreferredAreaRaw.match(/\(([^)]+)\)/);
+        const targetState = (
+          parenMatch?.[1] ||
+          String(lead?.state || lead?.remarksJson?.state || autoAreaSchools[0]?.state || '')
+        ).trim().toLowerCase();
+        if (targetState) {
+          const sameStatePool = pool.filter((s: any) => {
+            const st = String(s.state || '').trim().toLowerCase();
+            return st && (st === targetState || st.includes(targetState) || targetState.includes(st));
+          });
+          sameStatePool
+            .filter((s: any) => {
+              const min = Number(s.minFeeAnnual || s.min_fee_annual || s.minFee || 0);
+              return min > 0 && min <= pBudgetMax * 1.35;
+            })
+            .forEach(addAuto);
+          if (autoAreaSchools.length < 2) {
+            sameStatePool.forEach(addAuto);
+          }
+        }
+      }
     }
-    return [];
+
+    // 2. Add the 2 auto-suggested area schools FIRST, then merge ALL manually shortlisted schools together!
+    autoAreaSchools.forEach(addUnique);
+    if (shortlistedSchools && shortlistedSchools.length > 0) {
+      shortlistedSchools.forEach(addUnique);
+    }
+
+    return combined;
   };
 
   // Generate English Message (Always uses Real Schools from DB matching budget)
@@ -588,7 +636,7 @@ export default function LeadReportModal({
         }).join('\n')
       : '1. Top Verified Boarding Schools matching your criteria';
 
-    return `Hello ${parentName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${studentName} (Class ${classNum} – ${board})* within your budget of *${budgetRange}*, our counselling team has shortlisted the following boarding schools for admission:\n\n*Recommended Schools & Fee Structure*\n${schoolLines}\n\nOur team has carefully shortlisted these options to help you find a suitable school for ${studentName}.\n\nPlease reply with:\n*1* – Get school brochure & campus details\n*2* – Book a free Online Zoom Counselling session\n*3* – Schedule an Offline Campus Visit\n\nReply with the school name or number (1, 2, or 3) to proceed!`;
+    return `Hello ${parentName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${studentName} (Class ${classNum} – ${board})* within your budget of *${budgetRange}*, here are the recommended schools & fee structure:\n\n*Recommended Schools & Fee Structure*\n${schoolLines}\n\nPlease reply with any school name if you would like its complete details.\n\nThank you!\n*Team BoardingEdu*`;
   };
 
   // Generate Translated Message (English, Hindi, Gujarati, Marathi, Bengali, Punjabi, Telugu, Tamil, Hinglish)
@@ -650,7 +698,7 @@ export default function LeadReportModal({
     }
 
     // Default clean English
-    return generateEnglishMessage(getActiveSchoolsForWhatsApp());
+    return generateEnglishMessage(schoolsToSend);
   };
 
   // Get active text to send (matches the selected language & any edits in the message box)
