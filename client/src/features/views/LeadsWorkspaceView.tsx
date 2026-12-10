@@ -1311,8 +1311,10 @@ function LeadDetailModal({
 }) {
   const { user } = useAuthStore();
   const [activeTab, setActiveTab] = useState<
-    'profile' | 'remarks' | 'shortlist' | 'applications' | 'lifecycle' | 'comms'
-  >('profile');
+    'overview' | 'profile' | 'remarks' | 'shortlist' | 'applications' | 'lifecycle' | 'comms'
+  >('overview');
+  const [fullLeadDetail, setFullLeadDetail] = useState<any>(null);
+  const [loadingFullDetail, setLoadingFullDetail] = useState(true);
 
   // Edit Profile with Optimistic Lock
   const [editStudentName, setEditStudentName] = useState(lead.studentName || '');
@@ -1416,22 +1418,28 @@ function LeadDetailModal({
   }, [lead]);
 
   const loadDossierData = async () => {
+    setLoadingFullDetail(true);
     try {
-      const [remRes, slRes, appRes, lifeRes] = await Promise.all([
+      const [detailRes, remRes, slRes, appRes, lifeRes] = await Promise.all([
+        apiCall(`/leads/${lead.id}`).catch(() => null),
         apiCall(`/leads/${lead.id}/remarks`).catch(() => ({ remarks: [] })),
         apiCall(`/leads/${lead.id}/shortlists`).catch(() => ({ shortlists: [] })),
         apiCall(`/applications?leadId=${lead.id}`).catch(() => ({ applications: [] })),
         apiCall(`/leads/${lead.id}/expiry-lifecycle`).catch(() => null),
       ]);
-      setRemarks(remRes?.remarks || remRes?.data?.remarks || remRes?.data || []);
-      setShortlists(slRes?.shortlists || slRes?.data?.shortlists || slRes?.data || []);
-      const allApps = appRes?.applications || appRes?.items || appRes?.data?.applications || [];
+      const fullObj = detailRes?.lead || detailRes?.data?.lead || detailRes?.data || detailRes || null;
+      if (fullObj) setFullLeadDetail(fullObj);
+      setRemarks(remRes?.remarks || remRes?.data?.remarks || remRes?.data || fullObj?.remarks || []);
+      setShortlists(slRes?.shortlists || slRes?.data?.shortlists || slRes?.data || fullObj?.shortlists || []);
+      const allApps = appRes?.applications || appRes?.items || appRes?.data?.applications || fullObj?.applications || [];
       setApplications(
         Array.isArray(allApps) ? allApps.filter((a: any) => a.leadId === lead.id) : []
       );
       setLifecycle(lifeRes?.data || lifeRes);
     } catch {
       // ignore non-fatal sub-loads
+    } finally {
+      setLoadingFullDetail(false);
     }
   };
 
@@ -1639,7 +1647,8 @@ function LeadDetailModal({
             </h3>
             <span style={{ fontSize: '12px', color: '#64748B' }}>
               Score: <strong>{lead.leadScore ?? lead.score ?? 0}</strong> &bull; Class:{' '}
-              {lead.admissionClass} &bull; Mobile: {lead.fatherPhone || lead.mobile}
+              {lead.applyingForGrade || lead.admissionClass || lead.classGrade || 'N/A'} &bull; Mobile:{' '}
+              {lead.parentPhone || lead.fatherPhone || lead.mobile || 'N/A'}
             </span>
           </div>
           <button className="btn btn-sm btn-outline" onClick={onClose}>
@@ -1651,6 +1660,7 @@ function LeadDetailModal({
         <div style={{ display: 'flex', gap: '6px', padding: '10px 20px', borderBottom: '1px solid #E2E8F0', flexWrap: 'wrap', background: '#F8FAFC' }}>
           {(
             [
+              ['overview', 'Full Dossier (Complete Record)'],
               ['profile', 'Profile (v' + (lead.version || 1) + ')'],
               ['remarks', `Remarks (${remarks.length})`],
               ['shortlist', `AI Match & Shortlist (${shortlists.length})`],
@@ -1670,6 +1680,558 @@ function LeadDetailModal({
         </div>
 
         <div className="modal-body">
+          {activeTab === 'overview' && (() => {
+            const d = fullLeadDetail || lead;
+            const fmtDateTime = (dt: any) => {
+              if (!dt) return '—';
+              try {
+                return new Date(dt).toLocaleString('en-IN', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  hour12: true,
+                });
+              } catch {
+                return '—';
+              }
+            };
+            const fmtRole = (r?: string) => {
+              const up = String(r || '').toUpperCase();
+              if (up === 'SUPER_ADMIN' || up === 'ADMIN') return 'Admin';
+              if (up === 'SENIOR_MANAGER' || up === 'MANAGER' || up === 'SR_COUNSELLOR') return 'Manager';
+              if (up === 'COUNSELLOR' || up === 'JR_COUNSELLOR') return 'Counsellor';
+              return r || 'Staff';
+            };
+            const detailTours: any[] = Array.isArray(d.tours) ? d.tours : [];
+            const detailApps: any[] = Array.isArray(d.applications) && d.applications.length > 0 ? d.applications : applications;
+            const detailWaLogs: any[] = Array.isArray(d.whatsappLogs) ? d.whatsappLogs : [];
+            const detailCallLogs: any[] = Array.isArray(d.callLogs) ? d.callLogs : [];
+            const isDossierAdmin = ['SUPER_ADMIN', 'ADMIN'].includes(String(user?.role || '').toUpperCase());
+
+            // Compute Counsellor vs Manager Work Summary on this Lead
+            const counsellorId = d.assignedCounsellor?.id;
+            const managerId = d.assignedManager?.id;
+            const counsellorWaCount = detailWaLogs.filter((w: any) => w.direction !== 'inbound' && (w.sentBy === counsellorId || fmtRole(w.sender?.role) === 'Counsellor')).length;
+            const managerWaCount = detailWaLogs.filter((w: any) => w.direction !== 'inbound' && (w.sentBy === managerId || fmtRole(w.sender?.role) === 'Manager')).length;
+            const counsellorCallCount = detailCallLogs.filter((c: any) => c.calledBy === counsellorId || fmtRole(c.caller?.role) === 'Counsellor').length;
+            const managerCallCount = detailCallLogs.filter((c: any) => c.calledBy === managerId || fmtRole(c.caller?.role) === 'Manager').length;
+            const counsellorRemarks = remarks.filter((r: any) => fmtRole(r.userRole) === 'Counsellor' || (d.assignedCounsellor?.fullName && r.userName === d.assignedCounsellor.fullName));
+            const managerRemarks = remarks.filter((r: any) => fmtRole(r.userRole) === 'Manager' || (d.assignedManager?.fullName && r.userName === d.assignedManager.fullName));
+
+            // Collect actual commissions (deduplicated) + projected future commission for Admin
+            const commMap = new Map<string, any>();
+            for (const c of Array.isArray(d.commissions) ? d.commissions : []) {
+              if (c?.id) commMap.set(c.id, c);
+            }
+            for (const app of detailApps) {
+              for (const c of Array.isArray(app.commissions) ? app.commissions : []) {
+                if (c?.id) commMap.set(c.id, c);
+              }
+            }
+            const actualCommissions = Array.from(commMap.values());
+            const refSchool =
+              detailApps[0]?.school ||
+              shortlists[0]?.school ||
+              detailTours[0]?.school ||
+              null;
+            const refAnnualFee =
+              Number(detailApps[0]?.confirmedRevenue || 0) ||
+              Number(refSchool?.minFeeAnnual || refSchool?.annualFeeMin || 0) ||
+              Number(d.budgetMax || d.budgetMin || 500000);
+            const refCommPct = Number(refSchool?.commissionPct || refSchool?.commissionPercentage || 10);
+            const projectedCompanyComm = Math.round((refAnnualFee * refCommPct) / 100);
+            const projectedCounsellorShare = Math.round(projectedCompanyComm * 0.2);
+            const projectedManagerShare = Math.round(projectedCompanyComm * 0.15);
+            const projectedNetProfit = Math.max(0, projectedCompanyComm - projectedCounsellorShare - projectedManagerShare);
+
+            // Flatten all fee installments across all applications for this lead
+            const allInstallments: any[] = [];
+            for (const app of detailApps) {
+              const sName = app.school?.name || app.schoolName || 'School';
+              const insts = Array.isArray(app.installments) ? app.installments : [];
+              for (const inst of insts) {
+                allInstallments.push({ ...inst, _schoolName: sName });
+              }
+            }
+            const totalFeeAmt = allInstallments.reduce((acc, i) => acc + Number(i.amount || i.dueAmount || 0), 0);
+            const totalPaidAmt = allInstallments
+              .filter((i) => ['PAID', 'VERIFIED', 'paid', 'verified'].includes(String(i.status || '')))
+              .reduce((acc, i) => acc + Number(i.paidAmount || i.amount || 0), 0);
+            const totalPendingAmt = Math.max(0, totalFeeAmt - totalPaidAmt);
+
+            // Build complete chronological journey timeline
+            const timelineEvents: Array<{ at: string; badge: string; color: string; title: string; detail: string; actor: string }> = [];
+            if (d.createdAt) {
+              timelineEvents.push({
+                at: d.createdAt,
+                badge: 'LEAD SUBMITTED',
+                color: '#2563EB',
+                title: `Lead Created (${d.leadNumber || ''})`,
+                detail: `Student: ${d.studentName} • Preferred Area: ${d.preferredLocation || d.city || 'N/A'} • Budget: ${d.annualBudget || 'N/A'}`,
+                actor: d.createdBy?.fullName ? `${d.createdBy.fullName} (${fmtRole(d.createdBy.role)})` : 'System / WhatsApp',
+              });
+            }
+            if (d.verifiedAt || d.verifiedBy?.fullName) {
+              timelineEvents.push({
+                at: d.verifiedAt || d.updatedAt || d.createdAt,
+                badge: 'VERIFICATION',
+                color: '#15803D',
+                title: `Verification Status: ${d.verificationStatus || 'VERIFIED'}`,
+                detail: d.returnRemarks || 'Lead verified as genuine and approved for counselling.',
+                actor: d.verifiedBy?.fullName ? `${d.verifiedBy.fullName} (${fmtRole(d.verifiedBy.role)})` : 'Manager / Admin',
+              });
+            }
+            for (const sl of shortlists) {
+              timelineEvents.push({
+                at: sl.createdAt || d.updatedAt,
+                badge: 'SHORTLISTED',
+                color: '#7C3AED',
+                title: `School Shortlisted: ${sl.school?.name || sl.schoolName || 'School'}`,
+                detail: `${sl.school?.city || ''}${sl.school?.board ? ` • ${sl.school.board}` : ''}`,
+                actor: d.assignedManager?.fullName || d.assignedCounsellor?.fullName || 'CRM Staff',
+              });
+            }
+            for (const t of detailTours) {
+              const modeLbl =
+                t.tourType === 'RESCHEDULED'
+                  ? 'Revisit / Reschedule'
+                  : t.tourType === 'ONLINE_ZOOM'
+                  ? 'Online Live Zoom Tour'
+                  : 'Physical Campus Visit';
+              timelineEvents.push({
+                at: t.scheduledAt || t.createdAt,
+                badge: t.status === 'COMPLETED' ? 'VISIT COMPLETED' : 'SCHOOL VISIT',
+                color: t.status === 'COMPLETED' ? '#0F766E' : '#D97706',
+                title: `${modeLbl} — ${t.schoolName || t.school?.name || 'School'} (${t.status})`,
+                detail: [
+                  t.proceedAdmission === true ? 'Decision: PROCEED TO ADMISSION' : t.proceedAdmission === false ? 'Decision: NOT PROCEEDING' : '',
+                  t.postTourFeedback || '',
+                ].filter(Boolean).join(' • ') || 'Scheduled school visit / meeting',
+                actor: d.assignedManager?.fullName ? `${d.assignedManager.fullName} (Manager)` : 'Manager / Bot',
+              });
+            }
+            for (const app of detailApps) {
+              timelineEvents.push({
+                at: app.admissionDate || app.updatedAt || app.createdAt,
+                badge: app.subStage === 'C_formalities_done' || app.stage === 'admitted' ? 'ADMISSION CONFIRMED' : 'APPLICATION',
+                color: app.subStage === 'C_formalities_done' || app.stage === 'admitted' ? '#166534' : '#1D4ED8',
+                title: `${app.school?.name || app.schoolName || 'School'} — Stage: ${app.stage || 'applied'} ${app.subStage ? `(${app.subStage})` : ''}`,
+                detail: app.confirmedRevenue ? `Confirmed Annual Fee: ₹${Number(app.confirmedRevenue).toLocaleString('en-IN')}` : 'Admission application tracked in CRM',
+                actor: d.assignedManager?.fullName ? `${d.assignedManager.fullName} (Manager)` : 'Manager / Admin',
+              });
+            }
+            for (const inst of allInstallments) {
+              const isPaid = ['PAID', 'VERIFIED', 'paid', 'verified'].includes(String(inst.status || ''));
+              timelineEvents.push({
+                at: inst.paidAt || inst.dueDate || inst.createdAt,
+                badge: isPaid ? 'FEE PAID' : 'FEE PENDING',
+                color: isPaid ? '#15803D' : '#DC2626',
+                title: `${inst._schoolName} — Installment #${inst.installmentNumber || inst.installmentNo || 1}: ₹${Number(inst.amount || inst.paidAmount || 0).toLocaleString('en-IN')}`,
+                detail: `Status: ${inst.status || 'PENDING'}${inst.paymentMode ? ` • Mode: ${inst.paymentMode}` : ''}${inst.transactionRef ? ` • Ref: ${inst.transactionRef}` : ''}`,
+                actor: d.assignedManager?.fullName || 'Accounts / Manager',
+              });
+            }
+            for (const r of remarks.slice(0, 15)) {
+              timelineEvents.push({
+                at: r.createdAt,
+                badge: 'REMARK / NOTE',
+                color: '#475569',
+                title: r.content || r.remark || '',
+                detail: '',
+                actor: r.userName ? `${r.userName}${r.userRole ? ` (${fmtRole(r.userRole)})` : ''}` : 'Staff',
+              });
+            }
+            timelineEvents.sort((a, b) => new Date(b.at || 0).getTime() - new Date(a.at || 0).getTime());
+
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {loadingFullDetail && (
+                  <div style={{ fontSize: '12px', color: '#2563EB', fontWeight: 600 }}>
+                    Loading complete end-to-end dossier record...
+                  </div>
+                )}
+
+                {/* 1. STAFF OWNERSHIP & SUBMISSION RECORD */}
+                <div>
+                  <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+                    1. Staff Ownership &amp; Lead Handling Record
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px' }}>
+                    <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '10px', padding: '11px 12px' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#1D4ED8', textTransform: 'uppercase' }}>Lead Form Submitted By</div>
+                      <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A', marginTop: '3px' }}>
+                        {d.createdBy?.fullName || (d.leadSource === 'whatsapp_unknown' ? 'WhatsApp Auto-Capture' : 'Admin / System')}
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>
+                        {d.createdBy?.role ? `${fmtRole(d.createdBy.role)}` : ''}{d.createdBy?.email ? ` • ${d.createdBy.email}` : ''}
+                      </div>
+                      <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '4px' }}>
+                        On: {fmtDateTime(d.createdAt)}
+                      </div>
+                    </div>
+
+                    <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: '10px', padding: '11px 12px' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#15803D', textTransform: 'uppercase' }}>Assigned Counsellor</div>
+                      <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A', marginTop: '3px' }}>
+                        {d.assignedCounsellor?.fullName || 'Unassigned'}
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>
+                        {d.assignedCounsellor?.email || 'No counsellor assigned yet'}
+                      </div>
+                      {d.assignedCounsellor?.phone && (
+                        <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '3px' }}>{d.assignedCounsellor.phone}</div>
+                      )}
+                    </div>
+
+                    <div style={{ background: '#FAF5FF', border: '1px solid #E9D5FF', borderRadius: '10px', padding: '11px 12px' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#6B21A8', textTransform: 'uppercase' }}>Working Manager</div>
+                      <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A', marginTop: '3px' }}>
+                        {d.assignedManager?.fullName || 'Not Assigned'}
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>
+                        {d.assignedManager?.email || (d.team?.name ? `Team: ${d.team.name}` : 'Handled by Admin / Team')}
+                      </div>
+                      {d.team?.name && (
+                        <div style={{ fontSize: '10.5px', color: '#6B21A8', fontWeight: 700, marginTop: '3px' }}>Team: {d.team.name}</div>
+                      )}
+                    </div>
+
+                    <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '10px', padding: '11px 12px' }}>
+                      <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#B45309', textTransform: 'uppercase' }}>Lead Verification</div>
+                      <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A', marginTop: '3px' }}>
+                        {d.verificationStatus || 'DRAFT'}
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>
+                        By: {d.verifiedBy?.fullName || 'Pending Verification'}
+                      </div>
+                      {d.verifiedAt && (
+                        <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '3px' }}>{fmtDateTime(d.verifiedAt)}</div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 1B. COUNSELLOR & MANAGER WORK BREAKDOWN */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px' }}>
+                  <div style={{ border: '1px solid #BBF7D0', background: '#FFFFFF', borderRadius: '10px', padding: '12px 14px' }}>
+                    <div style={{ fontSize: '12px', fontWeight: 800, color: '#15803D', marginBottom: '6px' }}>
+                      Counsellor Work on This Lead ({d.assignedCounsellor?.fullName || d.createdBy?.fullName || 'Unassigned'})
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12px', color: '#334155', lineHeight: 1.6 }}>
+                      <li>Lead Form Submitted: <strong>{d.createdBy?.fullName ? `${d.createdBy.fullName} (${fmtDateTime(d.createdAt)})` : fmtDateTime(d.createdAt)}</strong></li>
+                      <li>Calls Logged: <strong>{counsellorCallCount}</strong> &bull; WhatsApp Sent: <strong>{counsellorWaCount}</strong></li>
+                      <li>Remarks / Follow-up Notes Added: <strong>{counsellorRemarks.length}</strong></li>
+                      {counsellorRemarks[0]?.content && (
+                        <li style={{ color: '#475569', fontStyle: 'italic' }}>Latest Note: &quot;{String(counsellorRemarks[0].content).slice(0, 90)}&quot;</li>
+                      )}
+                    </ul>
+                  </div>
+
+                  <div style={{ border: '1px solid #E9D5FF', background: '#FFFFFF', borderRadius: '10px', padding: '12px 14px' }}>
+                    <div style={{ fontSize: '12px', fontWeight: 800, color: '#6B21A8', marginBottom: '6px' }}>
+                      Manager Work on This Lead ({d.assignedManager?.fullName || d.verifiedBy?.fullName || 'Admin / Team'})
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: '16px', fontSize: '12px', color: '#334155', lineHeight: 1.6 }}>
+                      <li>Lead Verification: <strong>{d.verificationStatus || 'DRAFT'}</strong>{d.verifiedBy?.fullName ? ` (by ${d.verifiedBy.fullName})` : ''}</li>
+                      <li>Schools Shortlisted: <strong>{shortlists.length}</strong> &bull; School Visits Handled: <strong>{detailTours.length}</strong></li>
+                      <li>Applications Managed: <strong>{detailApps.length}</strong> &bull; Calls/WA: <strong>{managerCallCount + managerWaCount}</strong></li>
+                      {managerRemarks[0]?.content && (
+                        <li style={{ color: '#475569', fontStyle: 'italic' }}>Latest Note: &quot;{String(managerRemarks[0].content).slice(0, 90)}&quot;</li>
+                      )}
+                    </ul>
+                  </div>
+                </div>
+
+                {/* 2. SCHOOL VISITS & MEETINGS RECORD */}
+                <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden' }}>
+                  <div style={{ background: '#F8FAFC', padding: '10px 14px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong style={{ fontSize: '12.5px', color: '#0F172A' }}>
+                      2. School Visits &amp; Meetings ({detailTours.length})
+                    </strong>
+                    <span style={{ fontSize: '11px', color: '#64748B' }}>Online Zoom • Physical Campus • Revisit / Reschedule</span>
+                  </div>
+                  {detailTours.length === 0 ? (
+                    <div style={{ padding: '14px', fontSize: '12px', color: '#64748B' }}>No school visits or online zoom tours scheduled yet.</div>
+                  ) : (
+                    <div style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      {detailTours.map((t: any) => (
+                        <div
+                          key={t.id}
+                          style={{
+                            border: '1px solid #E2E8F0',
+                            borderRadius: '8px',
+                            padding: '10px 12px',
+                            background: '#FFFFFF',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-start',
+                            gap: '10px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A' }}>
+                              {t.schoolName || t.school?.name || 'Partner School'}
+                              <span
+                                style={{
+                                  marginLeft: '8px',
+                                  fontSize: '10.5px',
+                                  padding: '2px 7px',
+                                  borderRadius: '6px',
+                                  background: t.tourType === 'RESCHEDULED' ? '#F3E8FF' : t.tourType === 'ONLINE_ZOOM' ? '#EFF6FF' : '#FEF3C7',
+                                  color: t.tourType === 'RESCHEDULED' ? '#6B21A8' : t.tourType === 'ONLINE_ZOOM' ? '#1D4ED8' : '#B45309',
+                                }}
+                              >
+                                {t.tourType === 'RESCHEDULED' ? 'Revisit / Reschedule' : t.tourType === 'ONLINE_ZOOM' ? 'Online Zoom' : 'Offline Campus Visit'}
+                              </span>
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '3px' }}>
+                              Scheduled: <strong>{fmtDateTime(t.scheduledAt)}</strong>
+                              {t.proceedAdmission === true && <span style={{ marginLeft: '8px', color: '#15803D', fontWeight: 700 }}>• ✅ Proceed to Admission</span>}
+                              {t.proceedAdmission === false && <span style={{ marginLeft: '8px', color: '#DC2626', fontWeight: 700 }}>• ❌ Not Proceeding</span>}
+                            </div>
+                            {t.postTourFeedback && (
+                              <div style={{ fontSize: '11.5px', color: '#64748B', fontStyle: 'italic', marginTop: '3px' }}>
+                                &quot;{t.postTourFeedback}&quot;
+                              </div>
+                            )}
+                          </div>
+                          <span className={`badge ${t.status === 'COMPLETED' ? 'badge-success' : 'badge-warning'}`}>
+                            {t.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. ADMISSION CONFIRMATION & APPLICATIONS */}
+                <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden' }}>
+                  <div style={{ background: '#F8FAFC', padding: '10px 14px', borderBottom: '1px solid #E2E8F0' }}>
+                    <strong style={{ fontSize: '12.5px', color: '#0F172A' }}>
+                      3. Admission Confirmation &amp; Applications ({detailApps.length})
+                    </strong>
+                  </div>
+                  {detailApps.length === 0 ? (
+                    <div style={{ padding: '14px', fontSize: '12px', color: '#64748B' }}>No school admission applications created yet.</div>
+                  ) : (
+                    <div style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      {detailApps.map((app: any) => {
+                        const isConfirmed = app.subStage === 'C_formalities_done' || app.stage === 'admitted';
+                        return (
+                          <div
+                            key={app.id}
+                            style={{
+                              border: isConfirmed ? '1.5px solid #86EFAC' : '1px solid #E2E8F0',
+                              background: isConfirmed ? '#F0FDF4' : '#FFFFFF',
+                              borderRadius: '8px',
+                              padding: '10px 12px',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              flexWrap: 'wrap',
+                              gap: '8px',
+                            }}
+                          >
+                            <div>
+                              <div style={{ fontWeight: 800, fontSize: '13px', color: '#0F172A' }}>
+                                {app.school?.name || app.schoolName || 'School'}
+                              </div>
+                              <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '2px' }}>
+                                Stage: <strong>{app.stage || 'applied'}</strong>
+                                {app.subStage ? ` • Sub-Stage: ${app.subStage}` : ''}
+                                {app.confirmedRevenue ? ` • Annual Fee: ₹${Number(app.confirmedRevenue).toLocaleString('en-IN')}` : ''}
+                              </div>
+                            </div>
+                            <span className={`badge ${isConfirmed ? 'badge-success' : 'badge-info'}`}>
+                              {isConfirmed ? 'ADMISSION CONFIRMED' : String(app.stage || 'IN PROGRESS').toUpperCase()}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* 4. FEES & INSTALLMENTS PAYMENT RECORD */}
+                <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden' }}>
+                  <div style={{ background: '#F8FAFC', padding: '10px 14px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <strong style={{ fontSize: '12.5px', color: '#0F172A' }}>
+                      4. Fees &amp; Installment Payment Record ({allInstallments.length})
+                    </strong>
+                    {allInstallments.length > 0 && (
+                      <div style={{ display: 'flex', gap: '8px', fontSize: '11.5px', fontWeight: 700, flexWrap: 'wrap' }}>
+                        <span style={{ color: '#0F172A' }}>Total: ₹{totalFeeAmt.toLocaleString('en-IN')}</span>
+                        <span style={{ color: '#15803D' }}>Paid: ₹{totalPaidAmt.toLocaleString('en-IN')}</span>
+                        <span style={{ color: totalPendingAmt > 0 ? '#DC2626' : '#15803D' }}>Pending: ₹{totalPendingAmt.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
+                  </div>
+                  {allInstallments.length === 0 ? (
+                    <div style={{ padding: '14px', fontSize: '12px', color: '#64748B' }}>No fee installments recorded yet.</div>
+                  ) : (
+                    <div className="table-container" style={{ margin: 0 }}>
+                      <table className="data-table" style={{ fontSize: '12px' }}>
+                        <thead>
+                          <tr>
+                            <th>School</th>
+                            <th>Installment</th>
+                            <th>Amount</th>
+                            <th>Status</th>
+                            <th>Payment Mode / Date</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {allInstallments.map((inst: any, idx: number) => {
+                            const isPaid = ['PAID', 'VERIFIED', 'paid', 'verified'].includes(String(inst.status || ''));
+                            return (
+                              <tr key={inst.id || idx}>
+                                <td><strong>{inst._schoolName}</strong></td>
+                                <td>#{inst.installmentNumber || inst.installmentNo || idx + 1} {inst.label ? `(${inst.label})` : ''}</td>
+                                <td><strong>₹{Number(inst.paidAmount || inst.amount || 0).toLocaleString('en-IN')}</strong></td>
+                                <td>
+                                  <span className={`badge ${isPaid ? 'badge-success' : 'badge-warning'}`}>
+                                    {inst.status || 'PENDING'}
+                                  </span>
+                                </td>
+                                <td>
+                                  {inst.paymentMode || '—'} {inst.paidAt ? `• ${fmtDateTime(inst.paidAt)}` : inst.dueDate ? `• Due: ${fmtDateTime(inst.dueDate)}` : ''}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {/* 4B. ADMIN-ONLY COMMISSION BREAKDOWN (ACTUAL + PROJECTED FUTURE COMMISSION) */}
+                {isDossierAdmin && (
+                  <div style={{ border: '1.5px solid #FDE68A', borderRadius: '10px', overflow: 'hidden', background: '#FFFDF7' }}>
+                    <div style={{ background: '#FEF3C7', padding: '10px 14px', borderBottom: '1px solid #FDE68A', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                      <strong style={{ fontSize: '12.5px', color: '#92400E' }}>
+                        Commission Breakdown — Counsellor, Manager &amp; Company
+                      </strong>
+                      <span style={{ fontSize: '10px', fontWeight: 800, background: '#92400E', color: '#FFFFFF', padding: '2px 8px', borderRadius: '999px' }}>
+                        ADMIN ONLY
+                      </span>
+                    </div>
+
+                    {actualCommissions.length > 0 ? (
+                      <div className="table-container" style={{ margin: 0 }}>
+                        <table className="data-table" style={{ fontSize: '12px' }}>
+                          <thead>
+                            <tr>
+                              <th>School</th>
+                              <th>Company Comm.</th>
+                              <th>Counsellor Share</th>
+                              <th>Manager Share</th>
+                              <th>Net Profit</th>
+                              <th>Status</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {actualCommissions.map((c: any) => (
+                              <tr key={c.id}>
+                                <td><strong>{c.schoolName || 'School'}</strong></td>
+                                <td><strong>₹{Number(c.amount || c.originalAmount || 0).toLocaleString('en-IN')}</strong></td>
+                                <td>
+                                  <strong style={{ color: '#15803D' }}>₹{Number(c.jrAmount || 0).toLocaleString('en-IN')}</strong>
+                                  <div style={{ fontSize: '10.5px', color: '#64748B' }}>{c.jrName || d.assignedCounsellor?.fullName || 'Counsellor'}</div>
+                                </td>
+                                <td>
+                                  <strong style={{ color: '#6B21A8' }}>₹{Number(c.srAmount || 0).toLocaleString('en-IN')}</strong>
+                                  <div style={{ fontSize: '10.5px', color: '#64748B' }}>{c.srName || d.assignedManager?.fullName || 'Manager'}</div>
+                                </td>
+                                <td><strong style={{ color: '#0F172A' }}>₹{Number(c.netProfit || 0).toLocaleString('en-IN')}</strong></td>
+                                <td>
+                                  <span className={`badge ${String(c.status).toLowerCase() === 'paid' ? 'badge-success' : 'badge-warning'}`}>
+                                    {String(c.status || 'PENDING').toUpperCase()}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <div style={{ padding: '12px 14px' }}>
+                        <div style={{ fontSize: '11.5px', color: '#92400E', fontWeight: 700, marginBottom: '8px' }}>
+                          Estimated / Projected Future Commission (Based on {refSchool?.name || 'Lead Budget'} • Annual Fee ₹{refAnnualFee.toLocaleString('en-IN')} @ {refCommPct}%):
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px' }}>
+                          <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '9px 11px' }}>
+                            <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 700 }}>Total Company Comm.</div>
+                            <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>₹{projectedCompanyComm.toLocaleString('en-IN')}</div>
+                          </div>
+                          <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: '8px', padding: '9px 11px' }}>
+                            <div style={{ fontSize: '10.5px', color: '#15803D', fontWeight: 700 }}>Counsellor ({d.assignedCounsellor?.fullName || 'Jr'})</div>
+                            <div style={{ fontSize: '15px', fontWeight: 800, color: '#15803D' }}>₹{projectedCounsellorShare.toLocaleString('en-IN')}</div>
+                          </div>
+                          <div style={{ background: '#FAF5FF', border: '1px solid #E9D5FF', borderRadius: '8px', padding: '9px 11px' }}>
+                            <div style={{ fontSize: '10.5px', color: '#6B21A8', fontWeight: 700 }}>Manager ({d.assignedManager?.fullName || 'Sr'})</div>
+                            <div style={{ fontSize: '15px', fontWeight: 800, color: '#6B21A8' }}>₹{projectedManagerShare.toLocaleString('en-IN')}</div>
+                          </div>
+                          <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '8px', padding: '9px 11px' }}>
+                            <div style={{ fontSize: '10.5px', color: '#1D4ED8', fontWeight: 700 }}>Net Company Profit</div>
+                            <div style={{ fontSize: '15px', fontWeight: 800, color: '#1D4ED8' }}>₹{projectedNetProfit.toLocaleString('en-IN')}</div>
+                          </div>
+                        </div>
+                        <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '6px' }}>
+                          * Actual commission ledger entry is generated automatically when Admission Sub-Stage C (Formalities Done) is completed.
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 5. COMMUNICATION & COMPLETE CHRONOLOGICAL TIMELINE */}
+                <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden' }}>
+                  <div style={{ background: '#F8FAFC', padding: '10px 14px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <strong style={{ fontSize: '12.5px', color: '#0F172A' }}>
+                      5. Complete End-to-End Activity Timeline ({timelineEvents.length} events)
+                    </strong>
+                    <span style={{ fontSize: '11px', color: '#64748B' }}>
+                      WhatsApp Msgs: {detailWaLogs.length} &bull; Calls: {detailCallLogs.length} &bull; Remarks: {remarks.length}
+                    </span>
+                  </div>
+                  <div style={{ padding: '12px 14px', maxHeight: '280px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {timelineEvents.length === 0 ? (
+                      <div style={{ fontSize: '12px', color: '#64748B' }}>No timeline activity recorded yet.</div>
+                    ) : (
+                      timelineEvents.map((ev, idx) => (
+                        <div
+                          key={idx}
+                          style={{
+                            borderLeft: `3px solid ${ev.color}`,
+                            paddingLeft: '10px',
+                            paddingBottom: '6px',
+                            borderBottom: '1px solid #F1F5F9',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <span style={{ fontSize: '9.5px', fontWeight: 800, background: ev.color, color: '#FFFFFF', padding: '1px 6px', borderRadius: '4px' }}>
+                                {ev.badge}
+                              </span>
+                              <strong style={{ fontSize: '12.5px', color: '#0F172A' }}>{ev.title}</strong>
+                            </div>
+                            <span style={{ fontSize: '11px', color: '#64748B' }}>{fmtDateTime(ev.at)}</span>
+                          </div>
+                          {ev.detail && <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '2px' }}>{ev.detail}</div>}
+                          <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '2px' }}>By: <strong>{ev.actor}</strong></div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {activeTab === 'profile' && (
             <div>
             <form onSubmit={handleSaveProfile}>

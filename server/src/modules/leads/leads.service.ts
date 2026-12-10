@@ -515,22 +515,45 @@ export class LeadsService implements OnModuleInit {
     const detail = await this.prisma.lead.findUnique({
       where: { id: lead.id },
       include: {
-        assignedCounsellor: { select: { id: true, fullName: true, email: true, phone: true } },
-        assignedManager: { select: { id: true, fullName: true, email: true } },
-        createdBy: { select: { id: true, fullName: true } },
+        assignedCounsellor: { select: { id: true, fullName: true, email: true, phone: true, role: true } },
+        assignedManager: { select: { id: true, fullName: true, email: true, role: true } },
+        createdBy: { select: { id: true, fullName: true, email: true, role: true } },
+        verifiedBy: { select: { id: true, fullName: true, email: true, role: true } },
+        team: { select: { id: true, name: true } },
         remarks: { orderBy: { createdAt: 'desc' } },
         shortlists: {
           where: { deletedAt: null },
           include: { school: true },
           orderBy: { priorityOrder: 'asc' },
         },
+        tours: {
+          include: {
+            school: { select: { id: true, name: true, city: true, state: true } },
+          },
+          orderBy: { scheduledAt: 'desc' },
+        },
         applications: {
           where: { deletedAt: null },
-          include: { school: true, commissions: true },
+          include: {
+            school: true,
+            commissions: true,
+            installments: { orderBy: { createdAt: 'asc' } },
+          },
           orderBy: { createdAt: 'desc' },
         },
-        whatsappLogs: { orderBy: { sentAt: 'desc' }, take: 25 },
-        callLogs: { orderBy: { calledAt: 'desc' }, take: 25 },
+        commissions: {
+          orderBy: { createdAt: 'desc' },
+        },
+        whatsappLogs: {
+          include: { sender: { select: { id: true, fullName: true, role: true } } },
+          orderBy: { sentAt: 'desc' },
+          take: 50,
+        },
+        callLogs: {
+          include: { caller: { select: { id: true, fullName: true, role: true } } },
+          orderBy: { calledAt: 'desc' },
+          take: 30,
+        },
         followUpHistory: {
           include: { user: { select: { fullName: true } } },
           orderBy: { createdAt: 'desc' },

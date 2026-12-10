@@ -311,8 +311,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           }
           const shouldReconnect =
             !isLoggedOut &&
-            this.consecutiveConnectErrors <= 4 &&
-            (hasCreds || this.isPairingMode || isRestart || this.qrAttempts < this.MAX_QR_ATTEMPTS);
+            (hasCreds || (this.consecutiveConnectErrors <= 4 && (this.isPairingMode || isRestart || this.qrAttempts < this.MAX_QR_ATTEMPTS)));
 
           this.logger.warn(
             `WhatsApp connection closed. Status: ${statusCode}, Should Reconnect: ${shouldReconnect}, isRestart: ${isRestart}, PairingMode: ${this.isPairingMode}`,
@@ -328,7 +327,14 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             this.logger.log('WhatsApp connection cycling for device linking / restart — reconnecting immediately...');
             this.scheduleReconnect(150);
           } else if (shouldReconnect) {
-            this.scheduleReconnect(1500);
+            // Backoff cleanly for saved sessions so temporary Wi-Fi drops NEVER permanently disconnect the bot!
+            const backoffMs =
+              this.consecutiveConnectErrors <= 2
+                ? 2000
+                : this.consecutiveConnectErrors <= 5
+                ? 6000
+                : 15000;
+            this.scheduleReconnect(backoffMs);
           } else {
             this.destroySocket(true);
             this.qrCodeDataUrl = null;
@@ -2597,10 +2603,14 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         return await dispatchReply(`You're welcome, ${parentName}! 😊 Feel free to message anytime if you need help with schools, fees, or campus visits.`);
       }
 
-      // Context-aware fallback: NEVER reset back to Welcome mid-conversation unless user sends a fresh greeting!
-      const isFreshGreeting = /^(hi+|hello+|hey+|namaste|hii+|good\s*(morning|afternoon|evening)|start|restart|menu)\b[!.\s]*$/i.test(
-        lowerText,
-      );
+      // Context-aware fallback: recognize greetings ("Hi Mam", "Hello sir", "How r u?") & school-need queries cleanly!
+      const isFreshGreeting =
+        /^(hi+|hello+|hey+|namaste|hii+|good\s*(morning|afternoon|evening)|start|restart|menu)(\s+(mam|ma'?am|sir|madam|ji|team|boardingedu))?[!.,?\s]*$/i.test(
+          lowerText,
+        ) ||
+        /\b(how\s*(are|r)\s*(you|u)|need\s+a?\s*(good\s+)?(boarding\s+)?school|looking\s+for\s+a?\s*school)\b/i.test(
+          lowerText,
+        );
 
       if (!isFreshGreeting && convState?.stage === 'SCHOOLS_SHARED') {
         const count = (this.lastRecommendedSchoolsByJid.get(remoteJid) || []).length || 10;
@@ -2806,9 +2816,22 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     }
 
     try {
-      await this.sock.sendPresenceUpdate('composing', remoteJid);
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      const sent = await this.sock.sendMessage(remoteJid, { text });
+      // Never let typing indicator failure block the actual message delivery!
+      await this.sock.sendPresenceUpdate('composing', remoteJid).catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+
+      let sent: any = null;
+      try {
+        sent = await this.sock.sendMessage(remoteJid, { text });
+      } catch (firstErr: any) {
+        this.logger.warn(`Primary sendMessage failed for ${remoteJid} (${firstErr.message}); retrying with phone JID...`);
+        const mappedPhone = this.lidToPhoneMap.get(remoteJid);
+        const fallbackJid =
+          mappedPhone && /^\d{10}$/.test(mappedPhone) ? `91${mappedPhone}@s.whatsapp.net` : remoteJid;
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        sent = await this.sock.sendMessage(fallbackJid, { text });
+      }
+
       if (sent?.key?.id) {
         if (this.recentlySentBotMsgIds.size > 500) this.recentlySentBotMsgIds.clear();
         this.recentlySentBotMsgIds.add(sent.key.id);
