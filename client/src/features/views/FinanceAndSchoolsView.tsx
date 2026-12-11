@@ -2298,6 +2298,7 @@ export function BulkImportModal({
 
 export function SchoolsView({
   schools = [],
+  initialTab = 'all',
   isLoading = false,
   isError = false,
   errorMessage,
@@ -2306,6 +2307,7 @@ export function SchoolsView({
   onShowToast,
 }: {
   schools: any[];
+  initialTab?: 'all' | 'partner';
   isLoading?: boolean;
   isError?: boolean;
   errorMessage?: string;
@@ -2315,6 +2317,74 @@ export function SchoolsView({
 }) {
   const { user, previewRole } = useAuthStore();
   const masterOpts = useLeadFormOptions();
+  const [schoolTab, setSchoolTab] = useState<'all' | 'partner'>(initialTab);
+  const [partnerOverrides, setPartnerOverrides] = useState<Record<string, boolean>>({});
+  const [togglingPartnerId, setTogglingPartnerId] = useState<string | null>(null);
+  const [showAddPartnerModal, setShowAddPartnerModal] = useState(false);
+  const [partnerPickerSearch, setPartnerPickerSearch] = useState('');
+  const [partnerPickerState, setPartnerPickerState] = useState('');
+  const [partnerPickerCity, setPartnerPickerCity] = useState('');
+  const [partnerPickerBoard, setPartnerPickerBoard] = useState('');
+  const [partnerPickerFee, setPartnerPickerFee] = useState('');
+  const [partnerPickerSort, setPartnerPickerSort] = useState<'recommended' | 'fee_asc' | 'fee_desc' | 'rating' | 'name'>('recommended');
+  const [partnerPickerSelectedOnly, setPartnerPickerSelectedOnly] = useState(false);
+  const [partnerPickerPage, setPartnerPickerPage] = useState(1);
+  const [selectedToPartnerIds, setSelectedToPartnerIds] = useState<string[]>([]);
+  const [savingPartnerBatch, setSavingPartnerBatch] = useState(false);
+  React.useEffect(() => {
+    setSchoolTab(initialTab);
+    setPage(1);
+  }, [initialTab]);
+
+  const handleSaveSelectedPartnerSchools = async () => {
+    if (selectedToPartnerIds.length === 0) return;
+    setSavingPartnerBatch(true);
+    try {
+      const nextOverrides: Record<string, boolean> = {};
+      for (const id of selectedToPartnerIds) {
+        await apiCall(`/schools/${id}/partner`, 'PATCH', { isPartner: true });
+        nextOverrides[id] = true;
+      }
+      setPartnerOverrides((prev) => ({ ...prev, ...nextOverrides }));
+      onShowToast(
+        `✓ Added ${selectedToPartnerIds.length} school${selectedToPartnerIds.length > 1 ? 's' : ''} to Partner Schools!`,
+        'success',
+      );
+      setSelectedToPartnerIds([]);
+      setShowAddPartnerModal(false);
+      setSchoolTab('partner');
+      setPage(1);
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to add Partner Schools.', 'danger');
+    } finally {
+      setSavingPartnerBatch(false);
+    }
+  };
+
+  const isSchoolPartner = (s: any) =>
+    partnerOverrides[s.id] !== undefined ? partnerOverrides[s.id] : Boolean(s.isPartner);
+
+  const handleTogglePartner = async (s: any) => {
+    const nextVal = !isSchoolPartner(s);
+    setPartnerOverrides((prev) => ({ ...prev, [s.id]: nextVal }));
+    setTogglingPartnerId(s.id);
+    try {
+      await apiCall(`/schools/${s.id}/partner`, 'PATCH', { isPartner: nextVal });
+      onShowToast(
+        nextVal
+          ? `✓ ${s.name} added to Partner Schools!`
+          : `${s.name} removed from Partner Schools.`,
+        'success'
+      );
+      onRefresh();
+    } catch (err: any) {
+      setPartnerOverrides((prev) => ({ ...prev, [s.id]: !nextVal }));
+      onShowToast(err?.message || 'Failed to update Partner status.', 'danger');
+    } finally {
+      setTogglingPartnerId(null);
+    }
+  };
   const [search, setSearch] = useState('');
   const [stateFilter, setStateFilter] = useState('');
   const [cityFilter, setCityFilter] = useState('');
@@ -2547,6 +2617,83 @@ export function SchoolsView({
     }
   };
 
+  const [dossierSchool, setDossierSchool] = useState<any | null>(null);
+  const [dossierLoading, setDossierLoading] = useState(false);
+  const [dossierLang, setDossierLang] = useState<'english' | 'hinglish'>('english');
+  const [dossierCopied, setDossierCopied] = useState(false);
+
+  const openSchoolDossier = async (school: any) => {
+    setDossierSchool(school);
+    setDossierLang('english');
+    setDossierCopied(false);
+    setDossierLoading(true);
+    try {
+      const res = await apiCall(`/schools/${school.id || school.schoolCode}`);
+      const full = res?.school || res?.data || res;
+      if (full && full.id) {
+        setDossierSchool(full);
+      }
+    } catch {
+      // Keep summary school fields if detail fetch fails
+    } finally {
+      setDossierLoading(false);
+    }
+  };
+
+  const buildSchoolDossierText = (s: any, lang: 'english' | 'hinglish') => {
+    const details = (s.details || {}) as any;
+    const feeVal =
+      s.feesDisplay ||
+      (s.minFeeAnnual
+        ? `₹${(Number(s.minFeeAnnual) / 100000).toFixed(2).replace(/\.00$/, '')}L${s.maxFeeAnnual && s.maxFeeAnnual !== s.minFeeAnnual ? ` – ₹${(Number(s.maxFeeAnnual) / 100000).toFixed(2).replace(/\.00$/, '')}L` : ''} / Year`
+        : 'Fee on Request');
+    const boardsStr = Array.isArray(s.boards) && s.boards.length > 0 ? s.boards.join(', ') : s.board || 'CBSE';
+    const genderLabel =
+      String(s.genderType || s.gender || '').toLowerCase().includes('girl')
+        ? "Girls' Boarding"
+        : String(s.genderType || s.gender || '').toLowerCase().includes('boy')
+          ? "Boys' Boarding"
+          : 'Co-Ed Boarding';
+    const location = s.address || details.address || `${s.city || ''}${s.state ? `, ${s.state}` : ''}${s.pincode ? ` - ${s.pincode}` : ''}`;
+    const classesAvail = s.classesOffered || details.classes || 'Classes 1 to 12';
+    const sportsStr = Array.isArray(s.sports) && s.sports.length > 0 ? s.sports.slice(0, 6).join(', ') : 'Swimming, Cricket, Football, Basketball, Indoor Games';
+    const campusArea = s.campusArea || details.campusArea || 'Lush Green Residential Campus';
+
+    if (lang === 'hinglish') {
+      return (
+        `🏫 *${String(s.name || '').toUpperCase()} – SCHOOL DOSSIER*\n\n` +
+        `📍 *Location:* ${location}\n` +
+        `📚 *Board & Gender:* ${boardsStr} | ${genderLabel}\n` +
+        `🎓 *Classes Available:* ${classesAvail}\n` +
+        `💰 *Annual Fees:* *${feeVal}* (Tuition, Boarding Hostel, 4 Daily Meals, Sports & 24/7 Medical Care)\n` +
+        `🌳 *Campus:* ${campusArea}\n` +
+        `🏊 *Sports & Facilities:* ${sportsStr}\n` +
+        `📞 *Contact:* ${s.phone || 'Available via BoardingEdu'} | ${s.admissionsEmail || ''}\n\n` +
+        `📝 *Admission Process:*\n` +
+        `1. Registration & Application\n` +
+        `2. Student Interaction / Entrance Test\n` +
+        `3. Document Verification & Seat Confirmation\n\n` +
+        `Thank you!\n*Team BoardingEdu*`
+      );
+    }
+
+    return (
+      `🏫 *${String(s.name || '').toUpperCase()} – OFFICIAL SCHOOL DOSSIER*\n\n` +
+      `📍 *Location:* ${location}\n` +
+      `📚 *Affiliated Board & Gender:* ${boardsStr} | ${genderLabel}\n` +
+      `🎓 *Classes Offered:* ${classesAvail}\n` +
+      `💰 *Annual Fee Structure:* *${feeVal}* (Includes Tuition, Boarding Hostel, 4 Daily Nutritious Meals, Sports & 24/7 Infirmary Care)\n` +
+      `🌳 *Campus Area:* ${campusArea}\n` +
+      `🏊 *Sports & Facilities:* ${sportsStr}\n` +
+      `📞 *Admissions Contact:* ${s.phone || 'Via BoardingEdu'} ${s.admissionsEmail ? `| ${s.admissionsEmail}` : ''}\n\n` +
+      `📝 *Admission Process:*\n` +
+      `1. Online Registration & Application Submission\n` +
+      `2. Student Interaction & Baseline Assessment\n` +
+      `3. Document Verification & Seat Confirmation\n\n` +
+      `Warm Regards,\n*BoardingEdu Admission Counselling Team*`
+    );
+  };
+
   const openSchoolDetails = async (school: any) => {
     setSelectedSchool(school);
     setDetailLoading(true);
@@ -2583,7 +2730,10 @@ export function SchoolsView({
     ),
   ).sort();
 
+  const partnerCount = schools.filter((s) => isSchoolPartner(s)).length;
+
   const filtered = schools.filter((s) => {
+    if (schoolTab === 'partner' && !isSchoolPartner(s)) return false;
     const q = search.trim().toLowerCase();
     const boardsStr = Array.isArray(s.boards) ? s.boards.join(' ') : String(s.board || '');
     const matchText =
@@ -2679,41 +2829,85 @@ export function SchoolsView({
             )}
           </div>
         )}
+        {/* Partner Schools vs All Schools Primary Tabs (Exact Mockup Layout) */}
         <div
           style={{
             display: 'flex',
-            gap: '6px',
+            gap: '8px',
             flexWrap: 'wrap',
+            alignItems: 'center',
             marginBottom: '12px',
-            paddingBottom: '10px',
-            borderBottom: '1px solid #E2E8F0',
           }}
         >
           <button
             type="button"
-            className={`btn btn-sm ${!stateFilter ? 'btn-navy' : 'btn-outline'}`}
             onClick={() => {
-              setStateFilter('');
-              setCityFilter('');
+              setSchoolTab('all');
               setPage(1);
             }}
+            style={{
+              padding: '7px 16px',
+              borderRadius: '10px',
+              fontSize: '12.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              border: schoolTab === 'all' ? '1.5px solid #2563EB' : '1.5px solid #E2E8F0',
+              background: schoolTab === 'all' ? '#2563EB' : '#FFFFFF',
+              color: schoolTab === 'all' ? '#FFFFFF' : '#1E293B',
+              boxShadow: schoolTab === 'all' ? '0 2px 6px rgba(37, 99, 235, 0.22)' : 'none',
+            }}
           >
-            All India ({schools.length})
+            All Schools ({schools.length.toLocaleString('en-IN')})
           </button>
-          {statesList.map(([st, cnt]) => (
-            <button
-              key={st}
-              type="button"
-              className={`btn btn-sm ${stateFilter === st ? 'btn-navy' : 'btn-outline'}`}
-              onClick={() => {
-                setStateFilter(st);
-                setCityFilter('');
-                setPage(1);
-              }}
-            >
-              {st} ({cnt})
-            </button>
-          ))}
+          <button
+            type="button"
+            onClick={() => {
+              setSchoolTab('partner');
+              setPage(1);
+            }}
+            style={{
+              padding: '7px 16px',
+              borderRadius: '10px',
+              fontSize: '12.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              border: schoolTab === 'partner' ? '1.5px solid #2563EB' : '1.5px solid #E2E8F0',
+              background: schoolTab === 'partner' ? '#2563EB' : '#FFFFFF',
+              color: schoolTab === 'partner' ? '#FFFFFF' : '#1E293B',
+              boxShadow: schoolTab === 'partner' ? '0 2px 6px rgba(37, 99, 235, 0.22)' : 'none',
+            }}
+          >
+            <CrmIcon name="check-circle" size={14} color={schoolTab === 'partner' ? '#FFFFFF' : '#16A34A'} />
+            <span>Partner Schools ({partnerCount} Partnered)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedToPartnerIds([]);
+              setPartnerPickerSearch('');
+              setPartnerPickerState('');
+              setShowAddPartnerModal(true);
+            }}
+            style={{
+              padding: '7px 14px',
+              borderRadius: '10px',
+              fontSize: '12.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              border: '1.5px solid #CBD5E1',
+              background: '#FFFFFF',
+              color: '#0F172A',
+            }}
+          >
+            <CrmIcon name="plus" size={14} color="#2563EB" />
+            <span>Add Partner School</span>
+          </button>
         </div>
 
         {/* Search & Multi-Filter Row */}
@@ -2845,62 +3039,166 @@ export function SchoolsView({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Code</th>
+                <th>{schoolTab === 'partner' ? 'Partner' : 'Code'}</th>
                 <th>School Name &amp; Profile</th>
                 <th>Location &amp; Board</th>
                 <th>Annual Fee Range</th>
                 <th>Contact &amp; Commission</th>
-                <th>Details</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {pagedSchools.map((s: any) => {
+              {pagedSchools.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: '40px 20px', color: '#64748B', fontSize: '13px' }}>
+                    {schoolTab === 'partner' ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
+                        <span>No Partner Schools added yet. Click below to select schools you have a tie-up with!</span>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          onClick={() => {
+                            setSelectedToPartnerIds([]);
+                            setPartnerPickerSearch('');
+                            setPartnerPickerState('');
+                            setShowAddPartnerModal(true);
+                          }}
+                        >
+                          + Add Partner School
+                        </button>
+                      </div>
+                    ) : (
+                      'No schools match your current filters.'
+                    )}
+                  </td>
+                </tr>
+              ) : pagedSchools.map((s: any) => {
                 const minFee = Number(s.minFeeAnnual ?? s.annualFeeMin ?? s.minFee ?? 0);
                 const maxFee = Number(s.maxFeeAnnual ?? s.annualFeeMax ?? s.maxFee ?? 0);
                 const boardsList = Array.isArray(s.boards) && s.boards.length > 0 ? s.boards : [s.board || 'CBSE'];
+                const partnered = isSchoolPartner(s);
                 return (
                   <tr key={s.id} style={{ cursor: 'pointer' }} onClick={() => openSchoolDetails(s)}>
-                    <td>
-                      <span className="badge badge-neutral" style={{ fontWeight: 700 }}>
-                        {s.schoolCode || s.code || s.id.slice(0, 6)}
-                      </span>
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <div>
-                          <div style={{ fontWeight: 700, color: 'var(--primary-navy)', fontSize: '13.5px' }}>
-                            {s.name}
-                          </div>
-                          <div style={{ fontSize: '11.5px', color: '#64748B', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                            <span>{s.boardingType || s.hostelQuality || 'Full Boarding'}</span>
-                            <span>&bull;</span>
-                            <span>{s.gender || (s.genderType === 'boys' ? 'Boys' : s.genderType === 'girls' ? 'Girls' : 'Co-ed')}</span>
-                            <span>&bull;</span>
-                            <span>Classes {s.classes || s.classesOffered || '1-12'}</span>
-                            {s.founded ? <span>&bull; Est. {s.founded}</span> : null}
-                            {s.campusSize ? <span>&bull; {s.campusSize}</span> : null}
-                          </div>
-                        </div>
+                    {schoolTab === 'partner' ? (
+                      <td style={{ verticalAlign: 'middle', width: '105px' }} onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          disabled={togglingPartnerId === s.id}
+                          onClick={() => handleTogglePartner(s)}
+                          title="Click to remove from Partner Schools"
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            padding: '2px',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: '4px',
+                            width: '100%',
+                            textAlign: 'center',
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: '22px',
+                              height: '22px',
+                              borderRadius: '6px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              background: partnered ? '#16A34A' : '#FFFFFF',
+                              border: partnered ? '1.5px solid #16A34A' : '1.5px solid #CBD5E1',
+                              color: '#FFFFFF',
+                              fontSize: '13px',
+                              fontWeight: 800,
+                            }}
+                          >
+                            {partnered ? '✓' : ''}
+                          </span>
+                          <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#15803D', lineHeight: 1.1 }}>
+                            Partnered
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '9.5px',
+                              fontWeight: 700,
+                              padding: '1px 6px',
+                              borderRadius: '999px',
+                              background: '#EFF6FF',
+                              color: '#1D4ED8',
+                              border: '1px solid #DBEAFE',
+                            }}
+                          >
+                            Partner
+                          </span>
+                        </button>
+                      </td>
+                    ) : (
+                      <td style={{ verticalAlign: 'middle' }}>
+                        <span style={{ fontWeight: 700, fontSize: '12px', color: '#334155', letterSpacing: '0.01em' }}>
+                          {s.schoolCode || s.code || s.id.slice(0, 6)}
+                        </span>
+                      </td>
+                    )}
+                    <td style={{ verticalAlign: 'middle' }}>
+                      <div style={{ fontWeight: 700, color: '#0F172A', fontSize: '13.5px', lineHeight: 1.3 }}>
+                        {s.name}
+                      </div>
+                      <div style={{ fontSize: '11.5px', color: '#64748B', display: 'flex', gap: '5px', flexWrap: 'wrap', marginTop: '3px', lineHeight: 1.4 }}>
+                        <span>{s.boardingType || s.hostelQuality || 'Full Boarding'}</span>
+                        <span>&bull;</span>
+                        <span>{s.gender || (s.genderType === 'boys' ? 'Boys' : s.genderType === 'girls' ? 'Girls' : 'Co-ed')}</span>
+                        <span>&bull;</span>
+                        <span>Classes {s.classes || s.classesOffered || '1-12'}</span>
+                        {s.founded ? <span>&bull; Est. {s.founded}</span> : null}
+                        {s.campusSize ? <span>&bull; {s.campusSize}</span> : null}
                       </div>
                     </td>
-                    <td>
-                      <div style={{ fontWeight: 600, fontSize: '12.5px' }}>
+                    <td style={{ verticalAlign: 'middle' }}>
+                      <div style={{ fontWeight: 600, fontSize: '12.5px', color: '#1E293B', lineHeight: 1.35 }}>
                         {s.city}, {s.state || 'Uttarakhand'}
                         {s.pincode ? <span style={{ color: '#64748B', fontWeight: 400 }}> ({s.pincode})</span> : null}
                       </div>
-                      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '4px' }}>
+                      <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', marginTop: '5px', alignItems: 'center' }}>
                         {boardsList.map((b: string, idx: number) => (
-                          <span key={idx} className="badge badge-info" style={{ fontSize: '10.5px' }}>
+                          <span
+                            key={idx}
+                            style={{
+                              fontSize: '10.5px',
+                              fontWeight: 600,
+                              padding: '2px 7px',
+                              borderRadius: '6px',
+                              background: '#EFF6FF',
+                              color: '#1D4ED8',
+                              border: '1px solid #DBEAFE',
+                              lineHeight: 1.3,
+                            }}
+                          >
                             {b}
                           </span>
                         ))}
-                        <span className="badge badge-warning" style={{ fontSize: '10.5px' }}>
-                          <CrmIcon name="star" size={16} /> {Number(s.rating || 4.3).toFixed(1)}
+                        <span
+                          style={{
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                            padding: '2px 7px',
+                            borderRadius: '6px',
+                            background: '#FEF9C3',
+                            color: '#B45309',
+                            border: '1px solid #FDE68A',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px',
+                            lineHeight: 1.3,
+                          }}
+                        >
+                          ★ {Number(s.rating || 4.3).toFixed(1)}
                         </span>
                       </div>
                     </td>
-                    <td>
-                      <div style={{ fontWeight: 700, color: '#0F172A', fontSize: '13px' }}>
+                    <td style={{ verticalAlign: 'middle' }}>
+                      <div style={{ fontWeight: 700, color: '#0F172A', fontSize: '13px', lineHeight: 1.3 }}>
                         {s.feesDisplay && s.feesDisplay !== 'Contact School'
                           ? s.feesDisplay
                           : minFee > 0 || maxFee > 0
@@ -2908,45 +3206,105 @@ export function SchoolsView({
                             : 'Contact School'}
                       </div>
                       {minFee > 0 && (
-                        <div style={{ fontSize: '11px', color: '#64748B' }}>
+                        <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
                           ₹{minFee.toLocaleString('en-IN')} – ₹{maxFee.toLocaleString('en-IN')}
                         </div>
                       )}
                       {s.classFeesCount > 0 && (
-                        <span className="badge badge-neutral" style={{ fontSize: '10px', marginTop: '2px' }}>
+                        <div style={{ fontSize: '11px', fontWeight: 600, color: '#2563EB', marginTop: '3px' }}>
                           {s.classFeesCount} Class Fee Breakdowns
-                        </span>
+                        </div>
                       )}
                     </td>
-                    <td>
-                      <div style={{ fontSize: '11.5px', color: '#334155' }}>
-                        {s.phone ? <div><CrmIcon name="phone" size={16} /> {s.phone}</div> : null}
+                    <td style={{ verticalAlign: 'middle' }}>
+                      <div style={{ fontSize: '11.5px', color: '#334155', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        {s.phone ? (
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                            <CrmIcon name="phone" size={12} color="#64748B" /> {s.phone}
+                          </div>
+                        ) : null}
                         {s.admissionsEmail ? (
-                          <div style={{ maxWidth: '170px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            <CrmIcon name="mail" size={16} /> {s.admissionsEmail}
+                          <div style={{ maxWidth: '175px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                            <CrmIcon name="mail" size={12} color="#64748B" /> {s.admissionsEmail}
                           </div>
                         ) : null}
                       </div>
-                      <span className="badge badge-success" style={{ fontSize: '10.5px', marginTop: '3px' }}>
-                        Comm: ₹{Number(s.defaultCommission || 35000).toLocaleString('en-IN')}
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          marginTop: '4px',
+                          padding: '2px 8px',
+                          borderRadius: '999px',
+                          background: '#ECFDF5',
+                          color: '#15803D',
+                          border: '1px solid #BBF7D0',
+                        }}
+                      >
+                        ✓ Comm: ₹{Number(s.defaultCommission || 35000).toLocaleString('en-IN')}
                       </span>
                     </td>
-                    <td onClick={(e) => e.stopPropagation()}>
-                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <td style={{ verticalAlign: 'middle' }} onClick={(e) => e.stopPropagation()}>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'nowrap', alignItems: 'center' }}>
                         <button
                           type="button"
-                          className="btn btn-sm btn-primary"
                           onClick={() => openSchoolDetails(s)}
+                          style={{
+                            backgroundColor: '#2563EB',
+                            color: '#FFFFFF',
+                            border: 'none',
+                            borderRadius: '7px',
+                            padding: '5px 11px',
+                            fontSize: '11.5px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            whiteSpace: 'nowrap',
+                          }}
                         >
-                          <CrmIcon name="school" size={15} /> View Details
+                          <CrmIcon name="eye" size={13} color="#FFFFFF" /> View Details
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openSchoolDossier(s)}
+                          style={{
+                            backgroundColor: '#FFFFFF',
+                            color: '#334155',
+                            border: '1px solid #CBD5E1',
+                            borderRadius: '7px',
+                            padding: '5px 11px',
+                            fontSize: '11.5px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          <CrmIcon name="file-text" size={13} color="#475569" /> Dossier
                         </button>
                         {isSuperAdminEditor && (
                           <button
                             type="button"
-                            className="btn btn-sm btn-outline"
-                            style={{ borderColor: '#2563EB', color: '#1D4ED8', fontWeight: 700 }}
                             onClick={() => openEditSchoolModal(s)}
                             title="Admin Only: Edit school fees, review/rating, email, contact & details"
+                            style={{
+                              backgroundColor: '#EFF6FF',
+                              color: '#1D4ED8',
+                              border: '1px solid #BFDBFE',
+                              borderRadius: '7px',
+                              padding: '5px 10px',
+                              fontSize: '11.5px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap',
+                            }}
                           >
                             Edit
                           </button>
@@ -2960,6 +3318,835 @@ export function SchoolsView({
           </table>
         </div>
       </div>
+
+      {/* Add Partner Schools Enterprise Multi-Select Modal (Exact Reference UI) */}
+      {showAddPartnerModal && (() => {
+        const nonPartnerSchools = schools.filter((sc) => !isSchoolPartner(sc));
+        const pickerCities = Array.from(
+          new Set(
+            nonPartnerSchools
+              .filter((sc) => !partnerPickerState || String(sc.state || '') === partnerPickerState)
+              .map((sc) => sc.city)
+              .filter(Boolean),
+          ),
+        ).sort();
+
+        const q = partnerPickerSearch.trim().toLowerCase();
+        let pickerSchools = nonPartnerSchools.filter((sc) => {
+          if (partnerPickerSelectedOnly && !selectedToPartnerIds.includes(sc.id)) return false;
+          if (partnerPickerState && String(sc.state || '') !== partnerPickerState) return false;
+          if (partnerPickerCity && String(sc.city || '') !== partnerPickerCity) return false;
+          if (partnerPickerBoard) {
+            const bStr = Array.isArray(sc.boards) ? sc.boards.join(' ') : String(sc.board || '');
+            if (!bStr.toUpperCase().includes(partnerPickerBoard.toUpperCase())) return false;
+          }
+          if (partnerPickerFee) {
+            const fee = Number(sc.minFeeAnnual ?? sc.annualFeeMin ?? sc.minFee ?? 0);
+            if (partnerPickerFee === 'under3' && !(fee > 0 && fee < 300000)) return false;
+            if (partnerPickerFee === '3to6' && !(fee >= 300000 && fee <= 600000)) return false;
+            if (partnerPickerFee === '6to10' && !(fee > 600000 && fee <= 1000000)) return false;
+            if (partnerPickerFee === '10plus' && !(fee > 1000000)) return false;
+          }
+          if (!q) return true;
+          const boardsText = Array.isArray(sc.boards) ? sc.boards.join(' ') : String(sc.board || '');
+          return `${sc.name || ''} ${sc.schoolCode || ''} ${sc.city || ''} ${sc.state || ''} ${boardsText}`.toLowerCase().includes(q);
+        });
+
+        if (partnerPickerSort === 'fee_asc') {
+          pickerSchools = [...pickerSchools].sort((a, b) => Number(a.minFeeAnnual || 0) - Number(b.minFeeAnnual || 0));
+        } else if (partnerPickerSort === 'fee_desc') {
+          pickerSchools = [...pickerSchools].sort((a, b) => Number(b.minFeeAnnual || 0) - Number(a.minFeeAnnual || 0));
+        } else if (partnerPickerSort === 'rating') {
+          pickerSchools = [...pickerSchools].sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0));
+        } else if (partnerPickerSort === 'name') {
+          pickerSchools = [...pickerSchools].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+        }
+
+        const pickerPageSize = 15;
+        const pickerTotalPages = Math.max(1, Math.ceil(pickerSchools.length / pickerPageSize));
+        const safePickerPage = Math.min(partnerPickerPage, pickerTotalPages);
+        const pickerStartIdx = (safePickerPage - 1) * pickerPageSize;
+        const pagedPickerSchools = pickerSchools.slice(pickerStartIdx, pickerStartIdx + pickerPageSize);
+        const allOnPageSelected =
+          pagedPickerSchools.length > 0 && pagedPickerSchools.every((sc) => selectedToPartnerIds.includes(sc.id));
+        const selectedSchoolObjs = schools.filter((sc) => selectedToPartnerIds.includes(sc.id));
+
+        return (
+          <div className="modal-overlay" style={{ zIndex: 2300 }} onClick={() => setShowAddPartnerModal(false)}>
+            <div
+              className="modal-content"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                maxWidth: '1040px',
+                width: '96vw',
+                maxHeight: '90vh',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                borderRadius: '16px',
+              }}
+            >
+              {/* Header */}
+              <div
+                style={{
+                  padding: '16px 22px',
+                  borderBottom: '1px solid #E2E8F0',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '12px',
+                  flexShrink: 0,
+                  background: '#FFFFFF',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div
+                    style={{
+                      width: '40px',
+                      height: '40px',
+                      borderRadius: '999px',
+                      background: '#2563EB',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <CrmIcon name="school" size={20} color="#FFFFFF" />
+                  </div>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: '#0F172A' }}>
+                        Add Partner Schools
+                      </h3>
+                      <span
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          padding: '2px 9px',
+                          borderRadius: '999px',
+                          background: '#EFF6FF',
+                          color: '#1D4ED8',
+                          border: '1px solid #BFDBFE',
+                        }}
+                      >
+                        Directory: {nonPartnerSchools.length.toLocaleString('en-IN')} Total Schools
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
+                      Search and select schools to establish active tie-ups, partnership commissions, and lead sharing agreements.
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowAddPartnerModal(false)}
+                  style={{
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '999px',
+                    border: '1px solid #E2E8F0',
+                    background: '#FFFFFF',
+                    color: '#475569',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <CrmIcon name="x" size={16} />
+                </button>
+              </div>
+
+              {/* Search + Show Selected Only + Clear All Filters */}
+              <div style={{ padding: '12px 22px 10px', borderBottom: '1px solid #F1F5F9', background: '#FFFFFF', flexShrink: 0 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                  <div style={{ position: 'relative', flex: '1 1 320px', maxWidth: '480px' }}>
+                    <input
+                      type="text"
+                      className="form-control"
+                      style={{ fontSize: '12.5px', padding: '7px 30px 7px 12px', borderRadius: '9px' }}
+                      placeholder="Search by school name, code, city, state, or board..."
+                      value={partnerPickerSearch}
+                      onChange={(e) => {
+                        setPartnerPickerSearch(e.target.value);
+                        setPartnerPickerPage(1);
+                      }}
+                    />
+                    {partnerPickerSearch && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPartnerPickerSearch('');
+                          setPartnerPickerPage(1);
+                        }}
+                        style={{
+                          position: 'absolute',
+                          right: '8px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          background: 'none',
+                          border: 'none',
+                          color: '#94A3B8',
+                          cursor: 'pointer',
+                          fontSize: '14px',
+                          fontWeight: 700,
+                        }}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                    <label
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        fontSize: '12.5px',
+                        fontWeight: 600,
+                        color: '#1E293B',
+                        cursor: 'pointer',
+                        margin: 0,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPartnerPickerSelectedOnly((v) => !v);
+                          setPartnerPickerPage(1);
+                        }}
+                        style={{
+                          width: '36px',
+                          height: '20px',
+                          borderRadius: '999px',
+                          border: 'none',
+                          background: partnerPickerSelectedOnly ? '#2563EB' : '#CBD5E1',
+                          position: 'relative',
+                          cursor: 'pointer',
+                          padding: 0,
+                          transition: 'background 0.15s ease',
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: '14px',
+                            height: '14px',
+                            borderRadius: '999px',
+                            background: '#FFFFFF',
+                            position: 'absolute',
+                            top: '3px',
+                            left: partnerPickerSelectedOnly ? '19px' : '3px',
+                            transition: 'left 0.15s ease',
+                          }}
+                        />
+                      </button>
+                      <span>Show Selected Only ({selectedToPartnerIds.length})</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPartnerPickerSearch('');
+                        setPartnerPickerState('');
+                        setPartnerPickerCity('');
+                        setPartnerPickerBoard('');
+                        setPartnerPickerFee('');
+                        setPartnerPickerSort('recommended');
+                        setPartnerPickerSelectedOnly(false);
+                        setPartnerPickerPage(1);
+                      }}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid #E2E8F0',
+                        background: '#FFFFFF',
+                        color: '#334155',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Clear All Filters
+                    </button>
+                  </div>
+                </div>
+
+                {/* 5 Filter Dropdowns Row */}
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <select
+                    className="form-control"
+                    style={{ width: 'auto', minWidth: '155px', fontSize: '12px', padding: '5px 10px', borderRadius: '8px' }}
+                    value={partnerPickerState}
+                    onChange={(e) => {
+                      setPartnerPickerState(e.target.value);
+                      setPartnerPickerCity('');
+                      setPartnerPickerPage(1);
+                    }}
+                  >
+                    <option value="">State: All States ({statesList.length})</option>
+                    {statesList.map(([st, cnt]) => (
+                      <option key={st} value={st}>{st} ({cnt})</option>
+                    ))}
+                  </select>
+                  <select
+                    className="form-control"
+                    style={{ width: 'auto', minWidth: '150px', fontSize: '12px', padding: '5px 10px', borderRadius: '8px' }}
+                    value={partnerPickerCity}
+                    onChange={(e) => {
+                      setPartnerPickerCity(e.target.value);
+                      setPartnerPickerPage(1);
+                    }}
+                  >
+                    <option value="">City: All Cities ({pickerCities.length})</option>
+                    {pickerCities.map((c: string) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                  <select
+                    className="form-control"
+                    style={{ width: 'auto', minWidth: '130px', fontSize: '12px', padding: '5px 10px', borderRadius: '8px' }}
+                    value={partnerPickerBoard}
+                    onChange={(e) => {
+                      setPartnerPickerBoard(e.target.value);
+                      setPartnerPickerPage(1);
+                    }}
+                  >
+                    <option value="">Board: All Boards</option>
+                    <option value="CBSE">CBSE</option>
+                    <option value="ICSE">ICSE / CISCE</option>
+                    <option value="IB">IB Board</option>
+                    <option value="IGCSE">IGCSE / Cambridge</option>
+                    <option value="State">State Board</option>
+                  </select>
+                  <select
+                    className="form-control"
+                    style={{ width: 'auto', minWidth: '135px', fontSize: '12px', padding: '5px 10px', borderRadius: '8px' }}
+                    value={partnerPickerFee}
+                    onChange={(e) => {
+                      setPartnerPickerFee(e.target.value);
+                      setPartnerPickerPage(1);
+                    }}
+                  >
+                    <option value="">Fee Bracket: All</option>
+                    <option value="under3">Under ₹3L</option>
+                    <option value="3to6">₹3L – ₹6L</option>
+                    <option value="6to10">₹6L – ₹10L</option>
+                    <option value="10plus">₹10L+</option>
+                  </select>
+                  <select
+                    className="form-control"
+                    style={{ width: 'auto', minWidth: '165px', fontSize: '12px', padding: '5px 10px', borderRadius: '8px' }}
+                    value={partnerPickerSort}
+                    onChange={(e) => {
+                      setPartnerPickerSort(e.target.value as any);
+                      setPartnerPickerPage(1);
+                    }}
+                  >
+                    <option value="recommended">Sort By: Recommended</option>
+                    <option value="fee_asc">Sort By: Fee Low to High</option>
+                    <option value="fee_desc">Sort By: Fee High to Low</option>
+                    <option value="rating">Sort By: Highest Rating</option>
+                    <option value="name">Sort By: Name A–Z</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Clean Table */}
+              <div style={{ overflowY: 'auto', flex: 1, padding: '0 22px' }}>
+                <table className="data-table" style={{ margin: 0, width: '100%' }}>
+                  <thead>
+                    <tr>
+                      <th style={{ width: '38px' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const pageIds = pagedPickerSchools.map((s) => s.id);
+                            if (allOnPageSelected) {
+                              setSelectedToPartnerIds((prev) => prev.filter((id) => !pageIds.includes(id)));
+                            } else {
+                              setSelectedToPartnerIds((prev) => Array.from(new Set([...prev, ...pageIds])));
+                            }
+                          }}
+                          style={{
+                            width: '18px',
+                            height: '18px',
+                            borderRadius: '5px',
+                            border: allOnPageSelected ? '1.5px solid #2563EB' : '1.5px solid #CBD5E1',
+                            background: allOnPageSelected ? '#2563EB' : '#FFFFFF',
+                            color: '#FFFFFF',
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          {allOnPageSelected ? '✓' : ''}
+                        </button>
+                      </th>
+                      <th>SCHOOL &amp; CODE</th>
+                      <th>LOCATION</th>
+                      <th>BOARD &amp; RATINGS</th>
+                      <th>ANNUAL FEE</th>
+                      <th>COMMISSION</th>
+                      <th>STATUS / PARTNERSHIP</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedPickerSchools.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} style={{ textAlign: 'center', padding: '32px', color: '#64748B', fontSize: '13px' }}>
+                          No schools match your current filters.
+                        </td>
+                      </tr>
+                    ) : (
+                      pagedPickerSchools.map((sc) => {
+                        const checked = selectedToPartnerIds.includes(sc.id);
+                        const boardsList = Array.isArray(sc.boards) && sc.boards.length > 0 ? sc.boards : [sc.board || 'CBSE'];
+                        return (
+                          <tr
+                            key={sc.id}
+                            onClick={() =>
+                              setSelectedToPartnerIds((prev) =>
+                                prev.includes(sc.id) ? prev.filter((x) => x !== sc.id) : [...prev, sc.id],
+                              )
+                            }
+                            style={{
+                              cursor: 'pointer',
+                              background: checked ? '#F0F7FF' : '#FFFFFF',
+                            }}
+                          >
+                            <td style={{ verticalAlign: 'middle' }}>
+                              <span
+                                style={{
+                                  width: '18px',
+                                  height: '18px',
+                                  borderRadius: '5px',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  background: checked ? '#2563EB' : '#FFFFFF',
+                                  border: checked ? '1.5px solid #2563EB' : '1.5px solid #CBD5E1',
+                                  color: '#FFFFFF',
+                                  fontSize: '11px',
+                                  fontWeight: 800,
+                                }}
+                              >
+                                {checked ? '✓' : ''}
+                              </span>
+                            </td>
+                            <td style={{ verticalAlign: 'middle' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <div
+                                  style={{
+                                    width: '30px',
+                                    height: '30px',
+                                    borderRadius: '8px',
+                                    background: '#F1F5F9',
+                                    border: '1px solid #E2E8F0',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  <CrmIcon name="school" size={14} color="#475569" />
+                                </div>
+                                <div>
+                                  <div style={{ fontWeight: 700, fontSize: '12.5px', color: '#0F172A' }}>{sc.name}</div>
+                                  <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
+                                    {sc.schoolCode || ''} &bull; {sc.gender || (sc.genderType === 'boys' ? 'Boys' : sc.genderType === 'girls' ? 'Girls' : 'Co-ed')} &bull; {sc.boardingType || 'Full Boarding'} &bull; Classes {sc.classes || sc.classesOffered || '1-12'}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+                            <td style={{ verticalAlign: 'middle', fontSize: '12px' }}>
+                              <div style={{ fontWeight: 600, color: '#1E293B' }}>
+                                {sc.city}, {sc.state || 'India'}
+                              </div>
+                              {sc.pincode && <div style={{ fontSize: '11px', color: '#64748B' }}>({sc.pincode})</div>}
+                            </td>
+                            <td style={{ verticalAlign: 'middle' }}>
+                              <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}>
+                                {boardsList.map((b: string, i: number) => (
+                                  <span
+                                    key={i}
+                                    style={{
+                                      fontSize: '10px',
+                                      fontWeight: 600,
+                                      padding: '2px 6px',
+                                      borderRadius: '5px',
+                                      background: '#EFF6FF',
+                                      color: '#1D4ED8',
+                                      border: '1px solid #DBEAFE',
+                                    }}
+                                  >
+                                    {b}
+                                  </span>
+                                ))}
+                                <span
+                                  style={{
+                                    fontSize: '10px',
+                                    fontWeight: 700,
+                                    padding: '2px 6px',
+                                    borderRadius: '5px',
+                                    background: '#FEF9C3',
+                                    color: '#B45309',
+                                    border: '1px solid #FDE68A',
+                                  }}
+                                >
+                                  ★ {Number(sc.rating || 4.3).toFixed(1)} / 5
+                                </span>
+                              </div>
+                            </td>
+                            <td style={{ verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                              <div style={{ fontWeight: 700, fontSize: '12px', color: '#0F172A' }}>
+                                {sc.feesDisplay || 'Contact School'}
+                              </div>
+                              {sc.classFeesCount > 0 && (
+                                <div style={{ fontSize: '10.5px', color: '#64748B' }}>
+                                  {sc.classFeesCount} Fee Breakdowns
+                                </div>
+                              )}
+                            </td>
+                            <td style={{ verticalAlign: 'middle', fontWeight: 700, fontSize: '12px', color: '#0F172A', whiteSpace: 'nowrap' }}>
+                              ₹{Number(sc.defaultCommission || 35000).toLocaleString('en-IN')}
+                            </td>
+                            <td style={{ verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                              {checked ? (
+                                <span
+                                  style={{
+                                    fontSize: '11px',
+                                    fontWeight: 700,
+                                    padding: '3px 9px',
+                                    borderRadius: '999px',
+                                    background: '#DCFCE7',
+                                    color: '#15803D',
+                                    border: '1px solid #BBF7D0',
+                                  }}
+                                >
+                                  Ready to Partner
+                                </span>
+                              ) : (
+                                <span style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 600 }}>Available</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination Row */}
+              <div
+                style={{
+                  padding: '9px 22px',
+                  borderTop: '1px solid #F1F5F9',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontSize: '12px',
+                  color: '#64748B',
+                  background: '#FFFFFF',
+                  flexShrink: 0,
+                }}
+              >
+                <span>
+                  Showing {pickerSchools.length === 0 ? 0 : pickerStartIdx + 1}–{Math.min(pickerStartIdx + pickerPageSize, pickerSchools.length)} of{' '}
+                  {pickerSchools.length.toLocaleString('en-IN')} schools
+                </span>
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    disabled={safePickerPage <= 1}
+                    onClick={() => setPartnerPickerPage((p) => Math.max(1, p - 1))}
+                  >
+                    ‹ Prev
+                  </button>
+                  <span style={{ fontWeight: 700, color: '#0F172A', padding: '0 4px' }}>
+                    {safePickerPage} / {pickerTotalPages}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    disabled={safePickerPage >= pickerTotalPages}
+                    onClick={() => setPartnerPickerPage((p) => Math.min(pickerTotalPages, p + 1))}
+                  >
+                    Next ›
+                  </button>
+                </div>
+              </div>
+
+              {/* Footer with Selected School Chips & Primary Action */}
+              <div
+                style={{
+                  padding: '12px 22px',
+                  borderTop: '1px solid #E2E8F0',
+                  background: '#F8FAFC',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '12px',
+                  flexWrap: 'wrap',
+                  flexShrink: 0,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', flex: 1, minWidth: '200px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A' }}>
+                    Selected Schools ({selectedToPartnerIds.length}):
+                  </span>
+                  {selectedSchoolObjs.slice(0, 4).map((sc) => (
+                    <span
+                      key={sc.id}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '3px 9px',
+                        borderRadius: '7px',
+                        background: '#FFFFFF',
+                        border: '1px solid #CBD5E1',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        color: '#1E293B',
+                      }}
+                    >
+                      <span>{sc.name.length > 22 ? `${sc.name.slice(0, 22)}…` : sc.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedToPartnerIds((prev) => prev.filter((id) => id !== sc.id))}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#64748B',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          padding: 0,
+                          lineHeight: 1,
+                        }}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                  {selectedSchoolObjs.length > 4 && (
+                    <span style={{ fontSize: '11.5px', color: '#2563EB', fontWeight: 700 }}>
+                      +{selectedSchoolObjs.length - 4} more
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <button type="button" className="btn btn-sm btn-outline" onClick={() => setShowAddPartnerModal(false)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedToPartnerIds.length === 0 || savingPartnerBatch}
+                    onClick={handleSaveSelectedPartnerSchools}
+                    style={{
+                      backgroundColor: '#2563EB',
+                      color: '#FFFFFF',
+                      border: 'none',
+                      borderRadius: '9px',
+                      padding: '8px 16px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: selectedToPartnerIds.length === 0 ? 'not-allowed' : 'pointer',
+                      opacity: selectedToPartnerIds.length === 0 ? 0.55 : 1,
+                    }}
+                  >
+                    {savingPartnerBatch
+                      ? 'Adding...'
+                      : `✓ Add ${selectedToPartnerIds.length > 0 ? `${selectedToPartnerIds.length} Selected ` : ''}to Partner Schools`}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* School Dossier & Prospectus Modal */}
+      {dossierSchool && (
+        <div className="modal-overlay" style={{ zIndex: 2250 }} onClick={() => setDossierSchool(null)}>
+          <div
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: '780px',
+              width: '96vw',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
+          >
+            <div className="modal-header" style={{ flexShrink: 0 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '16.5px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <CrmIcon name="file-text" size={17} color="#4F46E5" />
+                  School Dossier — {dossierSchool.name}
+                </h3>
+                <span style={{ fontSize: '12px', color: '#64748B' }}>
+                  {dossierSchool.schoolCode || ''} &bull; {dossierSchool.city || ''}{dossierSchool.state ? `, ${dossierSchool.state}` : ''} &bull;{' '}
+                  {Array.isArray(dossierSchool.boards) && dossierSchool.boards.length > 0
+                    ? dossierSchool.boards.join(', ')
+                    : dossierSchool.board || 'CBSE'}
+                </span>
+              </div>
+              <button type="button" className="btn btn-sm btn-outline" onClick={() => setDossierSchool(null)}>
+                <CrmIcon name="x" size={16} />
+              </button>
+            </div>
+
+            <div className="modal-body" style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {dossierLoading ? (
+                <div style={{ padding: '24px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
+                  Loading complete school dossier...
+                </div>
+              ) : (
+                <>
+                  {/* Quick Dossier Summary Strip */}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                      gap: '10px',
+                    }}
+                  >
+                    <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '10px 12px' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B' }}>ANNUAL FEE RANGE</div>
+                      <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A', marginTop: '3px' }}>
+                        {dossierSchool.feesDisplay ||
+                          (dossierSchool.minFeeAnnual
+                            ? `₹${(Number(dossierSchool.minFeeAnnual) / 100000).toFixed(2).replace(/\.00$/, '')}L / yr`
+                            : 'On Request')}
+                      </div>
+                    </div>
+                    <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '10px 12px' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B' }}>GENDER &amp; CLASSES</div>
+                      <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A', marginTop: '3px' }}>
+                        {dossierSchool.genderType || dossierSchool.gender || 'Co-Ed'} &bull; {dossierSchool.classesOffered || dossierSchool.details?.classes || '1 - 12'}
+                      </div>
+                    </div>
+                    <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '10px 12px' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B' }}>RATING &amp; ESTD.</div>
+                      <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A', marginTop: '3px' }}>
+                        ★ {dossierSchool.rating || '4.5'} {dossierSchool.establishedYear ? `• Est. ${dossierSchool.establishedYear}` : ''}
+                      </div>
+                    </div>
+                    <div style={{ background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '10px', padding: '10px 12px' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#047857' }}>COMMISSION</div>
+                      <div style={{ fontSize: '14px', fontWeight: 800, color: '#065F46', marginTop: '3px' }}>
+                        ₹{Number(dossierSchool.defaultCommission || 35000).toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Class-wise Fee Breakdown if available */}
+                  {Array.isArray(dossierSchool.classFees) && dossierSchool.classFees.length > 0 && (
+                    <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden' }}>
+                      <div style={{ background: '#F8FAFC', padding: '8px 12px', borderBottom: '1px solid #E2E8F0', fontSize: '12px', fontWeight: 800, color: '#0F172A' }}>
+                        Class-wise Fee Structure ({dossierSchool.classFees.length} Classes)
+                      </div>
+                      <div style={{ maxHeight: '160px', overflowY: 'auto' }}>
+                        <table className="data-table" style={{ margin: 0, fontSize: '12px' }}>
+                          <thead>
+                            <tr>
+                              <th>Class</th>
+                              <th>Annual Fee</th>
+                              <th>One-Time Fee</th>
+                              <th>Session</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {dossierSchool.classFees.map((cf: any, idx: number) => (
+                              <tr key={cf.id || idx}>
+                                <td style={{ fontWeight: 700 }}>{cf.className || cf.class_name}</td>
+                                <td style={{ fontWeight: 700, color: '#0F172A' }}>
+                                  ₹{Number(cf.annualFee ?? cf.annual_fee ?? 0).toLocaleString('en-IN')}
+                                </td>
+                                <td>₹{Number(cf.oneTimeFee ?? cf.one_time_fee ?? 0).toLocaleString('en-IN')}</td>
+                                <td>{cf.feeSession || cf.fee_session || '2026-2027'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Shareable Formatted Dossier Text */}
+                  <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', padding: '12px', background: '#F8FAFC' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                      <span style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>
+                        Shareable School Dossier (WhatsApp / Parent Prospectus)
+                      </span>
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${dossierLang === 'english' ? 'btn-primary' : 'btn-outline'}`}
+                          onClick={() => setDossierLang('english')}
+                        >
+                          English
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${dossierLang === 'hinglish' ? 'btn-primary' : 'btn-outline'}`}
+                          onClick={() => setDossierLang('hinglish')}
+                        >
+                          Hinglish
+                        </button>
+                      </div>
+                    </div>
+                    <pre
+                      style={{
+                        margin: 0,
+                        whiteSpace: 'pre-wrap',
+                        fontFamily: 'inherit',
+                        fontSize: '12.5px',
+                        lineHeight: 1.55,
+                        color: '#1E293B',
+                        background: '#FFFFFF',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: '8px',
+                        padding: '12px',
+                        maxHeight: '260px',
+                        overflowY: 'auto',
+                      }}
+                    >
+                      {buildSchoolDossierText(dossierSchool, dossierLang)}
+                    </pre>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="modal-footer" style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                onClick={() => {
+                  const txt = buildSchoolDossierText(dossierSchool, dossierLang);
+                  navigator.clipboard.writeText(txt);
+                  setDossierCopied(true);
+                  onShowToast('School Dossier copied to clipboard!', 'success');
+                  setTimeout(() => setDossierCopied(false), 2000);
+                }}
+              >
+                {dossierCopied ? '✓ Copied Dossier!' : 'Copy Dossier Text'}
+              </button>
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => setDossierSchool(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Admin-Only Edit School Modal (Never visible to Manager or Counsellor) */}
       {isSuperAdminEditor && editingSchool && (

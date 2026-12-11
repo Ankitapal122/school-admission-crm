@@ -32,6 +32,7 @@ import PwaInstallPrompt from './components/PwaInstallPrompt';
 import AddNewDetailView, { AddNewDetailSection } from './features/views/AddNewDetailView';
 import StudentDetailView from './features/views/StudentDetailView';
 import { ParentCommunicationRecordsView } from './features/views/ParentCommunicationRecordsView';
+import TodaysCallView from './features/views/TodaysCallView';
 
 export default function App() {
   const { isAuthenticated, user, previewRole, logout } = useAuthStore();
@@ -179,7 +180,7 @@ export default function App() {
   const needsSchools =
     isLeadModalOpen ||
     currentTab.startsWith('student-detail') ||
-    ['schools', 'leads', 'lead-verification', 'admissions', 'school-visits', 'fee-installments', 'commissions'].includes(currentTab);
+    ['schools', 'schools-partner', 'schools-all', 'leads', 'lead-verification', 'admissions', 'school-visits', 'fee-installments', 'commissions'].includes(currentTab);
   const needsCommissions = ['dashboard', 'commissions'].includes(currentTab);
   const needsFollowUps = ['followups', 'notifications'].includes(currentTab);
   const needsTeams = ['dashboard', 'teams', 'users', 'managers', 'counsellors', 'employee-monitoring', 'roles-permissions'].includes(currentTab);
@@ -490,9 +491,10 @@ export default function App() {
               />
             )}
 
-            {currentTab === 'schools' && (
+            {(currentTab === 'schools' || currentTab === 'schools-partner' || currentTab === 'schools-all') && (
               <SchoolsView
                 schools={schools}
+                initialTab={currentTab === 'schools-partner' ? 'partner' : 'all'}
                 isLoading={schoolsLoading}
                 isError={schoolsError}
                 errorMessage={(schoolsErrObj as any)?.message}
@@ -517,6 +519,10 @@ export default function App() {
 
             {currentTab === 'parent-communication' && hasRole(user?.role, 'SUPER_ADMIN', 'ADMIN', 'SENIOR_MANAGER', 'MANAGER', 'SR_COUNSELLOR') && (
               <ParentCommunicationRecordsView onShowToast={showToast} />
+            )}
+
+            {currentTab === 'todays-call' && hasRole(user?.role, 'SUPER_ADMIN', 'ADMIN', 'SENIOR_MANAGER', 'MANAGER', 'SR_COUNSELLOR') && (
+              <TodaysCallView onNavigateTab={setCurrentTab} onShowToast={showToast} />
             )}
 
             {currentTab === 'audit-logs' && (

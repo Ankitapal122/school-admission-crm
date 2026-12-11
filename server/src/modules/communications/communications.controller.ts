@@ -318,6 +318,16 @@ export class CallsController {
     const logs = await this.commService.getCallLogsForLead(leadId);
     return apiEnvelope(logs, undefined, { logs });
   }
+
+  @Roles('SUPER_ADMIN', 'SENIOR_MANAGER')
+  @Get('todays-call-report')
+  async getTodaysCallReport(
+    @Req() req: any,
+    @Query('manager_id') managerId?: string,
+  ) {
+    const report = await this.commService.getTodaysCallReport(req.user, managerId);
+    return apiEnvelope(report, undefined, report);
+  }
 }
 
 @ApiTags('Pending Logging Queue')

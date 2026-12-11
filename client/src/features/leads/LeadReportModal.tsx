@@ -105,6 +105,136 @@ export default function LeadReportModal({
   const [waStateFilter, setWaStateFilter] = useState(leadPreferredAreaRaw ? 'LEAD_AREA' : 'ALL');
   const [locationInvalidReason, setLocationInvalidReason] = useState<string | null>(null);
 
+  // School Call & WhatsApp (Send Parent/Student Details to School) Modal State
+  const [showCallSchoolModal, setShowCallSchoolModal] = useState(false);
+  const [showSchoolWaModal, setShowSchoolWaModal] = useState(false);
+  const [schoolWaTargetId, setSchoolWaTargetId] = useState<string>('');
+  const [schoolWaPhone, setSchoolWaPhone] = useState<string>('');
+  const [schoolWaMessage, setSchoolWaMessage] = useState<string>('');
+  const [sendingSchoolWa, setSendingSchoolWa] = useState(false);
+
+  const getCandidateSchoolsForAction = () => {
+    const active = getActiveSchoolsForWhatsApp();
+    const seen = new Set<string>();
+    const list: any[] = [];
+    const pushUniq = (raw: any) => {
+      const sc = raw?.school || raw;
+      if (!sc || !sc.name) return;
+      const key = String(sc.id || sc._id || sc.name).toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push(sc);
+    };
+    active.forEach(pushUniq);
+    const pool = (allSchools && allSchools.length > 0) ? allSchools : (schools || []);
+    // Prioritize Partner Schools next
+    pool.filter((s: any) => Boolean(s.isPartner)).forEach(pushUniq);
+    pool.slice(0, 120).forEach(pushUniq);
+    return list;
+  };
+
+  const buildSchoolLeadReferralMessage = (sc: any) => {
+    const schoolName = sc?.name || 'Admissions Team';
+    const studentName = lead.studentName || 'Student';
+    const rawGrade = String(lead.admissionClass || lead.applyingForGrade || lead.classGrade || 'TBD').trim();
+    const classLabel = rawGrade.toLowerCase().startsWith('class') ? rawGrade : `Class ${rawGrade}`;
+    const board = lead.board || lead.preferredBoard || 'CBSE';
+    const academicYear = lead.academicYear || lead.remarksJson?.academicYear || '2026-2027';
+    const budget =
+      lead.annualBudget ||
+      (lead.budgetMin || lead.budgetMax
+        ? `₹${(Number(lead.budgetMin || 300000) / 100000).toFixed(1)}L – ₹${(Number(lead.budgetMax || 600000) / 100000).toFixed(1)}L`
+        : 'Open');
+    const prefArea = leadPreferredAreaRaw || lead.city || 'India';
+    const fatherName = lead.fatherName || lead.parentName || 'N/A';
+    const motherName = lead.motherName || 'N/A';
+    const parentPhone = lead.parentPhone || lead.fatherPhone || lead.mobile || 'N/A';
+    const altPhone = lead.alternatePhone || lead.altPhone || lead.motherPhone || '';
+    const email = lead.email || lead.parentEmail || '';
+    const senderName = user?.fullName || 'BoardingEdu Admission Team';
+
+    return (
+      `Hello *${schoolName} Admissions Team*,\n\n` +
+      `Greetings from *BoardingEdu*! We are sharing a verified parent admission inquiry for your school:\n\n` +
+      `*Student & Admission Details:*\n` +
+      `• *Student Name:* ${studentName}\n` +
+      `• *Class Applying For:* ${classLabel}\n` +
+      `• *Preferred Board:* ${board}\n` +
+      `• *Academic Year:* ${academicYear}\n` +
+      `• *Annual Fee Budget:* ${budget}\n` +
+      `• *Preferred Location:* ${prefArea}\n\n` +
+      `*Parent Contact Details:*\n` +
+      `• *Father's Name:* ${fatherName}\n` +
+      `• *Mother's Name:* ${motherName}\n` +
+      `• *Mobile Number:* ${parentPhone}\n` +
+      `${altPhone ? `• *Alternate Number:* ${altPhone}\n` : ''}` +
+      `${email ? `• *Email:* ${email}\n` : ''}` +
+      `\nPlease connect with the parent or share your available slot for an Online / Campus Visit.\n\n` +
+      `Warm Regards,\n*${senderName}*\nBoardingEdu Admission Counselling Team`
+    );
+  };
+
+  const handleOpenSchoolWaModal = (preselectSchool?: any) => {
+    const candidates = getCandidateSchoolsForAction();
+    const target = preselectSchool?.school || preselectSchool || candidates[0] || null;
+    setSchoolWaTargetId(target ? String(target.id || target._id || target.name) : '');
+    setSchoolWaPhone(String(target?.phone || '').trim());
+    setSchoolWaMessage(buildSchoolLeadReferralMessage(target));
+    setShowSchoolWaModal(true);
+  };
+
+  const handleSendLeadToSchool = async () => {
+    const cleanNum = schoolWaPhone.replace(/\D/g, '').slice(-10);
+    if (cleanNum.length < 10) {
+      onShowToast('Please enter a valid 10-digit School WhatsApp / Phone number.', 'warning');
+      return;
+    }
+    const candidates = getCandidateSchoolsForAction();
+    const selectedSc = candidates.find((s) => String(s.id || s._id || s.name) === schoolWaTargetId);
+    const schoolName = selectedSc?.name || 'Selected School';
+    setSendingSchoolWa(true);
+    try {
+      let sentViaBot = false;
+      try {
+        const res = await apiCall('/whatsapp/bot/send-direct', 'POST', {
+          phone: `91${cleanNum}`,
+          message: schoolWaMessage,
+          leadId: lead.id,
+        });
+        if (res?.success || res?.sent || res?.data?.sent) sentViaBot = true;
+      } catch {
+        sentViaBot = false;
+      }
+
+      // Log permanent remark in History Timeline so Admin & Manager track which school received parent details
+      await apiCall(`/leads/${lead.id}/remarks`, 'POST', {
+        note: `🏫 Sent Parent & Student Details to School (${schoolName} • +91${cleanNum}) via WhatsApp${sentViaBot ? ' (Direct Bot)' : ' (WhatsApp Web)'}.`,
+      }).catch(() => {});
+
+      if (!sentViaBot) {
+        window.open(
+          `https://wa.me/91${cleanNum}?text=${encodeURIComponent(schoolWaMessage)}`,
+          '_blank',
+          'noopener,noreferrer',
+        );
+      }
+
+      onShowToast(
+        sentViaBot
+          ? `Lead details sent directly to ${schoolName} on WhatsApp!`
+          : `Opening WhatsApp to send lead details to ${schoolName}!`,
+        'success',
+      );
+      setShowSchoolWaModal(false);
+      await loadLeadDetailsAndHistory();
+      if (onRefresh) onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to send lead details to school.', 'danger');
+    } finally {
+      setSendingSchoolWa(false);
+    }
+  };
+
   // School Detailed Dossier & Prospectus Modal State
   const [showDossierModal, setShowDossierModal] = useState(false);
   const [selectedDossierSchool, setSelectedDossierSchool] = useState<any | null>(null);
@@ -127,8 +257,9 @@ export default function LeadReportModal({
   const [showCallModal, setShowCallModal] = useState(false);
   const [activeCallStartMs, setActiveCallStartMs] = useState<number | null>(null);
   const [activeCallElapsedSec, setActiveCallElapsedSec] = useState<number>(0);
+  const [recordedCallSeconds, setRecordedCallSeconds] = useState<number>(0);
   const [callOutcome, setCallOutcome] = useState('Connected - Interested');
-  const [callDuration, setCallDuration] = useState('03:30');
+  const [callDuration, setCallDuration] = useState('00:00');
   const [callNotes, setCallNotes] = useState('');
   const [savingCall, setSavingCall] = useState(false);
 
@@ -159,6 +290,7 @@ export default function LeadReportModal({
     const elapsed = activeCallStartMs
       ? Math.max(1, Math.floor((Date.now() - activeCallStartMs) / 1000))
       : activeCallElapsedSec;
+    setRecordedCallSeconds(elapsed);
     setCallDuration(formatCallSeconds(elapsed));
     setActiveCallStartMs(null);
     setActiveCallElapsedSec(0);
@@ -1038,17 +1170,34 @@ export default function LeadReportModal({
   // Handle Direct Call & Log
   const handleLogCallAction = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (recordedCallSeconds < 30) {
+      onShowToast(
+        `Call was only ${recordedCallSeconds}s. Minimum 30 seconds talk time is required to submit Call Outcome — lead stays in Fresher Lead.`,
+        'warning',
+      );
+      return;
+    }
     setSavingCall(true);
     try {
-      const parts = callDuration.split(':');
-      const totalSecs = (Number(parts[0]) || 3) * 60 + (Number(parts[1]) || 0);
+      const totalSecs = recordedCallSeconds;
+      const isMoveToFollowUp =
+        callOutcome.toLowerCase().includes('not free today') ||
+        callOutcome.toLowerCase().includes('callback') ||
+        callOutcome.toLowerCase().includes('busy');
       await apiCall('/calls/log', 'POST', {
         lead_id: lead.id,
         outcome: callOutcome,
         durationSeconds: totalSecs,
+        duration_seconds: totalSecs,
         notes: callNotes.trim() || `Call outcome: ${callOutcome}`,
+        ...(isMoveToFollowUp ? { nextFollowUpAt: new Date().toISOString() } : {}),
       });
-      onShowToast('Call logged to lead history successfully!', 'success');
+      onShowToast(
+        isMoveToFollowUp
+          ? `Lead moved to Today's Follow-up!`
+          : 'Call logged to lead history successfully!',
+        'success',
+      );
       setShowCallModal(false);
       setCallNotes('');
       await loadLeadDetailsAndHistory();
@@ -1321,87 +1470,179 @@ export default function LeadReportModal({
                   </form>
                 )}
 
-                {/* Action Buttons Row Matching Image 2 */}
-                <div style={{ display: 'flex', gap: '8px', marginTop: '14px', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    onClick={handleStartCall}
-                    style={{
-                      backgroundColor: activeCallStartMs ? '#15803D' : '#0284C7',
-                      color: '#FFFFFF',
-                      border: 'none',
-                      borderRadius: '8px',
-                      padding: '6px 14px',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                    }}
-                  >
-                    <CrmIcon name="phone" size={13} /> {activeCallStartMs ? `On Call (${formatCallSeconds(activeCallElapsedSec)})` : 'Call'}
-                  </button>
+                {/* 3-Column Action Grid (CALL ACTIONS | WHATSAPP ACTIONS | OTHER ACTIONS — Exact Image 2 Layout) */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                    gap: '10px',
+                    marginTop: '14px',
+                  }}
+                >
+                  {/* Column 1: CALL ACTIONS */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                    <div style={{ fontSize: '10px', fontWeight: 800, color: '#64748B', letterSpacing: '0.04em' }}>
+                      CALL ACTIONS
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleStartCall}
+                      style={{
+                        backgroundColor: activeCallStartMs ? '#15803D' : '#1D4ED8',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        borderRadius: '9px',
+                        padding: '8px 12px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        minHeight: '38px',
+                      }}
+                    >
+                      <CrmIcon name="phone" size={14} color="#FFFFFF" />
+                      <span>{activeCallStartMs ? `On Call (${formatCallSeconds(activeCallElapsedSec)})` : 'Call Parent'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCallSchoolModal(true)}
+                      style={{
+                        backgroundColor: '#1E40AF',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        borderRadius: '9px',
+                        padding: '8px 12px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        minHeight: '38px',
+                      }}
+                    >
+                      <CrmIcon name="phone" size={14} color="#FFFFFF" />
+                      <span>Call School</span>
+                    </button>
+                  </div>
 
-                  <button
-                    type="button"
-                    onClick={handleOpenWhatsAppModal}
-                    style={{
-                      backgroundColor: '#16A34A',
-                      color: '#FFFFFF',
-                      border: 'none',
-                      borderRadius: '8px',
-                      padding: '6px 14px',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                    }}
-                  >
-                    <CrmIcon name="whatsapp" size={13} /> WhatsApp
-                  </button>
+                  {/* Column 2: WHATSAPP ACTIONS */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                    <div style={{ fontSize: '10px', fontWeight: 800, color: '#64748B', letterSpacing: '0.04em' }}>
+                      WHATSAPP ACTIONS
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleOpenWhatsAppModal}
+                      style={{
+                        backgroundColor: '#16A34A',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        borderRadius: '9px',
+                        padding: '6px 12px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '7px',
+                        minHeight: '38px',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <CrmIcon name="whatsapp" size={15} color="#FFFFFF" />
+                      <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.15 }}>
+                        <span>WhatsApp Parent</span>
+                        <span style={{ fontSize: '9.5px', fontWeight: 500, opacity: 0.9 }}>
+                          Share {getActiveSchoolsForWhatsApp().length} Recommended Schools
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenSchoolWaModal()}
+                      style={{
+                        backgroundColor: '#15803D',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        borderRadius: '9px',
+                        padding: '6px 12px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '7px',
+                        minHeight: '38px',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <CrmIcon name="whatsapp" size={15} color="#FFFFFF" />
+                      <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.15 }}>
+                        <span>WhatsApp School</span>
+                        <span style={{ fontSize: '9.5px', fontWeight: 500, opacity: 0.9 }}>
+                          Send Lead Details
+                        </span>
+                      </span>
+                    </button>
+                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => openVisitCalendarModal()}
-                    style={{
-                      backgroundColor: '#4F46E5',
-                      color: '#FFFFFF',
-                      border: 'none',
-                      borderRadius: '8px',
-                      padding: '6px 14px',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                    }}
-                  >
-                    <CrmIcon name="calendar" size={13} color="#FFFFFF" /> Visit / Calendar
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setIsEditing(!isEditing)}
-                    style={{
-                      backgroundColor: '#FFFFFF',
-                      color: '#334155',
-                      border: '1px solid #CBD5E1',
-                      borderRadius: '8px',
-                      padding: '6px 14px',
-                      fontSize: '12px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                    }}
-                  >
-                    <CrmIcon name="edit" size={13} /> Edit
-                  </button>
+                  {/* Column 3: OTHER ACTIONS */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                    <div style={{ fontSize: '10px', fontWeight: 800, color: '#64748B', letterSpacing: '0.04em' }}>
+                      OTHER ACTIONS
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openVisitCalendarModal()}
+                      style={{
+                        backgroundColor: '#4F46E5',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        borderRadius: '9px',
+                        padding: '8px 12px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        minHeight: '38px',
+                      }}
+                    >
+                      <CrmIcon name="calendar" size={14} color="#FFFFFF" />
+                      <span>Visit / Calendar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditing(!isEditing)}
+                      style={{
+                        backgroundColor: '#FFFFFF',
+                        color: '#334155',
+                        border: '1.5px solid #CBD5E1',
+                        borderRadius: '9px',
+                        padding: '8px 12px',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        minHeight: '38px',
+                      }}
+                    >
+                      <CrmIcon name="edit" size={14} color="#334155" />
+                      <span>Edit Lead</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Live Active Call Bar — Feedback opens ONLY after Manager ends the call */}
@@ -2336,6 +2577,207 @@ export default function LeadReportModal({
           </div>
         </div>
 
+        {/* Call School Modal (1-Click Dial to Shortlisted / Partner Schools) */}
+        {showCallSchoolModal && (() => {
+          const candidates = getCandidateSchoolsForAction();
+          return (
+            <div
+              className="modal-overlay"
+              style={{ zIndex: 2350, backgroundColor: 'rgba(15, 23, 42, 0.65)' }}
+              onClick={() => setShowCallSchoolModal(false)}
+            >
+              <div
+                className="modal-content"
+                onClick={(e) => e.stopPropagation()}
+                style={{ maxWidth: '520px', width: '94vw', maxHeight: '80vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: '14px' }}
+              >
+                <div className="modal-header" style={{ flexShrink: 0 }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#0F172A' }}>
+                      <CrmIcon name="phone" size={16} color="#1D4ED8" /> Call School Admissions Office
+                    </h3>
+                    <span style={{ fontSize: '12px', color: '#64748B' }}>
+                      Call any shortlisted or partner school directly regarding {lead.studentName}
+                    </span>
+                  </div>
+                  <button type="button" className="btn btn-sm btn-outline" onClick={() => setShowCallSchoolModal(false)}>
+                    <CrmIcon name="x" size={16} />
+                  </button>
+                </div>
+                <div style={{ overflowY: 'auto', flex: 1, padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {candidates.slice(0, 30).map((sc) => {
+                    const ph = String(sc.phone || '').replace(/\D/g, '').slice(-10);
+                    return (
+                      <div
+                        key={sc.id || sc.name}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '10px',
+                          padding: '10px 12px',
+                          borderRadius: '10px',
+                          border: '1px solid #E2E8F0',
+                          background: '#FFFFFF',
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <span>{sc.name}</span>
+                            {sc.isPartner && (
+                              <span style={{ fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', background: '#DCFCE7', color: '#15803D' }}>
+                                ✓ Partner
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
+                            {sc.city}, {sc.state} &bull; {sc.phone || 'Phone not listed'}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                          {ph.length >= 10 ? (
+                            <a
+                              href={`tel:+91${ph}`}
+                              className="btn btn-sm btn-primary"
+                              style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                            >
+                              <CrmIcon name="phone" size={13} color="#FFFFFF" /> Call
+                            </a>
+                          ) : (
+                            <span style={{ fontSize: '11px', color: '#94A3B8' }}>No Phone</span>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-success"
+                            onClick={() => {
+                              setShowCallSchoolModal(false);
+                              handleOpenSchoolWaModal(sc);
+                            }}
+                          >
+                            WhatsApp
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* WhatsApp School Modal — Send Parent & Student Details to School */}
+        {showSchoolWaModal && (() => {
+          const candidates = getCandidateSchoolsForAction();
+          return (
+            <div
+              className="modal-overlay"
+              style={{ zIndex: 2350, backgroundColor: 'rgba(15, 23, 42, 0.7)' }}
+              onClick={() => setShowSchoolWaModal(false)}
+            >
+              <div
+                className="modal-content"
+                onClick={(e) => e.stopPropagation()}
+                style={{ maxWidth: '580px', width: '95vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: '14px' }}
+              >
+                <div className="modal-header" style={{ flexShrink: 0 }}>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                      <CrmIcon name="whatsapp" size={17} color="#16A34A" />
+                      WhatsApp School — Send Parent &amp; Student Details
+                    </h3>
+                    <span style={{ fontSize: '12px', color: '#64748B' }}>
+                      Share {lead.studentName}&apos;s full admission inquiry directly with the selected school
+                    </span>
+                  </div>
+                  <button type="button" className="btn btn-sm btn-outline" onClick={() => setShowSchoolWaModal(false)}>
+                    <CrmIcon name="x" size={16} />
+                  </button>
+                </div>
+
+                <div className="modal-body" style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: '12px', fontWeight: 700 }}>Select School *</label>
+                    <select
+                      className="form-control"
+                      value={schoolWaTargetId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setSchoolWaTargetId(nextId);
+                        const found = candidates.find((s) => String(s.id || s._id || s.name) === nextId);
+                        if (found) {
+                          setSchoolWaPhone(String(found.phone || '').trim());
+                          setSchoolWaMessage(buildSchoolLeadReferralMessage(found));
+                        }
+                      }}
+                    >
+                      {candidates.map((sc) => (
+                        <option key={sc.id || sc.name} value={String(sc.id || sc._id || sc.name)}>
+                          {sc.isPartner ? '✓ [Partner] ' : ''}{sc.name} ({sc.city}, {sc.state})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: '12px', fontWeight: 700 }}>
+                      School Admissions WhatsApp / Phone Number *
+                    </label>
+                    <input
+                      type="text"
+                      className="form-control"
+                      placeholder="e.g. +91 9876543210"
+                      value={schoolWaPhone}
+                      onChange={(e) => setSchoolWaPhone(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: '12px', fontWeight: 700 }}>
+                      Parent &amp; Student Details Message (Editable)
+                    </label>
+                    <textarea
+                      rows={11}
+                      className="form-control"
+                      style={{ fontSize: '12.5px', lineHeight: 1.5, background: '#F0FDF4', borderColor: '#BBF7D0' }}
+                      value={schoolWaMessage}
+                      onChange={(e) => setSchoolWaMessage(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="modal-footer" style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    onClick={() => {
+                      navigator.clipboard.writeText(schoolWaMessage);
+                      onShowToast('School referral message copied!', 'success');
+                    }}
+                  >
+                    Copy Message
+                  </button>
+                  <div style={{ display: 'flex', gap: '8px' }}>
+                    <button type="button" className="btn btn-sm btn-outline" onClick={() => setShowSchoolWaModal(false)}>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={sendingSchoolWa}
+                      onClick={handleSendLeadToSchool}
+                      className="btn btn-sm btn-success"
+                      style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                    >
+                      <CrmIcon name="whatsapp" size={14} color="#FFFFFF" />
+                      {sendingSchoolWa ? 'Sending...' : 'Send Lead Details to School'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Call Logging Modal Dialog */}
         {showCallModal && (
           <div
@@ -2352,28 +2794,50 @@ export default function LeadReportModal({
                 <CrmIcon name="phone-call" size={16} color="#DC2626" /> Log Parent Call ({lead.studentName})
               </div>
               <form onSubmit={handleLogCallAction} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    background: recordedCallSeconds >= 30 ? '#F0FDF4' : '#FEF2F2',
+                    border: `1.5px solid ${recordedCallSeconds >= 30 ? '#86EFAC' : '#FCA5A5'}`,
+                    color: recordedCallSeconds >= 30 ? '#166534' : '#991B1B',
+                  }}
+                >
+                  {recordedCallSeconds >= 30 ? (
+                    <>✅ Valid Call Duration: {callDuration} (30s+ — Call Outcome unlocked)</>
+                  ) : (
+                    <>⚠️ Call duration was only {callDuration}. Minimum 30 seconds talk time is required to select Call Outcome. Lead stays in Fresher Lead!</>
+                  )}
+                </div>
                 <div>
                   <label style={{ fontSize: '11px', fontWeight: 700 }}>Call Outcome *</label>
                   <select
                     className="form-control"
                     value={callOutcome}
                     onChange={(e) => setCallOutcome(e.target.value)}
+                    disabled={recordedCallSeconds < 30}
+                    style={recordedCallSeconds < 30 ? { backgroundColor: '#F1F5F9', cursor: 'not-allowed', opacity: 0.7 } : undefined}
                   >
                     <option value="Connected - Interested">Connected - Interested</option>
-                    <option value="Connected - Needs Callback">Connected - Needs Callback</option>
-                    <option value="Ringing / No Answer">Ringing / No Answer</option>
-                    <option value="Switched Off / Not Reachable">Switched Off / Not Reachable</option>
-                    <option value="Call Busy">Call Busy</option>
+                    <option value="Connected - Parent Busy / Not Free Today (Move to Today's Follow-up)">
+                      Connected - Parent Busy / Not Free Today (Move to Today&apos;s Follow-up)
+                    </option>
+                    <option value="Connected - Needs Callback (Move to Today's Follow-up)">
+                      Connected - Needs Callback (Move to Today&apos;s Follow-up)
+                    </option>
                     <option value="Not Interested">Not Interested</option>
                     <option value="Wrong Number">Wrong Number</option>
                   </select>
                 </div>
                 <div>
-                  <label style={{ fontSize: '11px', fontWeight: 700 }}>Duration (mm:ss)</label>
+                  <label style={{ fontSize: '11px', fontWeight: 700 }}>Recorded Call Duration (auto-tracked)</label>
                   <input
                     className="form-control"
                     value={callDuration}
-                    onChange={(e) => setCallDuration(e.target.value)}
+                    readOnly
+                    style={{ backgroundColor: '#F8FAFC', fontFamily: 'monospace', fontWeight: 700 }}
                   />
                 </div>
                 <div>
@@ -2394,8 +2858,13 @@ export default function LeadReportModal({
                   >
                     Cancel
                   </button>
-                  <button type="submit" disabled={savingCall} className="btn btn-sm btn-primary">
-                    {savingCall ? 'Saving...' : 'Save Call to History'}
+                  <button
+                    type="submit"
+                    disabled={savingCall || recordedCallSeconds < 30}
+                    className="btn btn-sm btn-primary"
+                    style={recordedCallSeconds < 30 ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+                  >
+                    {savingCall ? 'Saving...' : recordedCallSeconds < 30 ? 'Talk ≥ 30s to Save' : 'Save Call to History'}
                   </button>
                 </div>
               </form>

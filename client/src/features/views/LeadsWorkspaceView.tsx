@@ -27,9 +27,24 @@ export function LeadsView({
   const { user } = useAuthStore();
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
   const [statusFilter, setStatusFilter] = useState<
-    'all' | 'active' | 'expired' | 'suspended' | 'reopened' | 'merged'
-  >('all');
+    'all' | 'fresher' | 'today' | 'new' | 'old' | 'followups' | 'active' | 'expired' | 'suspended' | 'reopened' | 'merged'
+  >(() => {
+    try {
+      const pending = sessionStorage.getItem('crm_leads_filter');
+      if (pending && ['fresher', 'today', 'new', 'old', 'followups', 'all', 'active'].includes(pending)) {
+        sessionStorage.removeItem('crm_leads_filter');
+        return pending as any;
+      }
+    } catch {}
+    return 'all';
+  });
   const [searchTerm, setSearchTerm] = useState('');
+  const [freshSubFilter, setFreshSubFilter] = useState<'all' | 'new' | 'yesterday' | 'old'>('all');
+  const [freshHoverOpen, setFreshHoverOpen] = useState(false);
+  const [followUpSubFilter, setFollowUpSubFilter] = useState<'all' | 'lead' | 'visit' | 'fees' | 'feedback'>('all');
+  const [followUpHoverOpen, setFollowUpHoverOpen] = useState(false);
+  const [feedbackCallLogs, setFeedbackCallLogs] = useState<any[]>([]);
+  const [loadingFeedbackLogs, setLoadingFeedbackLogs] = useState(false);
   const [filteredBucketLeads, setFilteredBucketLeads] = useState<any[] | null>(null);
   const [selectedLead, setSelectedLead] = useState<any | null>(null);
   const [editingLead, setEditingLead] = useState<any | null>(null);
@@ -59,6 +74,7 @@ export function LeadsView({
   const [activeCallLead, setActiveCallLead] = useState<{ lead: any; startedAt: number } | null>(null);
   const [activeCallSec, setActiveCallSec] = useState(0);
   const [callFeedbackLead, setCallFeedbackLead] = useState<any | null>(null);
+  const [callFbDurationSec, setCallFbDurationSec] = useState<number>(0);
   const [callFbOutcome, setCallFbOutcome] = useState('Connected - Interested');
   const [callFbNotes, setCallFbNotes] = useState('');
   const [callFbGenuine, setCallFbGenuine] = useState(true);
@@ -76,26 +92,42 @@ export function LeadsView({
   const handleSubmitCallFeedback = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!callFeedbackLead) return;
+    if (callFbDurationSec < 30) {
+      onShowToast(
+        `Call was only ${callFbDurationSec}s. Minimum 30 seconds talk time is required to submit Call Outcome — lead stays in Fresher Lead.`,
+        'warning',
+      );
+      return;
+    }
     if (!callFbNotes.trim()) {
       onShowToast('Please write call feedback notes before submitting.', 'warning');
       return;
     }
     setSavingCallFb(true);
     try {
+      const isMoveToFollowUp =
+        callFbOutcome.toLowerCase().includes('not free today') ||
+        callFbOutcome.toLowerCase().includes('callback') ||
+        callFbOutcome.toLowerCase().includes('busy');
       await apiCall('/calls/log', 'POST', {
         lead_id: callFeedbackLead.id,
         outcome: callFbOutcome,
+        duration_seconds: callFbDurationSec,
         isGenuine: callFbGenuine,
         budgetMax: callFbBudget ? Number(callFbBudget) : undefined,
         notes: callFbNotes.trim(),
+        ...(isMoveToFollowUp ? { nextFollowUpAt: new Date().toISOString() } : {}),
       });
       onShowToast(
-        callFbGenuine
-          ? `Call feedback saved & forwarded to Manager for Genuine review (${callFeedbackLead.studentName})!`
-          : `Call feedback logged for ${callFeedbackLead.studentName}.`,
+        isMoveToFollowUp
+          ? `Lead moved to Today's Follow-up (${callFeedbackLead.studentName})!`
+          : callFbGenuine
+            ? `Call feedback saved & forwarded to Manager for Genuine review (${callFeedbackLead.studentName})!`
+            : `Call feedback logged for ${callFeedbackLead.studentName}.`,
         'success'
       );
       setCallFeedbackLead(null);
+      setCallFbDurationSec(0);
       setCallFbNotes('');
       setCallFbBudget('');
       onRefresh();
@@ -175,6 +207,21 @@ export function LeadsView({
     }
   };
 
+  // Listen for filter selection from Manager Dashboard "Today's Work" dropdown
+  useEffect(() => {
+    const onLeadsFilter = (e: Event) => {
+      const f = (e as CustomEvent)?.detail;
+      if (f && ['fresher', 'today', 'new', 'old', 'followups', 'all', 'active'].includes(f)) {
+        setStatusFilter(f);
+        try {
+          sessionStorage.removeItem('crm_leads_filter');
+        } catch {}
+      }
+    };
+    window.addEventListener('crm-leads-filter', onLeadsFilter);
+    return () => window.removeEventListener('crm-leads-filter', onLeadsFilter);
+  }, []);
+
   // Fetch server-scoped bucket for expired/suspended/reopened tabs
   useEffect(() => {
     if (statusFilter === 'expired' || statusFilter === 'suspended' || statusFilter === 'reopened') {
@@ -190,9 +237,138 @@ export function LeadsView({
   }, [statusFilter, leads]);
 
   const baseList = filteredBucketLeads ?? leads;
+  const startOfTodayMs = useMemo(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  }, []);
+  const startOfYesterdayMs = startOfTodayMs - 24 * 60 * 60 * 1000;
+
+  const getFresherAgeInfo = (l: any) => {
+    const createdMs = l.createdAt ? new Date(l.createdAt).getTime() : 0;
+    if (createdMs >= startOfTodayMs) {
+      return { label: 'New Lead', bg: '#DBEAFE', color: '#1D4ED8', border: '#BFDBFE', bucket: 'new' as const };
+    }
+    if (createdMs >= startOfYesterdayMs) {
+      return { label: 'Yesterday Lead', bg: '#FEF3C7', color: '#B45309', border: '#FDE68A', bucket: 'yesterday' as const };
+    }
+    return { label: 'Old Lead', bg: '#FEE2E2', color: '#B91C1C', border: '#FECACA', bucket: 'old' as const };
+  };
+
+  const isTodaysWorkView = statusFilter === 'fresher' || statusFilter === 'followups';
+
+  useEffect(() => {
+    if (!isTodaysWorkView) return;
+    setLoadingFeedbackLogs(true);
+    apiCall('/calls/todays-call-report')
+      .then((res) => {
+        const data = res?.data || res || {};
+        setFeedbackCallLogs(Array.isArray(data.calls) ? data.calls : []);
+      })
+      .catch(() => {})
+      .finally(() => setLoadingFeedbackLogs(false));
+  }, [isTodaysWorkView, leads]);
+
+  const fresherCounts = useMemo(() => {
+    let todayCount = 0;
+    let yesterdayCount = 0;
+    let oldCount = 0;
+    leads.forEach((l: any) => {
+      const st = String(l.status || '').toLowerCase();
+      if (st === 'new' || st === 'new_lead') {
+        const info = getFresherAgeInfo(l);
+        if (info.bucket === 'new') todayCount++;
+        else if (info.bucket === 'yesterday') yesterdayCount++;
+        else oldCount++;
+      }
+    });
+    return { total: todayCount + yesterdayCount + oldCount, todayCount, yesterdayCount, oldCount };
+  }, [leads, startOfTodayMs]);
+
+  const isLeadCallFollowUp = (l: any) => {
+    const st = String(l.status || l.stage || '').toLowerCase();
+    if (st === 'merged' || st === 'expired' || st === 'suspended') return false;
+    const lastOut = String(l.lastCallOutcome || '').toLowerCase();
+    return (
+      st === 'follow_up' ||
+      st.includes('follow') ||
+      st.includes('callback') ||
+      lastOut === 'callback_later' ||
+      lastOut === 'busy' ||
+      Boolean(l.nextFollowUpAt)
+    );
+  };
+
+  const isLeadSchoolVisit = (l: any) => {
+    const st = String(l.status || l.stage || '').toLowerCase();
+    if (st === 'merged' || st === 'expired' || st === 'suspended') return false;
+    return (
+      st.includes('visit') ||
+      st.includes('tour') ||
+      (Array.isArray(l.tours) && l.tours.length > 0) ||
+      (Array.isArray(l.schoolTours) && l.schoolTours.length > 0) ||
+      Number(l._count?.tours || l._count?.schoolTours || 0) > 0
+    );
+  };
+
+  const isLeadFeesRecord = (l: any) => {
+    const st = String(l.status || l.stage || '').toLowerCase();
+    if (st === 'merged' || st === 'expired' || st === 'suspended') return false;
+    return (
+      st.includes('fee') ||
+      st.includes('admit') ||
+      st.includes('enroll') ||
+      st.includes('payment') ||
+      st.includes('installment') ||
+      (Array.isArray(l.admissions) && l.admissions.length > 0) ||
+      Number(l._count?.admissions || 0) > 0
+    );
+  };
+
+  const followUpCounts = useMemo(() => {
+    let leadCount = 0;
+    let visitCount = 0;
+    let feesCount = 0;
+    let total = 0;
+    leads.forEach((l: any) => {
+      const isCall = isLeadCallFollowUp(l);
+      const isVisit = isLeadSchoolVisit(l);
+      const isFees = isLeadFeesRecord(l);
+      if (isCall) leadCount++;
+      if (isVisit) visitCount++;
+      if (isFees) feesCount++;
+      if (isCall || isVisit || isFees) total++;
+    });
+    const feedbackCount = feedbackCallLogs.length;
+    return { total: total + feedbackCount, leadCount, visitCount, feesCount, feedbackCount };
+  }, [leads, feedbackCallLogs]);
+
   const displayLeads = useMemo(() => {
     return baseList.filter((l: any) => {
       const st = String(l.status || '').toLowerCase();
+      const createdMs = l.createdAt ? new Date(l.createdAt).getTime() : 0;
+      if (statusFilter === 'fresher') {
+        if (!(st === 'new' || st === 'new_lead')) return false;
+        if (freshSubFilter !== 'all') {
+          const age = getFresherAgeInfo(l);
+          if (age.bucket !== freshSubFilter) return false;
+        }
+      }
+      if (statusFilter === 'today' && !(createdMs >= startOfTodayMs)) return false;
+      if (statusFilter === 'new' && !(st === 'new' || st === 'new_lead')) return false;
+      if (statusFilter === 'old' && !(createdMs > 0 && createdMs < startOfTodayMs)) return false;
+      if (statusFilter === 'followups') {
+        if (st === 'merged' || st === 'expired' || st === 'suspended') return false;
+        if (followUpSubFilter === 'lead' && !isLeadCallFollowUp(l)) return false;
+        if (followUpSubFilter === 'visit' && !isLeadSchoolVisit(l)) return false;
+        if (followUpSubFilter === 'fees' && !isLeadFeesRecord(l)) return false;
+        if (
+          followUpSubFilter === 'all' &&
+          !(isLeadCallFollowUp(l) || isLeadSchoolVisit(l) || isLeadFeesRecord(l))
+        ) {
+          return false;
+        }
+      }
       if (statusFilter === 'active' && (st === 'merged' || st === 'expired' || st === 'suspended')) {
         return false;
       }
@@ -207,7 +383,7 @@ export function LeadsView({
         String(l.city || '').toLowerCase().includes(q)
       );
     });
-  }, [baseList, statusFilter, searchTerm]);
+  }, [baseList, statusFilter, freshSubFilter, followUpSubFilter, searchTerm]);
 
   const primaryLeadObj = leads.find((l) => l.id === mergePrimaryId);
   const secondaryLeadObj = leads.find((l) => l.id === mergeSecondaryId);
@@ -294,6 +470,449 @@ export function LeadsView({
   return (
     <div>
       <div className="card">
+        {isTodaysWorkView ? (
+          <div style={{ padding: '16px 20px 14px', borderBottom: '1px solid #F1F5F9' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '10px' }}>
+              <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
+                <CrmIcon name="calendar" size={17} color="#334155" />
+                <span>Today&apos;s Work</span>
+              </h3>
+              <input
+                type="text"
+                className="form-control"
+                style={{ maxWidth: '250px', fontSize: '12.5px', padding: '6px 12px', borderRadius: '9px', borderColor: '#E2E8F0' }}
+                placeholder="Search student, LD ID, phone..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              {/* Fresh Lead Button + Rich Hover Popover */}
+              <div
+                style={{ position: 'relative', display: 'inline-block' }}
+                onMouseEnter={() => {
+                  setFreshHoverOpen(true);
+                  setFollowUpHoverOpen(false);
+                }}
+                onMouseLeave={() => setFreshHoverOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter('fresher');
+                    setFreshSubFilter('all');
+                  }}
+                  style={{
+                    padding: '6px 15px',
+                    borderRadius: '10px',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    border: statusFilter === 'fresher' ? (freshSubFilter !== 'all' ? '1.5px solid #BFDBFE' : '1.5px solid #2563EB') : '1.5px solid #E2E8F0',
+                    background: statusFilter === 'fresher' ? (freshSubFilter !== 'all' ? '#EFF6FF' : '#2563EB') : '#FFFFFF',
+                    color: statusFilter === 'fresher' ? (freshSubFilter !== 'all' ? '#1D4ED8' : '#FFFFFF') : '#1E293B',
+                    boxShadow: statusFilter === 'fresher' && freshSubFilter === 'all' ? '0 2px 6px rgba(37, 99, 235, 0.22)' : 'none',
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  <span>Fresh Lead</span>
+                  <span style={{ fontSize: '11px', opacity: 0.85 }}>▾</span>
+                </button>
+
+                {freshHoverOpen && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      paddingTop: '8px',
+                      zIndex: 60,
+                      minWidth: '275px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        background: '#FFFFFF',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: '14px',
+                        boxShadow: '0 14px 36px rgba(15, 23, 42, 0.14)',
+                        padding: '8px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px',
+                      }}
+                    >
+                      {(
+                        [
+                          { key: 'new', label: 'New Lead (Today)', sub: 'Leads received today', count: fresherCounts.todayCount, icon: 'calendar', iconColor: '#2563EB', badgeBg: '#DBEAFE', badgeText: '#1D4ED8', activeBg: '#EFF6FF' },
+                          { key: 'yesterday', label: 'Yesterday Lead', sub: 'Pending for 1 day', count: fresherCounts.yesterdayCount, icon: 'clock', iconColor: '#D97706', badgeBg: '#FEF3C7', badgeText: '#B45309', activeBg: '#FFFBEB' },
+                          { key: 'old', label: 'Old Lead (2+ Days)', sub: 'Untouched 2+ days', count: fresherCounts.oldCount, icon: 'alert', iconColor: '#DC2626', badgeBg: '#FEE2E2', badgeText: '#B91C1C', activeBg: '#FEF2F2' },
+                        ] as const
+                      ).map((opt) => {
+                        const isSelected = statusFilter === 'fresher' && freshSubFilter === opt.key;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => {
+                              setStatusFilter('fresher');
+                              setFreshSubFilter(opt.key);
+                              setFreshHoverOpen(false);
+                            }}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '10px',
+                              width: '100%',
+                              padding: '9px 12px',
+                              borderRadius: '10px',
+                              border: 'none',
+                              background: isSelected ? opt.activeBg : 'transparent',
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                              transition: 'background 0.12s ease',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                              <CrmIcon name={opt.icon} size={17} color={opt.iconColor} />
+                              <div>
+                                <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', lineHeight: 1.2 }}>
+                                  {opt.label}
+                                </div>
+                                <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
+                                  {opt.sub}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              style={{
+                                minWidth: '24px',
+                                height: '24px',
+                                padding: '0 7px',
+                                borderRadius: '999px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontSize: '11.5px',
+                                fontWeight: 700,
+                                background: opt.badgeBg,
+                                color: opt.badgeText,
+                              }}
+                            >
+                              {opt.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      <div style={{ borderTop: '1px solid #F1F5F9', marginTop: '4px', paddingTop: '6px' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStatusFilter('fresher');
+                            setFreshSubFilter('all');
+                            setFreshHoverOpen(false);
+                          }}
+                          style={{
+                            width: '100%',
+                            background: 'transparent',
+                            border: 'none',
+                            padding: '6px 8px',
+                            fontSize: '12.5px',
+                            fontWeight: 700,
+                            color: '#2563EB',
+                            cursor: 'pointer',
+                            textAlign: 'center',
+                            borderRadius: '8px',
+                          }}
+                        >
+                          View All {fresherCounts.total} Fresh Leads →
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Removable Active Chip for Fresh Lead Sub-filter (Image 1 style) */}
+              {statusFilter === 'fresher' && freshSubFilter !== 'all' && (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ color: '#94A3B8', fontSize: '13px', fontWeight: 700 }}>→</span>
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '6px 12px',
+                      borderRadius: '10px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      background: '#EFF6FF',
+                      color: '#1D4ED8',
+                      border: '1.5px solid #BFDBFE',
+                    }}
+                  >
+                    <span>
+                      {freshSubFilter === 'new'
+                        ? 'New Lead'
+                        : freshSubFilter === 'yesterday'
+                          ? 'Yesterday Lead'
+                          : 'Old Lead'}
+                    </span>
+                    <button
+                      type="button"
+                      title="Remove filter"
+                      onClick={() => setFreshSubFilter('all')}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: '#1D4ED8',
+                        fontWeight: 800,
+                        fontSize: '13px',
+                        cursor: 'pointer',
+                        padding: '0 2px',
+                        lineHeight: 1,
+                      }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                </div>
+              )}
+
+              {/* Today's Follow-up Button + Rich Hover Popover */}
+              <div
+                style={{ position: 'relative', display: 'inline-block' }}
+                onMouseEnter={() => {
+                  setFollowUpHoverOpen(true);
+                  setFreshHoverOpen(false);
+                }}
+                onMouseLeave={() => setFollowUpHoverOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter('followups');
+                    setFollowUpSubFilter('all');
+                  }}
+                  style={{
+                    padding: '6px 15px',
+                    borderRadius: '10px',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    border: statusFilter === 'followups' ? (followUpSubFilter !== 'all' ? '1.5px solid #BFDBFE' : '1.5px solid #2563EB') : '1.5px solid #E2E8F0',
+                    background: statusFilter === 'followups' ? (followUpSubFilter !== 'all' ? '#EFF6FF' : '#2563EB') : '#FFFFFF',
+                    color: statusFilter === 'followups' ? (followUpSubFilter !== 'all' ? '#1D4ED8' : '#FFFFFF') : '#1E293B',
+                    boxShadow: statusFilter === 'followups' && followUpSubFilter === 'all' ? '0 2px 6px rgba(37, 99, 235, 0.22)' : 'none',
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  <span>Today&apos;s Follow-up</span>
+                  <span style={{ fontSize: '11px', opacity: 0.85 }}>▾</span>
+                </button>
+
+                {followUpHoverOpen && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      paddingTop: '8px',
+                      zIndex: 60,
+                      minWidth: '285px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        background: '#FFFFFF',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: '14px',
+                        boxShadow: '0 14px 36px rgba(15, 23, 42, 0.14)',
+                        padding: '8px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px',
+                      }}
+                    >
+                      {(
+                        [
+                          { key: 'lead', label: 'Lead Follow-up', sub: 'Call follow-ups & inquiries', count: followUpCounts.leadCount, icon: 'phone', iconColor: '#2563EB', badgeBg: '#DBEAFE', badgeText: '#1D4ED8', activeBg: '#EFF6FF' },
+                          { key: 'visit', label: 'School Visiting', sub: 'Scheduled campus & school visits', count: followUpCounts.visitCount, icon: 'school', iconColor: '#D97706', badgeBg: '#FEF3C7', badgeText: '#B45309', activeBg: '#FFFBEB' },
+                          { key: 'fees', label: 'Fees Record', sub: 'Installments & payment follow-ups', count: followUpCounts.feesCount, icon: 'rupee', iconColor: '#16A34A', badgeBg: '#DCFCE7', badgeText: '#15803D', activeBg: '#F0FDF4' },
+                          { key: 'feedback', label: 'Feedback and Comment', sub: 'Parent feedback & remarks', count: followUpCounts.feedbackCount, icon: 'message-square', iconColor: '#7C3AED', badgeBg: '#F3E8FF', badgeText: '#7C3AED', activeBg: '#FAF5FF' },
+                        ] as const
+                      ).map((opt) => {
+                        const isSelected = statusFilter === 'followups' && followUpSubFilter === opt.key;
+                        return (
+                          <button
+                            key={opt.key}
+                            type="button"
+                            onClick={() => {
+                              setStatusFilter('followups');
+                              setFollowUpSubFilter(opt.key);
+                              setFollowUpHoverOpen(false);
+                            }}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '10px',
+                              width: '100%',
+                              padding: '9px 12px',
+                              borderRadius: '10px',
+                              border: 'none',
+                              background: isSelected ? opt.activeBg : 'transparent',
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                              transition: 'background 0.12s ease',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                              <CrmIcon name={opt.icon} size={17} color={opt.iconColor} />
+                              <div>
+                                <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', lineHeight: 1.2 }}>
+                                  {opt.label}
+                                </div>
+                                <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
+                                  {opt.sub}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              style={{
+                                minWidth: '24px',
+                                height: '24px',
+                                padding: '0 7px',
+                                borderRadius: '999px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontSize: '11.5px',
+                                fontWeight: 700,
+                                background: opt.badgeBg,
+                                color: opt.badgeText,
+                              }}
+                            >
+                              {opt.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      <div style={{ borderTop: '1px solid #F1F5F9', marginTop: '4px', paddingTop: '6px' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStatusFilter('followups');
+                            setFollowUpSubFilter('all');
+                            setFollowUpHoverOpen(false);
+                          }}
+                          style={{
+                            width: '100%',
+                            background: 'transparent',
+                            border: 'none',
+                            padding: '6px 8px',
+                            fontSize: '12.5px',
+                            fontWeight: 700,
+                            color: '#2563EB',
+                            cursor: 'pointer',
+                            textAlign: 'center',
+                            borderRadius: '8px',
+                          }}
+                        >
+                          View All {followUpCounts.total} Follow-ups →
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Removable Active Chip for Today's Follow-up Sub-filter (Image 1 style) */}
+              {statusFilter === 'followups' && followUpSubFilter !== 'all' && (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ color: '#94A3B8', fontSize: '13px', fontWeight: 700 }}>→</span>
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '6px 12px',
+                      borderRadius: '10px',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      background: '#EFF6FF',
+                      color: '#1D4ED8',
+                      border: '1.5px solid #BFDBFE',
+                    }}
+                  >
+                    <span>
+                      {followUpSubFilter === 'lead'
+                        ? 'Lead Follow-up'
+                        : followUpSubFilter === 'visit'
+                          ? 'School Visiting'
+                          : followUpSubFilter === 'fees'
+                            ? 'Fees Record'
+                            : 'Feedback and Comment'}
+                    </span>
+                    <button
+                      type="button"
+                      title="Remove filter"
+                      onClick={() => setFollowUpSubFilter('all')}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: '#1D4ED8',
+                        fontWeight: 800,
+                        fontSize: '13px',
+                        cursor: 'pointer',
+                        padding: '0 2px',
+                        lineHeight: 1,
+                      }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                </div>
+              )}
+
+              {/* Clear filters link when any sub-filter or search is active */}
+              {((statusFilter === 'fresher' && freshSubFilter !== 'all') ||
+                (statusFilter === 'followups' && followUpSubFilter !== 'all') ||
+                searchTerm.trim().length > 0) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFreshSubFilter('all');
+                    setFollowUpSubFilter('all');
+                    setSearchTerm('');
+                  }}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    color: '#64748B',
+                    fontSize: '12.5px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    padding: '4px 8px',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  × Clear filters
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+        <>
         <div className="card-header" style={{ flexWrap: 'wrap', gap: '10px' }}>
           <div>
             <h3 className="card-title"><CrmIcon name="clipboard" size={16} /> Student &amp; Parent Lead Management</h3>
@@ -375,7 +994,7 @@ export function LeadsView({
             marginBottom: '14px',
           }}
         >
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
             {(['all', 'active', 'expired', 'suspended', 'reopened', 'merged'] as const).map((tab) => (
               <button
                 key={tab}
@@ -396,8 +1015,120 @@ export function LeadsView({
             onChange={(e) => setSearchTerm(e.target.value)}
           />
         </div>
+        </>
+        )}
 
-        {viewMode === 'kanban' ? (
+        {statusFilter === 'followups' && followUpSubFilter === 'feedback' ? (
+          <div className="table-container">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Lead ID</th>
+                  <th>Student &amp; Parent</th>
+                  <th>Call Outcome &amp; Duration</th>
+                  <th>Feedback &amp; Comment</th>
+                  <th>Logged By &amp; Time</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loadingFeedbackLogs ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: '32px', color: '#64748B' }}>
+                      Loading feedback &amp; comments...
+                    </td>
+                  </tr>
+                ) : (
+                  (() => {
+                    const q = searchTerm.trim().toLowerCase();
+                    const rows = feedbackCallLogs.filter((c: any) =>
+                      !q
+                        ? true
+                        : `${c.leadNumber} ${c.studentName} ${c.parentName} ${c.mobile} ${c.notes} ${c.outcome} ${c.callerName}`
+                            .toLowerCase()
+                            .includes(q)
+                    );
+                    if (rows.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan={6} style={{ textAlign: 'center', padding: '36px', color: '#64748B' }}>
+                            No parent feedback &amp; comments recorded yet. Once a manager saves call feedback, it will appear here immediately.
+                          </td>
+                        </tr>
+                      );
+                    }
+                    return rows.map((c: any) => {
+                      const matchedLead = leads.find((l: any) => l.id === c.leadId);
+                      const mins = Math.floor((c.durationSeconds || 0) / 60);
+                      const secs = (c.durationSeconds || 0) % 60;
+                      const durStr = mins > 0 ? `${mins}m ${String(secs).padStart(2, '0')}s` : `${secs}s`;
+                      return (
+                        <tr key={c.id}>
+                          <td style={{ fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap' }}>{c.leadNumber}</td>
+                          <td>
+                            <div style={{ fontWeight: 700, color: '#0F172A', fontSize: '13px' }}>{c.studentName}</div>
+                            <div style={{ fontSize: '11.5px', color: '#64748B' }}>
+                              {c.parentName} &bull; {c.mobile}
+                            </div>
+                          </td>
+                          <td>
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                padding: '3px 9px',
+                                borderRadius: '999px',
+                                fontSize: '11.5px',
+                                fontWeight: 700,
+                                background: '#F3E8FF',
+                                color: '#7C3AED',
+                                border: '1px solid #E9D5FF',
+                                textTransform: 'capitalize',
+                              }}
+                            >
+                              {String(c.outcome || 'connected').replace(/_/g, ' ')}
+                            </span>
+                            <div style={{ fontSize: '11px', color: '#64748B', marginTop: '3px' }}>
+                              Talk Time: <strong>{durStr}</strong>
+                            </div>
+                          </td>
+                          <td style={{ maxWidth: '320px', fontSize: '12.5px', color: '#1E293B', lineHeight: 1.45 }}>
+                            {c.notes || <span style={{ color: '#94A3B8' }}>No notes written</span>}
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            <div style={{ fontWeight: 700, fontSize: '12.5px', color: '#0F172A' }}>{c.callerName}</div>
+                            <div style={{ fontSize: '11px', color: '#64748B' }}>
+                              {c.calledAt
+                                ? new Date(c.calledAt).toLocaleString('en-IN', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    hour12: true,
+                                  })
+                                : '—'}
+                            </div>
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            {matchedLead && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                onClick={() => setSelectedLead(matchedLead)}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                              >
+                                <CrmIcon name="folder-open" size={14} /> Open Dossier
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    });
+                  })()
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : viewMode === 'kanban' ? (
           <KanbanBoard
             leads={displayLeads}
             onRefresh={onRefresh}
@@ -472,9 +1203,51 @@ export function LeadsView({
                       </td>
                       <td style={{ verticalAlign: 'middle' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                          <span className="badge badge-info" style={{ textTransform: 'capitalize' }}>
-                            {l.stage || l.current_stage || 'new'}
-                          </span>
+                          {(() => {
+                            const stLower = String(l.status || l.stage || l.current_stage || 'new').toLowerCase();
+                            if (stLower === 'new' || stLower === 'new_lead') {
+                              const age = getFresherAgeInfo(l);
+                              return (
+                                <span
+                                  style={{
+                                    display: 'inline-block',
+                                    padding: '3px 9px',
+                                    borderRadius: '999px',
+                                    fontSize: '11.5px',
+                                    fontWeight: 700,
+                                    background: age.bg,
+                                    color: age.color,
+                                    border: `1px solid ${age.border}`,
+                                  }}
+                                >
+                                  {age.label}
+                                </span>
+                              );
+                            }
+                            if (stLower === 'follow_up' || stLower.includes('follow')) {
+                              return (
+                                <span
+                                  style={{
+                                    display: 'inline-block',
+                                    padding: '3px 9px',
+                                    borderRadius: '999px',
+                                    fontSize: '11.5px',
+                                    fontWeight: 700,
+                                    background: '#EDE9FE',
+                                    color: '#6D28D9',
+                                    border: '1px solid #DDD6FE',
+                                  }}
+                                >
+                                  Today&apos;s Follow-up
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="badge badge-info" style={{ textTransform: 'capitalize' }}>
+                                {l.stage || l.current_stage || l.status || 'new'}
+                              </span>
+                            );
+                          })()}
                           <button
                             type="button"
                             onClick={() => openScoreModal(l)}
@@ -1131,13 +1904,25 @@ export function LeadsView({
             maxWidth: '94vw',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 700 }}>
-            <CrmIcon name="phone" size={16} color="#4ADE80" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 700, flexWrap: 'wrap' }}>
+            <CrmIcon name="phone" size={16} color={activeCallSec >= 30 ? '#4ADE80' : '#FBBF24'} />
             <span>
               Call in progress: {activeCallLead.lead.studentName} ({activeCallLead.lead.fatherPhone || activeCallLead.lead.parentPhone || activeCallLead.lead.mobile || 'Parent'}) •{' '}
-              <span style={{ fontFamily: 'monospace', color: '#4ADE80' }}>
+              <span style={{ fontFamily: 'monospace', color: activeCallSec >= 30 ? '#4ADE80' : '#FBBF24' }}>
                 {String(Math.floor(activeCallSec / 60)).padStart(2, '0')}:{String(activeCallSec % 60).padStart(2, '0')}
               </span>
+            </span>
+            <span
+              style={{
+                fontSize: '11px',
+                padding: '2px 8px',
+                borderRadius: '999px',
+                background: activeCallSec >= 30 ? 'rgba(34,197,94,0.2)' : 'rgba(245,158,11,0.2)',
+                color: activeCallSec >= 30 ? '#86EFAC' : '#FDE68A',
+                fontWeight: 700,
+              }}
+            >
+              {activeCallSec >= 30 ? '✓ Outcome Unlocked (30s+)' : `Min 30s needed (${30 - activeCallSec}s left)`}
             </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1145,8 +1930,10 @@ export function LeadsView({
               type="button"
               onClick={() => {
                 const l = activeCallLead.lead;
+                const finalSec = Math.max(activeCallSec, Math.floor((Date.now() - activeCallLead.startedAt) / 1000));
                 setActiveCallLead(null);
                 setActiveCallSec(0);
+                setCallFbDurationSec(finalSec);
                 setCallFeedbackLead(l);
                 setCallFbOutcome('Connected - Interested');
                 setCallFbNotes('');
@@ -1224,18 +2011,52 @@ export function LeadsView({
                 className="modal-body"
                 style={{ display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto', flex: 1, minHeight: 0 }}
               >
+                <div
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: '10px',
+                    background: callFbDurationSec >= 30 ? '#F0FDF4' : '#FEF2F2',
+                    border: `1.5px solid ${callFbDurationSec >= 30 ? '#86EFAC' : '#FCA5A5'}`,
+                    color: callFbDurationSec >= 30 ? '#166534' : '#991B1B',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                  }}
+                >
+                  {callFbDurationSec >= 30 ? (
+                    <>
+                      ✅ Call Duration Recorded:{' '}
+                      <span style={{ fontFamily: 'monospace' }}>
+                        {String(Math.floor(callFbDurationSec / 60)).padStart(2, '0')}:{String(callFbDurationSec % 60).padStart(2, '0')}
+                      </span>{' '}
+                      (Valid 30s+ call — Call Outcome unlocked)
+                    </>
+                  ) : (
+                    <>
+                      ⚠️ Call duration was only{' '}
+                      <span style={{ fontFamily: 'monospace' }}>
+                        {String(Math.floor(callFbDurationSec / 60)).padStart(2, '0')}:{String(callFbDurationSec % 60).padStart(2, '0')}
+                      </span>
+                      . Minimum <strong>30 seconds</strong> talk time is required to select Call Outcome &amp; submit feedback. This lead will remain in <strong>Fresh Lead</strong>!
+                    </>
+                  )}
+                </div>
+
                 <div className="form-group" style={{ margin: 0 }}>
                   <label className="form-label">Call Outcome *</label>
                   <select
                     className="form-control"
                     value={callFbOutcome}
                     onChange={(e) => setCallFbOutcome(e.target.value)}
+                    disabled={callFbDurationSec < 30}
+                    style={callFbDurationSec < 30 ? { backgroundColor: '#F1F5F9', cursor: 'not-allowed', opacity: 0.7 } : undefined}
                   >
                     <option value="Connected - Interested">Connected - Interested</option>
-                    <option value="Connected - Needs Callback">Connected - Needs Callback</option>
-                    <option value="Ringing / No Answer">Ringing / No Answer</option>
-                    <option value="Switched Off / Not Reachable">Switched Off / Not Reachable</option>
-                    <option value="Call Busy">Call Busy</option>
+                    <option value="Connected - Parent Busy / Not Free Today (Move to Today's Follow-up)">
+                      Connected - Parent Busy / Not Free Today (Move to Today&apos;s Follow-up)
+                    </option>
+                    <option value="Connected - Needs Callback (Move to Today's Follow-up)">
+                      Connected - Needs Callback (Move to Today&apos;s Follow-up)
+                    </option>
                     <option value="Not Interested">Not Interested</option>
                     <option value="Wrong Number">Wrong Number</option>
                   </select>
@@ -1296,8 +2117,13 @@ export function LeadsView({
                 <button type="button" className="btn btn-outline" onClick={() => setCallFeedbackLead(null)}>
                   Cancel
                 </button>
-                <button type="submit" disabled={savingCallFb} className="btn btn-primary">
-                  {savingCallFb ? 'Saving...' : 'Save Feedback & Notify Manager'}
+                <button
+                  type="submit"
+                  disabled={savingCallFb || callFbDurationSec < 30}
+                  className="btn btn-primary"
+                  style={callFbDurationSec < 30 ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+                >
+                  {savingCallFb ? 'Saving...' : callFbDurationSec < 30 ? 'Talk ≥ 30s to Submit' : 'Save Feedback & Notify Manager'}
                 </button>
               </div>
             </form>

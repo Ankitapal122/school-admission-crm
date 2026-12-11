@@ -2195,59 +2195,86 @@ export default function RoleDashboard({
           {/* Manager 8 Main Tabs Quick-Access Bar (Phase 2 Specification) */}
           <div
             style={{
-              display: 'flex',
-              gap: '8px',
-              overflowX: 'auto',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 215px), 1fr))',
+              gap: '10px',
               padding: '4px 0',
-              scrollbarWidth: 'none',
             }}
           >
-            {[
-              { id: 'lead-verification', label: '1. New Leads Queue', icon: 'file-text', count: leads.filter((l: any) => l.status === 'new' || l.status === 'NEW_LEAD').length || 12, color: '#2563EB', bg: '#EFF6FF' },
-              { id: 'leads', label: '2. Duplicates (ACID)', icon: 'alert', count: 'Merge', color: '#DC2626', bg: '#FEF2F2' },
-              { id: 'ai', label: '3. Shortlisted Schools', icon: 'school', count: '8-Criteria', color: '#7C3AED', bg: '#F5F3FF' },
-              { id: 'followups', label: '4. Follow-ups Calendar', icon: 'calendar', count: 'Today', color: '#D97706', bg: '#FFFBEB' },
-              { id: 'admissions', label: '5. Admissions Pipeline', icon: 'graduation-cap', count: '12 Stages', color: '#059669', bg: '#ECFDF5' },
-              { id: 'commissions', label: '6. Commission Ledger', icon: 'rupee', count: 'Payouts', color: '#0D9488', bg: '#F0FDFA' },
-              { id: 'counsellors', label: '7. Team Performance', icon: 'users', count: '10 Jr.', color: '#4338CA', bg: '#EEF2FF' },
-              { id: 'reports', label: '8. Enterprise Reports', icon: 'bar-chart', count: 'Analytics', color: '#1E293B', bg: '#F1F5F9' },
-            ].map((tab) => (
-              <button
-                key={tab.id + tab.label}
-                type="button"
-                onClick={() => onNavigateTab(tab.id)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  background: tab.bg,
-                  border: `1.5px solid ${tab.color}33`,
-                  color: tab.color,
-                  borderRadius: '12px',
-                  padding: '9px 14px',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-                }}
-              >
-                <CrmIcon name={tab.icon} size={15} />
-                <span>{tab.label}</span>
-                <span
+            {(() => {
+              const startOfToday = new Date();
+              startOfToday.setHours(0, 0, 0, 0);
+              const todayLeadsCount = leads.filter((l: any) => {
+                const dt = l.createdAt ? new Date(l.createdAt) : null;
+                return dt && !Number.isNaN(dt.getTime()) && dt.getTime() >= startOfToday.getTime();
+              }).length;
+
+              return [
+                { id: 'today-leads', label: "Today's Work", icon: 'file-text', count: todayLeadsCount, color: '#2563EB', bg: '#EFF6FF' },
+                { id: 'todays-call', label: "Today's Call", icon: 'phone', count: 'Calls', color: '#0284C7', bg: '#F0F9FF' },
+                { id: 'ai', label: 'Shortlisted Schools', icon: 'school', count: '8-Criteria', color: '#7C3AED', bg: '#F5F3FF' },
+                { id: 'followups', label: 'Follow-ups Calendar', icon: 'calendar', count: 'Today', color: '#D97706', bg: '#FFFBEB' },
+                { id: 'admissions', label: 'Admissions Pipeline', icon: 'graduation-cap', count: '12 Stages', color: '#059669', bg: '#ECFDF5' },
+                { id: 'commissions', label: 'Commission Ledger', icon: 'rupee', count: 'Payouts', color: '#0D9488', bg: '#F0FDFA' },
+                { id: 'counsellors', label: 'Team Performance', icon: 'users', count: '10 Jr.', color: '#4338CA', bg: '#EEF2FF' },
+                { id: 'reports', label: 'Enterprise Reports', icon: 'bar-chart', count: 'Analytics', color: '#1E293B', bg: '#F1F5F9' },
+              ].map((tab) => (
+                <button
+                  key={tab.id + tab.label}
+                  type="button"
+                  onClick={() => {
+                    if (tab.id === 'today-leads') {
+                      try {
+                        sessionStorage.setItem('crm_leads_filter', 'fresher');
+                      } catch {}
+                      onNavigateTab('leads');
+                      window.dispatchEvent(new CustomEvent('crm-open-todays-work', { detail: 'fresher' }));
+                      setTimeout(() => {
+                        window.dispatchEvent(new CustomEvent('crm-leads-filter', { detail: 'fresher' }));
+                      }, 40);
+                    } else {
+                      onNavigateTab(tab.id);
+                    }
+                  }}
                   style={{
-                    background: tab.color,
-                    color: '#FFFFFF',
-                    borderRadius: '8px',
-                    padding: '1px 6px',
-                    fontSize: '10.5px',
-                    fontWeight: 800,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    width: '100%',
+                    background: tab.bg,
+                    border: `1.5px solid ${tab.color}33`,
+                    color: tab.color,
+                    borderRadius: '12px',
+                    padding: '10px 12px',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    minWidth: 0,
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
                   }}
                 >
-                  {tab.count}
-                </span>
-              </button>
-            ))}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+                    <CrmIcon name={tab.icon} size={15} />
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tab.label}</span>
+                  </span>
+                  <span
+                    style={{
+                      background: tab.color,
+                      color: '#FFFFFF',
+                      borderRadius: '8px',
+                      padding: '2px 7px',
+                      fontSize: '10.5px',
+                      fontWeight: 800,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              ));
+            })()}
           </div>
 
           {/* 2. Five Pastel KPI Cards Row */}
@@ -2492,8 +2519,21 @@ export default function RoleDashboard({
                 </span>
               </div>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                <button type="button" className="btn btn-sm btn-outline" onClick={() => onNavigateTab('leads')}>
-                  New Leads Queue
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  onClick={() => {
+                    try {
+                      sessionStorage.setItem('crm_leads_filter', 'fresher');
+                    } catch {}
+                    onNavigateTab('leads');
+                    window.dispatchEvent(new CustomEvent('crm-open-todays-work', { detail: 'fresher' }));
+                    setTimeout(() => {
+                      window.dispatchEvent(new CustomEvent('crm-leads-filter', { detail: 'fresher' }));
+                    }, 40);
+                  }}
+                >
+                  Today&apos;s Work
                 </button>
                 <button type="button" className="btn btn-sm btn-outline" onClick={() => onNavigateTab('admissions')}>
                   Admissions Pipeline

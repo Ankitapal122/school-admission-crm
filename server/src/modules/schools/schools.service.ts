@@ -17,6 +17,35 @@ export class SchoolsService {
     this.listCache.clear();
   }
 
+  async togglePartner(id: string, isPartnerInput: any, actor: any) {
+    const existing = await this.prisma.school.findFirst({
+      where: { OR: [{ id }, { schoolCode: id }], deletedAt: null },
+    });
+    if (!existing) throw new NotFoundException('School not found.');
+    const nextVal =
+      typeof isPartnerInput === 'boolean' ? isPartnerInput : !Boolean(existing.isPartner);
+    const updated = await this.prisma.school.update({
+      where: { id: existing.id },
+      data: { isPartner: nextVal },
+    });
+    this.clearCache();
+    await this.prisma.auditLog
+      .create({
+        data: {
+          userId: actor?.id,
+          userName: actor?.fullName || 'Staff',
+          userRole: normalizeCanonicalRole(actor?.role),
+          action: 'UPDATE',
+          module: 'schools',
+          entity: 'School',
+          entityId: updated.id,
+          newValue: { name: updated.name, isPartner: nextVal },
+        },
+      })
+      .catch(() => {});
+    return updated;
+  }
+
   constructor(
     private prisma: PrismaService,
     private notifications: NotificationsService,

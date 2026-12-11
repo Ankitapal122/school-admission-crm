@@ -692,6 +692,10 @@ export class CommunicationsService {
       'callback_later': 'callback_later',
       'callback later': 'callback_later',
       'connected - needs callback': 'callback_later',
+      'connected - needs callback (move to today\'s follow-up)': 'callback_later',
+      'connected - parent busy / not free today': 'callback_later',
+      'connected - parent busy / not free today (move to today\'s follow-up)': 'callback_later',
+      'parent busy / not free today': 'callback_later',
       'busy': 'busy',
       'call busy': 'busy',
       'switched_off': 'switched_off',
@@ -702,6 +706,14 @@ export class CommunicationsService {
     const validOutcomes = new Set(CALL_OUTCOMES.map((o) => o.key));
     const rawOutcome = String(body.outcome || 'interested').toLowerCase().trim();
     const outcome = outcomeMap[rawOutcome] || (validOutcomes.has(rawOutcome) ? rawOutcome : String(body.outcome || 'interested').trim());
+
+    const durationSec = Number(body.duration_seconds ?? body.durationSeconds ?? 0);
+    const enforceMinCall = body.enforce_min_duration !== false && body.enforceMinDuration !== false;
+    if (enforceMinCall && durationSec > 0 && durationSec < 30) {
+      throw new BadRequestException(
+        `Call duration was only ${durationSec}s. Minimum 30 seconds talk time is required to submit a Call Outcome. Lead stays in Fresher Lead.`,
+      );
+    }
 
     const mobile =
       normalizeIndianPhone(body.mobile || lead.parentPhone, false) || lead.parentPhone;
@@ -771,6 +783,13 @@ export class CommunicationsService {
     const parentWhom = body.parentWhom || body.parent_whom || 'Father';
     const parentName = body.parentName || body.parent_name || lead.parentName || lead.fatherName || lead.motherName || 'Parent';
 
+    const isFollowUpOutcome = outcome === 'callback_later' || outcome === 'busy';
+    const nextFollowUpDate = body.next_follow_up_at || body.nextFollowUpAt
+      ? new Date(body.next_follow_up_at || body.nextFollowUpAt)
+      : isFollowUpOutcome
+        ? now
+        : undefined;
+
     await this.prisma.lead.update({
       where: { id: lead.id },
       data: {
@@ -782,9 +801,12 @@ export class CommunicationsService {
         ...(preferredLocation ? { preferredLocation } : {}),
         ...(budgetMax ? { budgetMax, annualBudget: `₹${(budgetMax / 100000).toFixed(1)} Lakhs` } : {}),
         ...(body.recording_consent ? { dpdpConsent: true, dpdpConsentAt: now } : {}),
-        ...(lead.status === 'new' || lead.status === 'NEW_LEAD'
-          ? { status: isGenuine ? 'qualified' : 'contacted' }
-          : {}),
+        ...(nextFollowUpDate ? { nextFollowUpAt: nextFollowUpDate } : {}),
+        ...(isFollowUpOutcome
+          ? { status: 'contacted' }
+          : (lead.status === 'new' || lead.status === 'NEW_LEAD') && durationSec >= 30
+            ? { status: isGenuine ? 'qualified' : 'contacted' }
+            : {}),
       },
     });
 
@@ -851,6 +873,173 @@ export class CommunicationsService {
       include: { caller: { select: { id: true, fullName: true, role: true } } },
       orderBy: { calledAt: 'desc' },
     });
+  }
+
+  async getTodaysCallReport(actor: any, managerIdFilter?: string) {
+    const role = normalizeCanonicalRole(actor?.role);
+    const isAdmin = role === 'SUPER_ADMIN';
+
+    // Admin can view all managers or filter by a specific manager; Manager sees their own calls
+    const targetCallerId = isAdmin
+      ? managerIdFilter && managerIdFilter !== 'ALL'
+        ? managerIdFilter
+        : undefined
+      : actor.id;
+
+    const now = new Date();
+    const startOfToday = new Date(now);
+    startOfToday.setHours(0, 0, 0, 0);
+    const startOfYesterday = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000);
+
+    const [callLogs, waLogs, managers] = await Promise.all([
+      this.prisma.callLog.findMany({
+        where: targetCallerId ? { calledBy: targetCallerId } : undefined,
+        include: {
+          lead: {
+            select: {
+              id: true,
+              leadNumber: true,
+              studentName: true,
+              parentName: true,
+              fatherName: true,
+              motherName: true,
+              parentPhone: true,
+              city: true,
+              status: true,
+            },
+          },
+          caller: {
+            select: {
+              id: true,
+              fullName: true,
+              role: true,
+              email: true,
+            },
+          },
+        },
+        orderBy: { calledAt: 'desc' },
+        take: 1000,
+      }),
+      this.prisma.whatsappLog.findMany({
+        where: targetCallerId ? { sentBy: targetCallerId } : undefined,
+        include: {
+          lead: {
+            select: {
+              id: true,
+              leadNumber: true,
+              studentName: true,
+              parentName: true,
+              fatherName: true,
+              parentPhone: true,
+            },
+          },
+          sender: {
+            select: {
+              id: true,
+              fullName: true,
+              role: true,
+            },
+          },
+        },
+        orderBy: { sentAt: 'desc' },
+        take: 500,
+      }),
+      this.prisma.user.findMany({
+        where: {
+          role: { in: ['SENIOR_MANAGER', 'SUPER_ADMIN', 'manager', 'super_admin'] as any },
+          isActive: true,
+        },
+        select: { id: true, fullName: true, role: true, email: true },
+        orderBy: { fullName: 'asc' },
+      }).catch(() => []),
+    ]);
+
+    const waSentLeadIds = new Set(
+      waLogs
+        .filter((w: any) => String(w.direction || 'outbound').toLowerCase() !== 'inbound')
+        .map((w: any) => w.leadId)
+        .filter(Boolean),
+    );
+
+    const formattedCalls = callLogs.map((c: any) => {
+      const ts = new Date(c.calledAt || c.createdAt).getTime();
+      const bucket: 'today' | 'yesterday' | 'older' =
+        ts >= startOfToday.getTime()
+          ? 'today'
+          : ts >= startOfYesterday.getTime()
+            ? 'yesterday'
+            : 'older';
+      return {
+        id: c.id,
+        logId: c.logId,
+        leadId: c.leadId,
+        leadNumber: c.lead?.leadNumber || '—',
+        studentName: c.lead?.studentName || 'Unknown Lead',
+        parentName: c.lead?.fatherName || c.lead?.parentName || c.lead?.motherName || 'Parent',
+        mobile: c.recipientMobile || c.lead?.parentPhone || '—',
+        outcome: c.outcome || 'interested',
+        notes: c.notes || '',
+        durationSeconds: Number(c.durationSeconds || 0),
+        calledAt: c.calledAt || c.createdAt,
+        recordingLink: c.recordingLink || null,
+        callerId: c.calledBy,
+        callerName: c.caller?.fullName || actor?.fullName || 'Manager',
+        callerRole: c.caller?.role || 'SENIOR_MANAGER',
+        whatsappSent: waSentLeadIds.has(c.leadId),
+        bucket,
+      };
+    });
+
+    const todayCalls = formattedCalls.filter((c) => c.bucket === 'today');
+    const yesterdayCalls = formattedCalls.filter((c) => c.bucket === 'yesterday');
+    const todayTalkTimeSec = todayCalls.reduce((acc, c) => acc + c.durationSeconds, 0);
+    const yesterdayTalkTimeSec = yesterdayCalls.reduce((acc, c) => acc + c.durationSeconds, 0);
+    const avgTodayDurationSec =
+      todayCalls.length > 0 ? Math.round(todayTalkTimeSec / todayCalls.length) : 0;
+
+    const waOutboundToday = waLogs.filter((w: any) => {
+      const ts = new Date(w.sentAt || w.createdAt).getTime();
+      return (
+        ts >= startOfToday.getTime() &&
+        String(w.direction || 'outbound').toLowerCase() !== 'inbound'
+      );
+    }).length;
+
+    const uniqueParentsSet = new Set(
+      [...todayCalls, ...yesterdayCalls].map((c) => c.leadId || c.mobile).filter(Boolean),
+    );
+
+    const formattedWaLogs = waLogs
+      .filter((w: any) => String(w.direction || 'outbound').toLowerCase() !== 'inbound')
+      .slice(0, 200)
+      .map((w: any) => ({
+        id: w.id,
+        leadId: w.leadId,
+        leadNumber: w.lead?.leadNumber || '—',
+        studentName: w.lead?.studentName || 'Unknown Lead',
+        parentName: w.lead?.fatherName || w.lead?.parentName || 'Parent',
+        mobile: w.recipientMobile || w.lead?.parentPhone || '—',
+        message: w.messageText || w.notes || 'WhatsApp Message Sent',
+        sentAt: w.sentAt || w.createdAt,
+        status: w.status || 'confirmed',
+        senderName: w.sender?.fullName || 'Manager',
+      }));
+
+    return {
+      isAdmin,
+      summary: {
+        todayCallsCount: todayCalls.length,
+        yesterdayCallsCount: yesterdayCalls.length,
+        todayTalkTimeSec,
+        yesterdayTalkTimeSec,
+        avgTodayDurationSec,
+        waSentTodayCount: waOutboundToday,
+        uniqueParentsReached: uniqueParentsSet.size,
+      },
+      calls: formattedCalls,
+      whatsappLogs: formattedWaLogs,
+      managers,
+    };
   }
 
   async listPendingQueue(actor: any) {

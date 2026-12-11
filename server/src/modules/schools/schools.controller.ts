@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Patch,
   Delete,
   Body,
   Param,
@@ -69,6 +70,17 @@ export class SchoolsController {
   async createSchool(@Body() body: any, @Req() req: any) {
     const school = await this.schoolsService.create(body, req.user);
     return apiEnvelope(school, 'School created cleanly', { school });
+  }
+
+  @Roles('SUPER_ADMIN', 'SENIOR_MANAGER')
+  @Patch(':id/partner')
+  async togglePartner(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+    const school = await this.schoolsService.togglePartner(id, body?.isPartner, req.user);
+    return apiEnvelope(
+      school,
+      school.isPartner ? 'School added to Partner Schools' : 'School removed from Partner Schools',
+      { school },
+    );
   }
 
   @Roles('SUPER_ADMIN')
