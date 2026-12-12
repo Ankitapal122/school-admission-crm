@@ -44,7 +44,35 @@ export function LeadsView({
   const [followUpSubFilter, setFollowUpSubFilter] = useState<'all' | 'lead' | 'visit' | 'fees' | 'feedback'>('all');
   const [followUpHoverOpen, setFollowUpHoverOpen] = useState(false);
   const [feedbackCallLogs, setFeedbackCallLogs] = useState<any[]>([]);
+  const [reportManagers, setReportManagers] = useState<any[]>([]);
+  const [selectedManagerFilter, setSelectedManagerFilter] = useState<string>('ALL');
+  const [adminWorkTab, setAdminWorkTab] = useState<'all' | 'fresher' | 'followups' | 'submissions' | 'unanswered' | 'logs'>('all');
+  const [reassignLead, setReassignLead] = useState<any | null>(null);
+  const [reassignTargetMgrId, setReassignTargetMgrId] = useState<string>('');
+  const [savingReassign, setSavingReassign] = useState(false);
   const [loadingFeedbackLogs, setLoadingFeedbackLogs] = useState(false);
+  const isAdminUser = hasRole(user?.role, 'SUPER_ADMIN');
+
+  const handleConfirmReassignManager = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reassignLead || !reassignTargetMgrId) return;
+    setSavingReassign(true);
+    try {
+      await apiCall(`/leads/${reassignLead.id}`, 'PUT', {
+        version: reassignLead.version ?? 1,
+        assignedManagerId: reassignTargetMgrId,
+      });
+      const mgrObj = allManagersList.find((m) => m.id === reassignTargetMgrId);
+      onShowToast(`Lead ${reassignLead.leadNumber || reassignLead.studentName} re-assigned to ${mgrObj?.fullName || 'Manager'}!`, 'success');
+      setReassignLead(null);
+      setReassignTargetMgrId('');
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to re-assign manager.', 'danger');
+    } finally {
+      setSavingReassign(false);
+    }
+  };
   const [filteredBucketLeads, setFilteredBucketLeads] = useState<any[] | null>(null);
   const [selectedLead, setSelectedLead] = useState<any | null>(null);
   const [editingLead, setEditingLead] = useState<any | null>(null);
@@ -264,16 +292,114 @@ export function LeadsView({
       .then((res) => {
         const data = res?.data || res || {};
         setFeedbackCallLogs(Array.isArray(data.calls) ? data.calls : []);
+        if (Array.isArray(data.managers)) setReportManagers(data.managers);
       })
       .catch(() => {})
       .finally(() => setLoadingFeedbackLogs(false));
   }, [isTodaysWorkView, leads]);
 
+  const allManagersList = useMemo(() => {
+    const map = new Map<string, { id: string; fullName: string; role?: string }>();
+    reportManagers.forEach((m: any) => {
+      if (m?.id && !String(m.role || '').toUpperCase().includes('ADMIN')) {
+        map.set(m.id, { id: m.id, fullName: m.fullName || 'Manager', role: m.role });
+      }
+    });
+    users.forEach((u: any) => {
+      const r = String(u?.role || '').toUpperCase();
+      if (u?.id && (r.includes('MANAGER') || r === 'SR_COUNSELLOR') && !r.includes('ADMIN')) {
+        if (!map.has(u.id)) map.set(u.id, { id: u.id, fullName: u.fullName || u.name || 'Manager', role: u.role });
+      }
+    });
+    leads.forEach((l: any) => {
+      const mid = l.assignedManagerId || l.assignedManager?.id;
+      const mname = l.assignedManager?.fullName || l.assignedManagerName;
+      if (mid && mname && !map.has(mid)) {
+        map.set(mid, { id: mid, fullName: mname });
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => a.fullName.localeCompare(b.fullName));
+  }, [reportManagers, users, leads]);
+
+  const leadMatchesManager = (l: any, mgrId: string) => {
+    if (!mgrId || mgrId === 'ALL') return true;
+    if (l.assignedManagerId === mgrId || l.assignedManager?.id === mgrId) return true;
+    // Also match if this manager called this lead
+    return feedbackCallLogs.some((c: any) => c.leadId === l.id && c.callerId === mgrId);
+  };
+
+  const scopedLeadsForCounts = useMemo(() => {
+    if (!isAdminUser || selectedManagerFilter === 'ALL') return leads;
+    return leads.filter((l: any) => leadMatchesManager(l, selectedManagerFilter));
+  }, [leads, isAdminUser, selectedManagerFilter, feedbackCallLogs]);
+
+  const isLeadUnansweredFresh = (l: any) => {
+    const st = String(l.status || '').toLowerCase();
+    const isFresh = st === 'new' || st === 'new_lead';
+    const lastOut = String(l.lastCallOutcome || '').toLowerCase();
+    const leadCalls = feedbackCallLogs.filter((c: any) => c.leadId === l.id);
+    const hasShortOrMissedCall =
+      lastOut === 'not_picked' ||
+      lastOut === 'switched_off' ||
+      lastOut === 'busy' ||
+      leadCalls.some((c: any) => Number(c.durationSeconds || 0) < 30 || ['not_picked', 'switched_off', 'busy'].includes(String(c.outcome || '').toLowerCase()));
+    return isFresh && hasShortOrMissedCall;
+  };
+
+  const managerWorkSummary = useMemo(() => {
+    if (!isAdminUser) return [];
+    return allManagersList.map((m) => {
+      const mLeads = leads.filter((l: any) => leadMatchesManager(l, m.id));
+      const freshCount = mLeads.filter((l: any) => {
+        const st = String(l.status || '').toLowerCase();
+        return st === 'new' || st === 'new_lead';
+      }).length;
+      const workedCount = mLeads.filter((l: any) => {
+        const st = String(l.status || '').toLowerCase();
+        return st !== 'new' && st !== 'new_lead' && st !== 'merged' && st !== 'expired' && st !== 'suspended';
+      }).length;
+      const unansweredCount = mLeads.filter((l: any) => isLeadUnansweredFresh(l)).length;
+      const callsToday = feedbackCallLogs.filter((c: any) => c.callerId === m.id && c.bucket === 'today').length;
+      return { ...m, totalLeads: mLeads.length, freshCount, workedCount, unansweredCount, callsToday };
+    });
+  }, [isAdminUser, allManagersList, leads, feedbackCallLogs]);
+
+  const adminLiveActivityItems = useMemo(() => {
+    if (!isAdminUser) return [];
+    const items: Array<{ ts: number; timeStr: string; text: string }> = [];
+    feedbackCallLogs.slice(0, 15).forEach((c: any) => {
+      const ts = c.calledAt ? new Date(c.calledAt).getTime() : 0;
+      const timeStr = ts
+        ? new Date(ts).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
+        : '';
+      const isShort = Number(c.durationSeconds || 0) < 30 || ['not_picked', 'switched_off'].includes(String(c.outcome || '').toLowerCase());
+      items.push({
+        ts,
+        timeStr,
+        text: `${c.callerName} called ${c.studentName || c.leadNumber} → ${isShort ? 'Unanswered (Kept as Fresh Lead)' : 'Spoken (Moved to Worked)'}`,
+      });
+    });
+    leads.slice(0, 10).forEach((l: any) => {
+      const ts = l.createdAt ? new Date(l.createdAt).getTime() : 0;
+      const timeStr = ts
+        ? new Date(ts).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
+        : '';
+      const byName = l.assignedCounsellor?.fullName || l.createdByName || 'Counsellor';
+      const mgrName = l.assignedManager?.fullName || allManagersList.find((m) => m.id === l.assignedManagerId)?.fullName || 'Manager';
+      items.push({
+        ts,
+        timeStr,
+        text: `${byName} submitted ${l.studentName} → Assigned to ${mgrName} (Notification Sent)`,
+      });
+    });
+    return items.sort((a, b) => b.ts - a.ts).slice(0, 15);
+  }, [isAdminUser, feedbackCallLogs, leads, allManagersList]);
+
   const fresherCounts = useMemo(() => {
     let todayCount = 0;
     let yesterdayCount = 0;
     let oldCount = 0;
-    leads.forEach((l: any) => {
+    scopedLeadsForCounts.forEach((l: any) => {
       const st = String(l.status || '').toLowerCase();
       if (st === 'new' || st === 'new_lead') {
         const info = getFresherAgeInfo(l);
@@ -283,7 +409,7 @@ export function LeadsView({
       }
     });
     return { total: todayCount + yesterdayCount + oldCount, todayCount, yesterdayCount, oldCount };
-  }, [leads, startOfTodayMs]);
+  }, [scopedLeadsForCounts, startOfTodayMs]);
 
   const isLeadCallFollowUp = (l: any) => {
     const st = String(l.status || l.stage || '').toLowerCase();
@@ -330,7 +456,7 @@ export function LeadsView({
     let visitCount = 0;
     let feesCount = 0;
     let total = 0;
-    leads.forEach((l: any) => {
+    scopedLeadsForCounts.forEach((l: any) => {
       const isCall = isLeadCallFollowUp(l);
       const isVisit = isLeadSchoolVisit(l);
       const isFees = isLeadFeesRecord(l);
@@ -339,40 +465,71 @@ export function LeadsView({
       if (isFees) feesCount++;
       if (isCall || isVisit || isFees) total++;
     });
-    const feedbackCount = feedbackCallLogs.length;
+    const scopedFeedback =
+      isAdminUser && selectedManagerFilter !== 'ALL'
+        ? feedbackCallLogs.filter((c: any) => c.callerId === selectedManagerFilter)
+        : feedbackCallLogs;
+    const feedbackCount = scopedFeedback.length;
     return { total: total + feedbackCount, leadCount, visitCount, feesCount, feedbackCount };
-  }, [leads, feedbackCallLogs]);
+  }, [scopedLeadsForCounts, feedbackCallLogs, isAdminUser, selectedManagerFilter]);
 
   const displayLeads = useMemo(() => {
     return baseList.filter((l: any) => {
+      if (isTodaysWorkView && isAdminUser && selectedManagerFilter !== 'ALL') {
+        if (!leadMatchesManager(l, selectedManagerFilter)) return false;
+      }
       const st = String(l.status || '').toLowerCase();
       const createdMs = l.createdAt ? new Date(l.createdAt).getTime() : 0;
-      if (statusFilter === 'fresher') {
-        if (!(st === 'new' || st === 'new_lead')) return false;
-        if (freshSubFilter !== 'all') {
-          const age = getFresherAgeInfo(l);
-          if (age.bucket !== freshSubFilter) return false;
+
+      if (isTodaysWorkView && isAdminUser) {
+        if (adminWorkTab === 'all') {
+          if (st === 'merged' || st === 'expired' || st === 'suspended') return false;
+        } else if (adminWorkTab === 'fresher') {
+          if (!(st === 'new' || st === 'new_lead')) return false;
+          if (freshSubFilter !== 'all') {
+            const age = getFresherAgeInfo(l);
+            if (age.bucket !== freshSubFilter) return false;
+          }
+        } else if (adminWorkTab === 'followups') {
+          if (st === 'merged' || st === 'expired' || st === 'suspended') return false;
+          if (followUpSubFilter === 'lead' && !isLeadCallFollowUp(l)) return false;
+          if (followUpSubFilter === 'visit' && !isLeadSchoolVisit(l)) return false;
+          if (followUpSubFilter === 'fees' && !isLeadFeesRecord(l)) return false;
+          if (followUpSubFilter === 'all' && !(isLeadCallFollowUp(l) || isLeadSchoolVisit(l) || isLeadFeesRecord(l))) return false;
+        } else if (adminWorkTab === 'submissions') {
+          if (st === 'merged' || st === 'expired' || st === 'suspended') return false;
+          if (String(l.source || '').toLowerCase() === 'whatsapp_unknown') return false;
+        } else if (adminWorkTab === 'unanswered') {
+          if (!isLeadUnansweredFresh(l)) return false;
         }
-      }
-      if (statusFilter === 'today' && !(createdMs >= startOfTodayMs)) return false;
-      if (statusFilter === 'new' && !(st === 'new' || st === 'new_lead')) return false;
-      if (statusFilter === 'old' && !(createdMs > 0 && createdMs < startOfTodayMs)) return false;
-      if (statusFilter === 'followups') {
-        if (st === 'merged' || st === 'expired' || st === 'suspended') return false;
-        if (followUpSubFilter === 'lead' && !isLeadCallFollowUp(l)) return false;
-        if (followUpSubFilter === 'visit' && !isLeadSchoolVisit(l)) return false;
-        if (followUpSubFilter === 'fees' && !isLeadFeesRecord(l)) return false;
-        if (
-          followUpSubFilter === 'all' &&
-          !(isLeadCallFollowUp(l) || isLeadSchoolVisit(l) || isLeadFeesRecord(l))
-        ) {
+      } else {
+        if (statusFilter === 'fresher') {
+          if (!(st === 'new' || st === 'new_lead')) return false;
+          if (freshSubFilter !== 'all') {
+            const age = getFresherAgeInfo(l);
+            if (age.bucket !== freshSubFilter) return false;
+          }
+        }
+        if (statusFilter === 'today' && !(createdMs >= startOfTodayMs)) return false;
+        if (statusFilter === 'new' && !(st === 'new' || st === 'new_lead')) return false;
+        if (statusFilter === 'old' && !(createdMs > 0 && createdMs < startOfTodayMs)) return false;
+        if (statusFilter === 'followups') {
+          if (st === 'merged' || st === 'expired' || st === 'suspended') return false;
+          if (followUpSubFilter === 'lead' && !isLeadCallFollowUp(l)) return false;
+          if (followUpSubFilter === 'visit' && !isLeadSchoolVisit(l)) return false;
+          if (followUpSubFilter === 'fees' && !isLeadFeesRecord(l)) return false;
+          if (
+            followUpSubFilter === 'all' &&
+            !(isLeadCallFollowUp(l) || isLeadSchoolVisit(l) || isLeadFeesRecord(l))
+          ) {
+            return false;
+          }
+        }
+        if (statusFilter === 'active' && (st === 'merged' || st === 'expired' || st === 'suspended')) {
           return false;
         }
+        if (statusFilter === 'merged' && st !== 'merged') return false;
       }
-      if (statusFilter === 'active' && (st === 'merged' || st === 'expired' || st === 'suspended')) {
-        return false;
-      }
-      if (statusFilter === 'merged' && st !== 'merged') return false;
       if (!searchTerm.trim()) return true;
       const q = searchTerm.toLowerCase();
       return (
@@ -380,10 +537,11 @@ export function LeadsView({
         String(l.leadNumber || '').toLowerCase().includes(q) ||
         String(l.fatherPhone || l.mobile || '').toLowerCase().includes(q) ||
         String(l.fatherName || l.parentName || '').toLowerCase().includes(q) ||
+        String(l.assignedCounsellor?.fullName || '').toLowerCase().includes(q) ||
         String(l.city || '').toLowerCase().includes(q)
       );
     });
-  }, [baseList, statusFilter, freshSubFilter, followUpSubFilter, searchTerm]);
+  }, [baseList, statusFilter, freshSubFilter, followUpSubFilter, searchTerm, isTodaysWorkView, isAdminUser, selectedManagerFilter, adminWorkTab, feedbackCallLogs]);
 
   const primaryLeadObj = leads.find((l) => l.id === mergePrimaryId);
   const secondaryLeadObj = leads.find((l) => l.id === mergeSecondaryId);
@@ -470,21 +628,409 @@ export function LeadsView({
   return (
     <div>
       <div className="card">
-        {isTodaysWorkView ? (
+        {isTodaysWorkView && isAdminUser ? (
+          <div style={{ padding: '16px 20px 14px', borderBottom: '1px solid #F1F5F9' }}>
+            {/* Top Grid: Left (Title + Workflow Banner + Manager Cards) | Right (Manager Notification & Call Logs) */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 295px', gap: '14px', alignItems: 'start' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 }}>
+                <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '16.5px', fontWeight: 800, color: '#0F172A' }}>
+                  <CrmIcon name="calendar" size={18} color="#334155" />
+                  <span>Today&apos;s Work - Manager Lead &amp; Call Tracking (Admin View)</span>
+                </h3>
+
+                {/* Yellow Workflow Tracker Strip */}
+                <div
+                  style={{
+                    background: '#FEF9C3',
+                    border: '1px solid #FDE047',
+                    borderRadius: '10px',
+                    padding: '8px 12px',
+                    fontSize: '11.5px',
+                    color: '#713F12',
+                    fontWeight: 600,
+                    lineHeight: 1.4,
+                  }}
+                >
+                  🔔 <strong>Workflow Tracker:</strong> Counsellor Form Submitted → ✅ Notification Sent to Manager → 📞 Call Attempted → (If Not Spoken / No Answer: Retained as Fresh Lead with Retry)
+                </div>
+
+                {/* Manager Cards + Manager Dropdown & Search */}
+                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'stretch' }}>
+                  {/* All Managers Summary Card */}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedManagerFilter('ALL')}
+                    style={{
+                      textAlign: 'left',
+                      padding: '10px 13px',
+                      borderRadius: '11px',
+                      minWidth: '175px',
+                      cursor: 'pointer',
+                      border: selectedManagerFilter === 'ALL' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
+                      background: selectedManagerFilter === 'ALL' ? '#EFF6FF' : '#FFFFFF',
+                    }}
+                  >
+                    <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>
+                      All Managers ({leads.length} Leads)
+                    </div>
+                    <div style={{ fontSize: '11px', marginTop: '4px', display: 'flex', gap: '8px', fontWeight: 700 }}>
+                      <span style={{ color: '#16A34A' }}>{fresherCounts.total} Fresh</span>
+                      <span style={{ color: '#334155' }}>| {Math.max(0, leads.length - fresherCounts.total)} Worked</span>
+                    </div>
+                    <div style={{ fontSize: '10.5px', marginTop: '2px', display: 'flex', gap: '8px', fontWeight: 600 }}>
+                      <span style={{ color: '#DC2626' }}>
+                        {leads.filter((l: any) => isLeadUnansweredFresh(l)).length} Unanswered (Fresh)
+                      </span>
+                      <span style={{ color: '#2563EB' }}>
+                        | {feedbackCallLogs.filter((c: any) => c.bucket === 'today').length} Today
+                      </span>
+                    </div>
+                  </button>
+
+                  {/* Per-Manager Summary Cards */}
+                  {managerWorkSummary.map((m) => {
+                    const active = selectedManagerFilter === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setSelectedManagerFilter(active ? 'ALL' : m.id)}
+                        style={{
+                          textAlign: 'left',
+                          padding: '10px 13px',
+                          borderRadius: '11px',
+                          minWidth: '175px',
+                          cursor: 'pointer',
+                          border: active ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
+                          background: active ? '#EFF6FF' : '#FFFFFF',
+                        }}
+                      >
+                        <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>{m.fullName}</div>
+                        <div style={{ fontSize: '11px', marginTop: '4px', display: 'flex', gap: '8px', fontWeight: 700 }}>
+                          <span style={{ color: '#16A34A' }}>{m.freshCount} Fresh</span>
+                          <span style={{ color: '#334155' }}>| {m.workedCount} Worked</span>
+                        </div>
+                        <div style={{ fontSize: '10.5px', marginTop: '2px', display: 'flex', gap: '8px', fontWeight: 600 }}>
+                          <span style={{ color: '#DC2626' }}>{m.unansweredCount} No Answer (Fresh)</span>
+                          <span style={{ color: '#2563EB' }}>| {m.callsToday} Today</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+
+                  {/* Manager Dropdown + Search stacked cleanly */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: '1 1 200px', minWidth: '195px' }}>
+                    <select
+                      className="form-control"
+                      style={{ fontSize: '12px', padding: '6px 10px', borderRadius: '8px', borderColor: '#CBD5E1', fontWeight: 600 }}
+                      value={selectedManagerFilter}
+                      onChange={(e) => setSelectedManagerFilter(e.target.value)}
+                    >
+                      <option value="ALL">Manager: All Managers ({allManagersList.length})</option>
+                      {allManagersList.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          Manager: {m.fullName}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      className="form-control"
+                      style={{ fontSize: '12px', padding: '6px 10px', borderRadius: '8px', borderColor: '#E2E8F0' }}
+                      placeholder="Search student, LD ID, phone, counsellor..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Card: Manager Notification & Call Logs (Live Activity) */}
+              <div
+                style={{
+                  background: '#FFFFFF',
+                  border: '1px solid #E2E8F0',
+                  borderRadius: '12px',
+                  padding: '11px 13px',
+                  boxShadow: '0 4px 14px rgba(15, 23, 42, 0.06)',
+                }}
+              >
+                <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>
+                  Manager Notification &amp; Call Logs
+                </div>
+                <div style={{ fontSize: '11px', color: '#64748B', marginBottom: '6px' }}>Live Activity:</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '115px', overflowY: 'auto' }}>
+                  {adminLiveActivityItems.length === 0 ? (
+                    <div style={{ fontSize: '11px', color: '#94A3B8' }}>No recent manager call activity yet.</div>
+                  ) : (
+                    adminLiveActivityItems.slice(0, 4).map((it, idx) => (
+                      <div key={idx} style={{ fontSize: '11px', color: '#334155', lineHeight: 1.35 }}>
+                        &bull; <strong>{it.timeStr}</strong> – {it.text}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* 6 Admin Filter Tabs Row (Exact Image Order) */}
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginTop: '12px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminWorkTab('all');
+                  setStatusFilter('fresher');
+                }}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '9px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: adminWorkTab === 'all' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
+                  background: adminWorkTab === 'all' ? '#2563EB' : '#FFFFFF',
+                  color: adminWorkTab === 'all' ? '#FFFFFF' : '#1E293B',
+                }}
+              >
+                All Leads ({scopedLeadsForCounts.length})
+              </button>
+
+              {/* Fresh Lead Hover Dropdown */}
+              <div
+                style={{ position: 'relative', display: 'inline-block' }}
+                onMouseEnter={() => {
+                  setFreshHoverOpen(true);
+                  setFollowUpHoverOpen(false);
+                }}
+                onMouseLeave={() => setFreshHoverOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminWorkTab('fresher');
+                    setStatusFilter('fresher');
+                    setFreshSubFilter('all');
+                  }}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '9px',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    border: adminWorkTab === 'fresher' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
+                    background: adminWorkTab === 'fresher' ? '#2563EB' : '#FFFFFF',
+                    color: adminWorkTab === 'fresher' ? '#FFFFFF' : '#1E293B',
+                  }}
+                >
+                  <span>Fresh Lead</span>
+                  <span style={{ fontSize: '11px', opacity: 0.85 }}>▾</span>
+                </button>
+                {freshHoverOpen && (
+                  <div style={{ position: 'absolute', top: '100%', left: 0, paddingTop: '8px', zIndex: 60, minWidth: '270px' }}>
+                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '14px', boxShadow: '0 14px 36px rgba(15,23,42,0.14)', padding: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      {(
+                        [
+                          { key: 'new', label: 'New Lead (Today)', sub: 'Leads received today', count: fresherCounts.todayCount, icon: 'calendar', iconColor: '#2563EB', badgeBg: '#DBEAFE', badgeText: '#1D4ED8', activeBg: '#EFF6FF' },
+                          { key: 'yesterday', label: 'Yesterday Lead', sub: 'Pending for 1 day', count: fresherCounts.yesterdayCount, icon: 'clock', iconColor: '#D97706', badgeBg: '#FEF3C7', badgeText: '#B45309', activeBg: '#FFFBEB' },
+                          { key: 'old', label: 'Old Lead (2+ Days)', sub: 'Untouched 2+ days', count: fresherCounts.oldCount, icon: 'alert', iconColor: '#DC2626', badgeBg: '#FEE2E2', badgeText: '#B91C1C', activeBg: '#FEF2F2' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => {
+                            setAdminWorkTab('fresher');
+                            setStatusFilter('fresher');
+                            setFreshSubFilter(opt.key);
+                            setFreshHoverOpen(false);
+                          }}
+                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', width: '100%', padding: '8px 10px', borderRadius: '9px', border: 'none', background: adminWorkTab === 'fresher' && freshSubFilter === opt.key ? opt.activeBg : 'transparent', cursor: 'pointer', textAlign: 'left' }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+                            <CrmIcon name={opt.icon} size={16} color={opt.iconColor} />
+                            <div>
+                              <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>{opt.label}</div>
+                              <div style={{ fontSize: '11px', color: '#64748B' }}>{opt.sub}</div>
+                            </div>
+                          </div>
+                          <span style={{ minWidth: '22px', height: '22px', padding: '0 6px', borderRadius: '999px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: 700, background: opt.badgeBg, color: opt.badgeText }}>
+                            {opt.count}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Today's Follow-up Hover Dropdown */}
+              <div
+                style={{ position: 'relative', display: 'inline-block' }}
+                onMouseEnter={() => {
+                  setFollowUpHoverOpen(true);
+                  setFreshHoverOpen(false);
+                }}
+                onMouseLeave={() => setFollowUpHoverOpen(false)}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminWorkTab('followups');
+                    setStatusFilter('followups');
+                    setFollowUpSubFilter('all');
+                  }}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: '9px',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    border: adminWorkTab === 'followups' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
+                    background: adminWorkTab === 'followups' ? '#2563EB' : '#FFFFFF',
+                    color: adminWorkTab === 'followups' ? '#FFFFFF' : '#1E293B',
+                  }}
+                >
+                  <span>Today&apos;s Follow-up</span>
+                  <span style={{ fontSize: '11px', opacity: 0.85 }}>▾</span>
+                </button>
+                {followUpHoverOpen && (
+                  <div style={{ position: 'absolute', top: '100%', left: 0, paddingTop: '8px', zIndex: 60, minWidth: '280px' }}>
+                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '14px', boxShadow: '0 14px 36px rgba(15,23,42,0.14)', padding: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      {(
+                        [
+                          { key: 'lead', label: 'Lead Follow-up', sub: 'Call follow-ups & inquiries', count: followUpCounts.leadCount, icon: 'phone', iconColor: '#2563EB', badgeBg: '#DBEAFE', badgeText: '#1D4ED8', activeBg: '#EFF6FF' },
+                          { key: 'visit', label: 'School Visiting', sub: 'Scheduled campus & school visits', count: followUpCounts.visitCount, icon: 'school', iconColor: '#D97706', badgeBg: '#FEF3C7', badgeText: '#B45309', activeBg: '#FFFBEB' },
+                          { key: 'fees', label: 'Fees Record', sub: 'Installments & payment follow-ups', count: followUpCounts.feesCount, icon: 'rupee', iconColor: '#16A34A', badgeBg: '#DCFCE7', badgeText: '#15803D', activeBg: '#F0FDF4' },
+                          { key: 'feedback', label: 'Feedback and Comment', sub: 'Parent feedback & remarks', count: followUpCounts.feedbackCount, icon: 'message-square', iconColor: '#7C3AED', badgeBg: '#F3E8FF', badgeText: '#7C3AED', activeBg: '#FAF5FF' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => {
+                            setAdminWorkTab('followups');
+                            setStatusFilter('followups');
+                            setFollowUpSubFilter(opt.key);
+                            setFollowUpHoverOpen(false);
+                          }}
+                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', width: '100%', padding: '8px 10px', borderRadius: '9px', border: 'none', background: adminWorkTab === 'followups' && followUpSubFilter === opt.key ? opt.activeBg : 'transparent', cursor: 'pointer', textAlign: 'left' }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+                            <CrmIcon name={opt.icon} size={16} color={opt.iconColor} />
+                            <div>
+                              <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>{opt.label}</div>
+                              <div style={{ fontSize: '11px', color: '#64748B' }}>{opt.sub}</div>
+                            </div>
+                          </div>
+                          <span style={{ minWidth: '22px', height: '22px', padding: '0 6px', borderRadius: '999px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: 700, background: opt.badgeBg, color: opt.badgeText }}>
+                            {opt.count}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminWorkTab('submissions');
+                  setStatusFilter('fresher');
+                }}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '9px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: adminWorkTab === 'submissions' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
+                  background: adminWorkTab === 'submissions' ? '#2563EB' : '#FFFFFF',
+                  color: adminWorkTab === 'submissions' ? '#FFFFFF' : '#1E293B',
+                }}
+              >
+                Counsellor Submissions
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminWorkTab('unanswered');
+                  setStatusFilter('fresher');
+                }}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '9px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: adminWorkTab === 'unanswered' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
+                  background: adminWorkTab === 'unanswered' ? '#2563EB' : '#FFFFFF',
+                  color: adminWorkTab === 'unanswered' ? '#FFFFFF' : '#1E293B',
+                }}
+              >
+                Unanswered / Retained as Fresh ({scopedLeadsForCounts.filter((l: any) => isLeadUnansweredFresh(l)).length})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminWorkTab('logs');
+                  setStatusFilter('fresher');
+                }}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: '9px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: adminWorkTab === 'logs' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
+                  background: adminWorkTab === 'logs' ? '#2563EB' : '#FFFFFF',
+                  color: adminWorkTab === 'logs' ? '#FFFFFF' : '#1E293B',
+                }}
+              >
+                Manager Activity Logs
+              </button>
+            </div>
+          </div>
+        ) : isTodaysWorkView ? (
           <div style={{ padding: '16px 20px 14px', borderBottom: '1px solid #F1F5F9' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '10px' }}>
               <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
                 <CrmIcon name="calendar" size={17} color="#334155" />
                 <span>Today&apos;s Work</span>
               </h3>
-              <input
-                type="text"
-                className="form-control"
-                style={{ maxWidth: '250px', fontSize: '12.5px', padding: '6px 12px', borderRadius: '9px', borderColor: '#E2E8F0' }}
-                placeholder="Search student, LD ID, phone..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {isAdminUser && (
+                  <select
+                    className="form-control"
+                    style={{ width: 'auto', minWidth: '185px', fontSize: '12.5px', padding: '6px 10px', borderRadius: '9px', borderColor: '#CBD5E1', fontWeight: 600 }}
+                    value={selectedManagerFilter}
+                    onChange={(e) => setSelectedManagerFilter(e.target.value)}
+                  >
+                    <option value="ALL">Manager: All Managers ({allManagersList.length})</option>
+                    {allManagersList.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        Manager: {m.fullName}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <input
+                  type="text"
+                  className="form-control"
+                  style={{ maxWidth: '250px', fontSize: '12.5px', padding: '6px 12px', borderRadius: '9px', borderColor: '#E2E8F0' }}
+                  placeholder="Search student, LD ID, phone..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                />
+              </div>
             </div>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
               {/* Fresh Lead Button + Rich Hover Popover */}
@@ -1018,7 +1564,38 @@ export function LeadsView({
         </>
         )}
 
-        {statusFilter === 'followups' && followUpSubFilter === 'feedback' ? (
+        {isTodaysWorkView && isAdminUser && adminWorkTab === 'logs' ? (
+          <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <h4 style={{ margin: '0 0 6px', fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
+              Manager Activity Logs (Live Calls &amp; Counsellor Submissions)
+            </h4>
+            {adminLiveActivityItems.length === 0 ? (
+              <div style={{ padding: '28px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
+                No manager activity logs yet.
+              </div>
+            ) : (
+              adminLiveActivityItems.map((it, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    border: '1px solid #E2E8F0',
+                    background: '#FFFFFF',
+                    fontSize: '12.5px',
+                    color: '#1E293B',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                  }}
+                >
+                  <span style={{ fontWeight: 700, color: '#2563EB', whiteSpace: 'nowrap' }}>{it.timeStr || '—'}</span>
+                  <span>{it.text}</span>
+                </div>
+              ))
+            )}
+          </div>
+        ) : statusFilter === 'followups' && followUpSubFilter === 'feedback' ? (
           <div className="table-container">
             <table className="data-table">
               <thead>
@@ -1041,13 +1618,16 @@ export function LeadsView({
                 ) : (
                   (() => {
                     const q = searchTerm.trim().toLowerCase();
-                    const rows = feedbackCallLogs.filter((c: any) =>
-                      !q
+                    const rows = feedbackCallLogs.filter((c: any) => {
+                      if (isAdminUser && selectedManagerFilter !== 'ALL' && c.callerId !== selectedManagerFilter) {
+                        return false;
+                      }
+                      return !q
                         ? true
                         : `${c.leadNumber} ${c.studentName} ${c.parentName} ${c.mobile} ${c.notes} ${c.outcome} ${c.callerName}`
                             .toLowerCase()
-                            .includes(q)
-                    );
+                            .includes(q);
+                    });
                     if (rows.length === 0) {
                       return (
                         <tr>
@@ -1128,6 +1708,190 @@ export function LeadsView({
               </tbody>
             </table>
           </div>
+        ) : isTodaysWorkView && isAdminUser ? (
+          /* Admin Today's Work Dedicated 6-Column Tracking Table (Exact Image Layout) */
+          <div className="table-container">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>LEAD ID</th>
+                  <th>STUDENT &amp; SOURCE</th>
+                  <th>ASSIGNED MANAGER &amp; NOTIFICATION</th>
+                  <th>CALL STATUS &amp; TALK CHECK</th>
+                  <th>STAGE &amp; SCORE</th>
+                  <th>ACTIONS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {displayLeads.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', color: '#64748B', padding: '28px' }}>
+                      No leads found in this view.
+                    </td>
+                  </tr>
+                ) : (
+                  displayLeads.map((l: any) => {
+                    const scoreVal = Number(l.leadScore ?? l.score ?? 0);
+                    const leadCalls = feedbackCallLogs.filter((c: any) => c.leadId === l.id);
+                    const lastCall = leadCalls[0];
+                    const mgrName =
+                      lastCall?.callerName ||
+                      l.assignedManager?.fullName ||
+                      l.assignedManagerName ||
+                      allManagersList.find((m) => m.id === l.assignedManagerId)?.fullName ||
+                      'Unassigned';
+                    const counsellorName = l.assignedCounsellor?.fullName || l.createdByName || 'Counsellor';
+                    const isTodayCreated = l.createdAt && new Date(l.createdAt).getTime() >= startOfTodayMs;
+                    const notifTime = l.createdAt
+                      ? new Date(l.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
+                      : '—';
+                    const stLower = String(l.status || '').toLowerCase();
+                    const isWorked =
+                      (stLower !== 'new' && stLower !== 'new_lead') ||
+                      leadCalls.some((c: any) => Number(c.durationSeconds || 0) >= 30);
+                    const isUnanswered = isLeadUnansweredFresh(l);
+                    const age = getFresherAgeInfo(l);
+
+                    return (
+                      <tr key={l.id}>
+                        <td style={{ verticalAlign: 'middle', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontWeight: 700, fontSize: '12.5px', color: '#0F172A' }}>
+                            {l.leadNumber || l.id.slice(0, 8)}
+                          </div>
+                          <div style={{ display: 'flex', gap: '4px', marginTop: '3px', alignItems: 'center' }}>
+                            <span style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '999px', background: '#F1F5F9', color: '#64748B', fontWeight: 600 }}>
+                              v{l.version || 1}
+                            </span>
+                            {isTodayCreated && (
+                              <span style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '999px', background: '#DBEAFE', color: '#1D4ED8', fontWeight: 700 }}>
+                                New
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td style={{ verticalAlign: 'middle' }}>
+                          <div style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A' }}>{l.studentName}</div>
+                          <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
+                            {l.admissionClass || 'Class 6'} &bull; {l.preferredBoard || 'CBSE'}
+                          </div>
+                          <div style={{ fontSize: '11px', color: '#475569', marginTop: '1px' }}>
+                            Submitted by {counsellorName}
+                          </div>
+                          {isTodayCreated && (
+                            <div style={{ fontSize: '10.5px', color: '#DC2626', fontWeight: 700, marginTop: '1px' }}>
+                              New Submission
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ verticalAlign: 'middle' }}>
+                          <div style={{ fontWeight: 700, fontSize: '12.5px', color: '#0F172A' }}>{mgrName}</div>
+                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px', lineHeight: 1.35 }}>
+                            {isTodayCreated ? (
+                              <>🔔 Form Submitted → Notification Sent ({notifTime})</>
+                            ) : (
+                              <>Notification Sent: {notifTime} (Read ✓)</>
+                            )}
+                          </div>
+                        </td>
+                        <td style={{ verticalAlign: 'middle' }}>
+                          {isWorked ? (
+                            <>
+                              <div style={{ fontWeight: 600, fontSize: '12px', color: '#0F172A' }}>Connected &amp; Spoken</div>
+                              <span style={{ display: 'inline-block', marginTop: '4px', fontSize: '10.5px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: '#DCFCE7', color: '#15803D', border: '1px solid #BBF7D0' }}>
+                                ✓ Worked (Follow-up set)
+                              </span>
+                            </>
+                          ) : isUnanswered ? (
+                            <>
+                              <div style={{ fontWeight: 600, fontSize: '12px', color: '#0F172A' }}>No Response / Call Unanswered</div>
+                              <span style={{ display: 'inline-block', marginTop: '4px', fontSize: '10.5px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: '#FEF3C7', color: '#B45309', border: '1px solid #FDE68A' }}>
+                                ▲ Retained as Fresh Lead (Retry)
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <div style={{ fontWeight: 600, fontSize: '12px', color: '#0F172A' }}>Not Called Yet</div>
+                              <span style={{ display: 'inline-block', marginTop: '4px', fontSize: '10.5px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE' }}>
+                                ✓ New Fresh Lead
+                              </span>
+                            </>
+                          )}
+                        </td>
+                        <td style={{ verticalAlign: 'middle' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: age.bg, color: age.color, border: `1px solid ${age.border}` }}>
+                              {age.label}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => openScoreModal(l)}
+                              style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: scoreVal === 0 ? '#FEF3C7' : '#EFF6FF', color: scoreVal === 0 ? '#B45309' : '#1D4ED8', border: '1px solid #DBEAFE', cursor: 'pointer' }}
+                            >
+                              {scoreVal} pts
+                            </button>
+                          </div>
+                          {scoreVal === 0 && (
+                            <div style={{ marginTop: '4px', fontSize: '10px', fontWeight: 700, color: '#B91C1C', background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '6px', padding: '1px 6px', display: 'inline-block' }}>
+                              ▲ Invalid Lead
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ verticalAlign: 'middle' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                            <div style={{ display: 'flex', gap: '5px', flexWrap: 'nowrap' }}>
+                              <a
+                                href={`tel:${(l.fatherPhone || l.parentPhone || l.mobile || '').replace(/\s+/g, '')}`}
+                                onClick={() => {
+                                  setActiveCallLead({ lead: l, startedAt: Date.now() });
+                                  setActiveCallSec(0);
+                                }}
+                                style={{ padding: '4px 9px', borderRadius: '7px', border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#1E293B', fontSize: '11px', fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}
+                              >
+                                <CrmIcon name="phone" size={12} /> Call
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedReportLead(l)}
+                                style={{ padding: '4px 9px', borderRadius: '7px', border: 'none', background: '#16A34A', color: '#FFFFFF', fontSize: '11px', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                              >
+                                WhatsApp
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedReportLead(l)}
+                                style={{ padding: '4px 9px', borderRadius: '7px', border: 'none', background: '#2563EB', color: '#FFFFFF', fontSize: '11px', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                              >
+                                View History
+                              </button>
+                            </div>
+                            <div style={{ display: 'flex', gap: '5px', flexWrap: 'nowrap' }}>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedLead(l)}
+                                style={{ padding: '4px 9px', borderRadius: '7px', border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#1E293B', fontSize: '11px', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                              >
+                                Open Dossier
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReassignLead(l);
+                                  setReassignTargetMgrId(l.assignedManagerId || allManagersList[0]?.id || '');
+                                }}
+                                style={{ padding: '4px 9px', borderRadius: '7px', border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#1E293B', fontSize: '11px', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                              >
+                                ⇄ Re-assign Manager
+                              </button>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         ) : viewMode === 'kanban' ? (
           <KanbanBoard
             leads={displayLeads}
@@ -1145,13 +1909,14 @@ export function LeadsView({
                   <th>Parent Contact</th>
                   <th>Stage &amp; Score</th>
                   <th>Status / Cycle</th>
+                  {isTodaysWorkView && isAdminUser && <th>Worked By</th>}
                   <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {displayLeads.length === 0 ? (
                   <tr>
-                    <td colSpan={6} style={{ textAlign: 'center', color: '#64748B', padding: '24px' }}>
+                    <td colSpan={isTodaysWorkView && isAdminUser ? 7 : 6} style={{ textAlign: 'center', color: '#64748B', padding: '24px' }}>
                       No leads found in "{statusFilter}" view.
                     </td>
                   </tr>
@@ -1321,6 +2086,55 @@ export function LeadsView({
                           {l.forceExpired ? 'Force-Expired (360d)' : String(l.status || 'new').replace(/_/g, ' ')}
                         </span>
                       </td>
+                      {isTodaysWorkView && isAdminUser && (
+                        <td style={{ verticalAlign: 'middle' }}>
+                          {(() => {
+                            const leadCalls = feedbackCallLogs.filter((c: any) => c.leadId === l.id);
+                            const lastCall = leadCalls[0];
+                            const mgrName =
+                              lastCall?.callerName ||
+                              l.assignedManager?.fullName ||
+                              l.assignedManagerName ||
+                              allManagersList.find((m) => m.id === l.assignedManagerId)?.fullName ||
+                              '';
+                            const counsellorName = l.assignedCounsellor?.fullName || l.createdByName || '';
+                            if (lastCall) {
+                              return (
+                                <div>
+                                  <div style={{ fontWeight: 700, fontSize: '12.5px', color: '#0F172A' }}>
+                                    {lastCall.callerName}
+                                  </div>
+                                  <div style={{ fontSize: '11px', color: '#16A34A', fontWeight: 600, marginTop: '2px' }}>
+                                    ✓ {leadCalls.length} Call{leadCalls.length > 1 ? 's' : ''} Worked
+                                  </div>
+                                </div>
+                              );
+                            }
+                            if (mgrName) {
+                              return (
+                                <div>
+                                  <div style={{ fontWeight: 700, fontSize: '12.5px', color: '#1E293B' }}>
+                                    {mgrName}
+                                  </div>
+                                  <div style={{ fontSize: '11px', color: '#D97706', fontWeight: 600, marginTop: '2px' }}>
+                                    Assigned • Not Called Yet
+                                  </div>
+                                </div>
+                              );
+                            }
+                            return (
+                              <div>
+                                <div style={{ fontWeight: 600, fontSize: '12px', color: '#64748B' }}>
+                                  {counsellorName ? `By: ${counsellorName}` : 'Unassigned'}
+                                </div>
+                                <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '2px' }}>
+                                  Not worked yet
+                                </div>
+                              </div>
+                            );
+                          })()}
+                        </td>
+                      )}
                       <td style={{ verticalAlign: 'middle' }}>
                         <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'nowrap' }}>
                           <a
@@ -1875,6 +2689,50 @@ export function LeadsView({
                   disabled={busyAction}
                 >
                   {busyAction ? 'Processing...' : reasonModal.action === 'delete' ? 'Permanently Delete' : 'Confirm'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Re-assign Manager Modal (Admin Only) */}
+      {reassignLead && (
+        <div className="modal-overlay" style={{ zIndex: 2500 }} onClick={() => setReassignLead(null)}>
+          <div className="modal-content" style={{ maxWidth: '420px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
+                ⇄ Re-assign Manager — {reassignLead.studentName}
+              </h3>
+              <button type="button" className="btn btn-sm btn-outline" onClick={() => setReassignLead(null)}>
+                <CrmIcon name="x" size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmReassignManager}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label className="form-label">Select Manager *</label>
+                  <select
+                    className="form-control"
+                    required
+                    value={reassignTargetMgrId}
+                    onChange={(e) => setReassignTargetMgrId(e.target.value)}
+                  >
+                    <option value="">-- Choose Manager --</option>
+                    {allManagersList.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.fullName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-sm btn-outline" onClick={() => setReassignLead(null)}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={savingReassign || !reassignTargetMgrId} className="btn btn-sm btn-primary">
+                  {savingReassign ? 'Saving...' : 'Confirm Re-assign'}
                 </button>
               </div>
             </form>

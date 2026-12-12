@@ -2618,26 +2618,130 @@ export function SchoolsView({
   };
 
   const [dossierSchool, setDossierSchool] = useState<any | null>(null);
+  const [dossierData, setDossierData] = useState<{
+    summary: {
+      leadsToday: number;
+      leadsYesterday: number;
+      totalLeadsSent: number;
+      visitsToday: number;
+      visitsCompleted: number;
+      visitsUpcoming: number;
+      totalVisits: number;
+      paidParentsCount: number;
+      confirmedAdmissions: number;
+      totalFeePaidAmount: number;
+      totalAdmissions: number;
+      expectedCommission: number;
+    };
+    staffPerformance: Array<{ name: string; role: string; todayCount: number; yesterdayCount: number; totalCount: number }>;
+    leadsSent: any[];
+    visits: any[];
+    feePayments: any[];
+  } | null>(null);
+  const [dossierTab, setDossierTab] = useState<'leads' | 'visits' | 'fees' | 'performance' | 'prospectus'>('leads');
+  const [dossierDateFilter, setDossierDateFilter] = useState<'all' | 'today_yesterday' | 'today' | 'yesterday'>('all');
+  const [dossierMgrFilter, setDossierMgrFilter] = useState<string>('ALL');
+  const [dossierCounsellorFilter, setDossierCounsellorFilter] = useState<string>('ALL');
+  const [dossierSearch, setDossierSearch] = useState<string>('');
   const [dossierLoading, setDossierLoading] = useState(false);
   const [dossierLang, setDossierLang] = useState<'english' | 'hinglish'>('english');
   const [dossierCopied, setDossierCopied] = useState(false);
 
   const openSchoolDossier = async (school: any) => {
     setDossierSchool(school);
+    setDossierData(null);
+    setDossierTab('leads');
+    setDossierDateFilter('all');
+    setDossierMgrFilter('ALL');
+    setDossierCounsellorFilter('ALL');
+    setDossierSearch('');
     setDossierLang('english');
     setDossierCopied(false);
     setDossierLoading(true);
     try {
-      const res = await apiCall(`/schools/${school.id || school.schoolCode}`);
-      const full = res?.school || res?.data || res;
-      if (full && full.id) {
-        setDossierSchool(full);
+      const res = await apiCall(`/schools/${school.id || school.schoolCode}/dossier`);
+      const data = res?.data || res || {};
+      if (data?.school?.id) {
+        setDossierSchool(data.school);
       }
+      setDossierData({
+        summary: data.summary || {
+          leadsToday: 0,
+          leadsYesterday: 0,
+          totalLeadsSent: 0,
+          visitsToday: 0,
+          visitsCompleted: 0,
+          visitsUpcoming: 0,
+          totalVisits: 0,
+          paidParentsCount: 0,
+          confirmedAdmissions: 0,
+          totalFeePaidAmount: 0,
+          totalAdmissions: 0,
+          expectedCommission: 0,
+        },
+        staffPerformance: Array.isArray(data.staffPerformance) ? data.staffPerformance : [],
+        leadsSent: Array.isArray(data.leadsSent) ? data.leadsSent : [],
+        visits: Array.isArray(data.visits) ? data.visits : [],
+        feePayments: Array.isArray(data.feePayments) ? data.feePayments : [],
+      });
     } catch {
-      // Keep summary school fields if detail fetch fails
+      setDossierData({
+        summary: {
+          leadsToday: 0,
+          leadsYesterday: 0,
+          totalLeadsSent: 0,
+          visitsToday: 0,
+          visitsCompleted: 0,
+          visitsUpcoming: 0,
+          totalVisits: 0,
+          paidParentsCount: 0,
+          confirmedAdmissions: 0,
+          totalFeePaidAmount: 0,
+          totalAdmissions: 0,
+          expectedCommission: 0,
+        },
+        staffPerformance: [],
+        leadsSent: [],
+        visits: [],
+        feePayments: [],
+      });
     } finally {
       setDossierLoading(false);
     }
+  };
+
+  const handleExportSchoolDispatchCsv = () => {
+    const rows = dossierData?.leadsSent || [];
+    const header = ['Date & Time', 'Lead ID', 'Student', 'Class', 'Parent Name', "Father's Name", 'Primary Phone', 'Alt Phone', 'Sent By (Manager)', 'Assigned Counsellor', 'Channel', 'Status'];
+    const csvLines = [
+      header.join(','),
+      ...rows.map((r: any) =>
+        [
+          r.sentAt ? new Date(r.sentAt).toLocaleString('en-IN') : '',
+          r.leadNumber || '',
+          r.studentName || '',
+          r.classGrade || '',
+          r.parentName || '',
+          r.fatherName || '',
+          r.mobile || '',
+          r.altPhone || '',
+          r.sentBy || '',
+          r.assignedCounsellor || '',
+          r.channel || '',
+          r.status || '',
+        ]
+          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .join(','),
+      ),
+    ];
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${String(dossierSchool?.name || 'School').replace(/[^a-z0-9]+/gi, '_')}_Dispatch_Log.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onShowToast('School Dispatch Log exported!', 'success');
   };
 
   const buildSchoolDossierText = (s: any, lang: 'english' | 'hinglish') => {
@@ -2733,7 +2837,7 @@ export function SchoolsView({
   const partnerCount = schools.filter((s) => isSchoolPartner(s)).length;
 
   const filtered = schools.filter((s) => {
-    if (schoolTab === 'partner' && !isSchoolPartner(s)) return false;
+    if (isSuperAdminEditor && schoolTab === 'partner' && !isSchoolPartner(s)) return false;
     const q = search.trim().toLowerCase();
     const boardsStr = Array.isArray(s.boards) ? s.boards.join(' ') : String(s.board || '');
     const matchText =
@@ -2768,16 +2872,19 @@ export function SchoolsView({
         <div className="card-header" style={{ flexWrap: 'wrap', gap: '10px' }}>
           <div>
             <h3 className="card-title">
-              <CrmIcon name="school" size={16} /> Partner Boarding Schools Directory ({schools.length.toLocaleString('en-IN')} Schools across{' '}
-              {statesList.length} States)
+              <CrmIcon name="school" size={16} />{' '}
+              {isSuperAdminEditor
+                ? `Partner Boarding Schools Directory (${schools.length.toLocaleString('en-IN')} Schools across ${statesList.length} States)`
+                : `Boarding Schools Directory (${schools.length.toLocaleString('en-IN')} Schools across ${statesList.length} States)`}
             </h3>
             <span className="card-subtitle">
-              Complete school profiles imported from Documents/ — fee structures, class-wise breakdowns, facilities,
-              photos, contact details &amp; commission splits
+              {isSuperAdminEditor
+                ? 'Complete school profiles — manage Partner Schools, fee structures, class-wise breakdowns, facilities, contact details & commission splits'
+                : 'School name, fee structures, class-wise breakdowns, location & campus facilities'}
             </span>
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            {hasRole(user?.role, 'SUPER_ADMIN', 'SENIOR_MANAGER') && (
+            {isSuperAdminEditor && (
               <button className="btn btn-primary btn-sm" onClick={() => setShowImportModal(true)}>
                 <CrmIcon name="download" size={16} /> Bulk Import Schools
               </button>
@@ -2829,7 +2936,8 @@ export function SchoolsView({
             )}
           </div>
         )}
-        {/* Partner Schools vs All Schools Primary Tabs (Exact Mockup Layout) */}
+        {/* Partner Schools vs All Schools Primary Tabs — ADMIN ONLY Authority */}
+        {isSuperAdminEditor && (
         <div
           style={{
             display: 'flex',
@@ -2909,6 +3017,7 @@ export function SchoolsView({
             <span>Add Partner School</span>
           </button>
         </div>
+        )}
 
         {/* Search & Multi-Filter Row */}
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '12px', alignItems: 'center' }}>
@@ -3039,11 +3148,11 @@ export function SchoolsView({
           <table className="data-table">
             <thead>
               <tr>
-                <th>{schoolTab === 'partner' ? 'Partner' : 'Code'}</th>
+                <th>{isSuperAdminEditor && schoolTab === 'partner' ? 'Partner' : 'Code'}</th>
                 <th>School Name &amp; Profile</th>
                 <th>Location &amp; Board</th>
                 <th>Annual Fee Range</th>
-                <th>Contact &amp; Commission</th>
+                <th>{isSuperAdminEditor ? 'Contact & Commission' : 'Campus & Facilities'}</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -3051,7 +3160,7 @@ export function SchoolsView({
               {pagedSchools.length === 0 ? (
                 <tr>
                   <td colSpan={6} style={{ textAlign: 'center', padding: '40px 20px', color: '#64748B', fontSize: '13px' }}>
-                    {schoolTab === 'partner' ? (
+                    {isSuperAdminEditor && schoolTab === 'partner' ? (
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
                         <span>No Partner Schools added yet. Click below to select schools you have a tie-up with!</span>
                         <button
@@ -3079,7 +3188,7 @@ export function SchoolsView({
                 const partnered = isSchoolPartner(s);
                 return (
                   <tr key={s.id} style={{ cursor: 'pointer' }} onClick={() => openSchoolDetails(s)}>
-                    {schoolTab === 'partner' ? (
+                    {isSuperAdminEditor && schoolTab === 'partner' ? (
                       <td style={{ verticalAlign: 'middle', width: '105px' }} onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
@@ -3217,35 +3326,67 @@ export function SchoolsView({
                       )}
                     </td>
                     <td style={{ verticalAlign: 'middle' }}>
-                      <div style={{ fontSize: '11.5px', color: '#334155', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                        {s.phone ? (
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                            <CrmIcon name="phone" size={12} color="#64748B" /> {s.phone}
+                      {isSuperAdminEditor ? (
+                        <>
+                          <div style={{ fontSize: '11.5px', color: '#334155', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                            {s.phone ? (
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                <CrmIcon name="phone" size={12} color="#64748B" /> {s.phone}
+                              </div>
+                            ) : null}
+                            {s.admissionsEmail ? (
+                              <div style={{ maxWidth: '175px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                                <CrmIcon name="mail" size={12} color="#64748B" /> {s.admissionsEmail}
+                              </div>
+                            ) : null}
                           </div>
-                        ) : null}
-                        {s.admissionsEmail ? (
-                          <div style={{ maxWidth: '175px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                            <CrmIcon name="mail" size={12} color="#64748B" /> {s.admissionsEmail}
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              marginTop: '4px',
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              background: '#ECFDF5',
+                              color: '#15803D',
+                              border: '1px solid #BBF7D0',
+                            }}
+                          >
+                            ✓ Comm: ₹{Number(s.defaultCommission || 35000).toLocaleString('en-IN')}
+                          </span>
+                        </>
+                      ) : (
+                        <div style={{ fontSize: '11.5px', color: '#334155', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          <div style={{ fontWeight: 600, color: '#0F172A' }}>
+                            {s.boardingType || s.hostelQuality || 'Full Boarding'}
+                            {s.campusSize ? ` • ${s.campusSize}` : ''}
                           </div>
-                        ) : null}
-                      </div>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '4px',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          marginTop: '4px',
-                          padding: '2px 8px',
-                          borderRadius: '999px',
-                          background: '#ECFDF5',
-                          color: '#15803D',
-                          border: '1px solid #BBF7D0',
-                        }}
-                      >
-                        ✓ Comm: ₹{Number(s.defaultCommission || 35000).toLocaleString('en-IN')}
-                      </span>
+                          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                            {(Array.isArray(s.sports) && s.sports.length > 0
+                              ? s.sports.slice(0, 3)
+                              : ['Hostel & Dining', 'Sports Complex', '24/7 Medical']
+                            ).map((fac: string, i: number) => (
+                              <span
+                                key={i}
+                                style={{
+                                  fontSize: '10px',
+                                  fontWeight: 600,
+                                  padding: '1px 6px',
+                                  borderRadius: '5px',
+                                  background: '#F1F5F9',
+                                  color: '#475569',
+                                  border: '1px solid #E2E8F0',
+                                }}
+                              >
+                                {fac}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </td>
                     <td style={{ verticalAlign: 'middle' }} onClick={(e) => e.stopPropagation()}>
                       <div style={{ display: 'flex', gap: '6px', flexWrap: 'nowrap', alignItems: 'center' }}>
@@ -3319,8 +3460,8 @@ export function SchoolsView({
         </div>
       </div>
 
-      {/* Add Partner Schools Enterprise Multi-Select Modal (Exact Reference UI) */}
-      {showAddPartnerModal && (() => {
+      {/* Add Partner Schools Enterprise Multi-Select Modal — ADMIN ONLY */}
+      {isSuperAdminEditor && showAddPartnerModal && (() => {
         const nonPartnerSchools = schools.filter((sc) => !isSchoolPartner(sc));
         const pickerCities = Array.from(
           new Set(
@@ -3970,90 +4111,620 @@ export function SchoolsView({
         );
       })()}
 
-      {/* School Dossier & Prospectus Modal */}
-      {dossierSchool && (
+      {/* School Dossier & Prospectus Modal (Enterprise Audit View Matching Reference Image) */}
+      {dossierSchool && (() => {
+        const allSentLeads = dossierData?.leadsSent || [];
+        const uniqueMgrs = Array.from(new Set(allSentLeads.map((r: any) => r.sentBy).filter((x: any) => x && x !== '—'))).sort() as string[];
+        const uniqueCouns = Array.from(new Set(allSentLeads.map((r: any) => r.assignedCounsellor).filter((x: any) => x && x !== '—'))).sort() as string[];
+        const filteredSentLeads = allSentLeads.filter((r: any) => {
+          if (dossierDateFilter === 'today' && !r.isToday) return false;
+          if (dossierDateFilter === 'yesterday' && !r.isYesterday) return false;
+          if (dossierDateFilter === 'today_yesterday' && !(r.isToday || r.isYesterday)) return false;
+          if (dossierMgrFilter !== 'ALL' && r.sentBy !== dossierMgrFilter) return false;
+          if (dossierCounsellorFilter !== 'ALL' && r.assignedCounsellor !== dossierCounsellorFilter) return false;
+          if (dossierSearch.trim()) {
+            const q = dossierSearch.toLowerCase();
+            const hay = `${r.leadNumber} ${r.studentName} ${r.parentName} ${r.fatherName} ${r.mobile} ${r.altPhone} ${r.sentBy} ${r.assignedCounsellor}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+        return (
         <div className="modal-overlay" style={{ zIndex: 2250 }} onClick={() => setDossierSchool(null)}>
           <div
             className="modal-content"
             onClick={(e) => e.stopPropagation()}
             style={{
-              maxWidth: '780px',
+              maxWidth: '1120px',
               width: '96vw',
-              maxHeight: '90vh',
+              maxHeight: '92vh',
               display: 'flex',
               flexDirection: 'column',
               overflow: 'hidden',
+              borderRadius: '16px',
             }}
           >
-            <div className="modal-header" style={{ flexShrink: 0 }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '16.5px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <CrmIcon name="file-text" size={17} color="#4F46E5" />
-                  School Dossier — {dossierSchool.name}
-                </h3>
-                <span style={{ fontSize: '12px', color: '#64748B' }}>
-                  {dossierSchool.schoolCode || ''} &bull; {dossierSchool.city || ''}{dossierSchool.state ? `, ${dossierSchool.state}` : ''} &bull;{' '}
-                  {Array.isArray(dossierSchool.boards) && dossierSchool.boards.length > 0
-                    ? dossierSchool.boards.join(', ')
-                    : dossierSchool.board || 'CBSE'}
-                </span>
+            {/* Header */}
+            <div
+              style={{
+                padding: '14px 20px',
+                borderBottom: '1px solid #E2E8F0',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '12px',
+                flexShrink: 0,
+                background: '#FFFFFF',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div
+                  style={{
+                    width: '38px',
+                    height: '38px',
+                    borderRadius: '10px',
+                    background: '#F1F5F9',
+                    border: '1px solid #E2E8F0',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <CrmIcon name="school" size={19} color="#1E293B" />
+                </div>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
+                      School Dossier — {dossierSchool.name}
+                    </h3>
+                    <span
+                      style={{
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        background: '#EFF6FF',
+                        color: '#1D4ED8',
+                        border: '1px solid #BFDBFE',
+                      }}
+                    >
+                      ★ {isSuperAdminEditor ? 'Admin Audit View' : 'Manager View'} &bull; Live Tracking
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
+                    {dossierSchool.schoolCode || ''} &bull; {dossierSchool.city || ''}{dossierSchool.state ? `, ${dossierSchool.state}` : ''} &bull;{' '}
+                    {Array.isArray(dossierSchool.boards) && dossierSchool.boards.length > 0
+                      ? dossierSchool.boards.join(' & ')
+                      : dossierSchool.board || 'CBSE'}{' '}
+                    {dossierSchool.founded ? `| ESTD ${dossierSchool.founded}` : ''}
+                  </div>
+                </div>
               </div>
-              <button type="button" className="btn btn-sm btn-outline" onClick={() => setDossierSchool(null)}>
-                <CrmIcon name="x" size={16} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{ fontSize: '11px', color: '#64748B', whiteSpace: 'nowrap' }}>
+                  Last updated: {new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDossierSchool(null)}
+                  style={{
+                    width: '30px',
+                    height: '30px',
+                    borderRadius: '8px',
+                    border: '1px solid #E2E8F0',
+                    background: '#FFFFFF',
+                    color: '#475569',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <CrmIcon name="x" size={15} />
+                </button>
+              </div>
             </div>
 
-            <div className="modal-body" style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div className="modal-body" style={{ overflowY: 'auto', flex: 1, padding: '14px 20px', display: 'flex', flexDirection: 'column', gap: '12px', background: '#F8FAFC' }}>
               {dossierLoading ? (
-                <div style={{ padding: '24px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
-                  Loading complete school dossier...
+                <div style={{ padding: '32px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
+                  Loading live school dossier &amp; audit logs...
                 </div>
               ) : (
                 <>
-                  {/* Quick Dossier Summary Strip */}
+                  {/* 4 Pastel-Tinted KPI Cards (Exact Reference Layout & Font Sizes) */}
                   <div
                     style={{
                       display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(215px, 1fr))',
                       gap: '10px',
                     }}
                   >
-                    <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '10px 12px' }}>
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B' }}>ANNUAL FEE RANGE</div>
-                      <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A', marginTop: '3px' }}>
+                    <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '12px', padding: '11px 14px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '10.5px', fontWeight: 800, color: '#1D4ED8', letterSpacing: '0.03em' }}>
+                        <CrmIcon name="users" size={14} color="#2563EB" /> LEADS SENT TO SCHOOL
+                      </div>
+                      <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', marginTop: '6px' }}>
+                        {dossierData?.summary.leadsToday ?? 0} Today{' '}
+                        <span style={{ color: '#94A3B8', fontWeight: 600 }}>&bull;</span>{' '}
+                        <span style={{ fontSize: '13px', fontWeight: 700, color: '#334155' }}>
+                          {dossierData?.summary.leadsYesterday ?? 0} Yesterday
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#475569', marginTop: '3px', fontWeight: 600 }}>
+                        {dossierData?.summary.totalLeadsSent ?? 0} Total Leads Sent
+                      </div>
+                    </div>
+
+                    <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: '12px', padding: '11px 14px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '10.5px', fontWeight: 800, color: '#B45309', letterSpacing: '0.03em' }}>
+                        <CrmIcon name="calendar" size={14} color="#D97706" /> PARENTS SENT FOR VISIT
+                      </div>
+                      <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', marginTop: '6px' }}>
+                        {dossierData?.summary.visitsToday ?? 0} Visits Today{' '}
+                        <span style={{ color: '#94A3B8', fontWeight: 600 }}>&bull;</span>{' '}
+                        <span style={{ fontSize: '13px', fontWeight: 700, color: '#334155' }}>
+                          {dossierData?.summary.visitsUpcoming ?? 0} Scheduled
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#475569', marginTop: '3px', fontWeight: 600 }}>
+                        {dossierData?.summary.totalVisits ?? 0} Total Visits ({dossierData?.summary.visitsCompleted ?? 0} Completed &bull; {dossierData?.summary.visitsUpcoming ?? 0} Upcoming)
+                      </div>
+                    </div>
+
+                    <div style={{ background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '12px', padding: '11px 14px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '10.5px', fontWeight: 800, color: '#047857', letterSpacing: '0.03em' }}>
+                        <CrmIcon name="credit-card" size={14} color="#16A34A" /> FEES PAID &amp; ADMISSIONS
+                      </div>
+                      <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', marginTop: '6px' }}>
+                        ₹{Number(dossierData?.summary.totalFeePaidAmount || 0).toLocaleString('en-IN')} Paid{' '}
+                        <span style={{ color: '#94A3B8', fontWeight: 600 }}>&bull;</span>{' '}
+                        <span style={{ fontSize: '13px', fontWeight: 700, color: '#047857' }}>
+                          {dossierData?.summary.confirmedAdmissions ?? 0} Confirmed
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#475569', marginTop: '3px', fontWeight: 600 }}>
+                        {dossierData?.summary.totalAdmissions ?? 0} Total Admission Applications
+                      </div>
+                    </div>
+
+                    <div style={{ background: '#FAF5FF', border: '1px solid #E9D5FF', borderRadius: '12px', padding: '11px 14px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '10.5px', fontWeight: 800, color: '#7C3AED', letterSpacing: '0.03em' }}>
+                        <CrmIcon name="rupee" size={14} color="#7C3AED" /> {isSuperAdminEditor ? 'ANNUAL FEE & REVENUE' : 'ANNUAL FEE RANGE'}
+                      </div>
+                      <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A', marginTop: '6px' }}>
                         {dossierSchool.feesDisplay ||
                           (dossierSchool.minFeeAnnual
                             ? `₹${(Number(dossierSchool.minFeeAnnual) / 100000).toFixed(2).replace(/\.00$/, '')}L / yr`
-                            : 'On Request')}
+                            : 'On Request')}{' '}
+                        <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748B' }}>Avg Fee</span>
                       </div>
-                    </div>
-                    <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '10px 12px' }}>
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B' }}>GENDER &amp; CLASSES</div>
-                      <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A', marginTop: '3px' }}>
-                        {dossierSchool.genderType || dossierSchool.gender || 'Co-Ed'} &bull; {dossierSchool.classesOffered || dossierSchool.details?.classes || '1 - 12'}
-                      </div>
-                    </div>
-                    <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '10px 12px' }}>
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B' }}>RATING &amp; ESTD.</div>
-                      <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A', marginTop: '3px' }}>
-                        ★ {dossierSchool.rating || '4.5'} {dossierSchool.establishedYear ? `• Est. ${dossierSchool.establishedYear}` : ''}
-                      </div>
-                    </div>
-                    <div style={{ background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '10px', padding: '10px 12px' }}>
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#047857' }}>COMMISSION</div>
-                      <div style={{ fontSize: '14px', fontWeight: 800, color: '#065F46', marginTop: '3px' }}>
-                        ₹{Number(dossierSchool.defaultCommission || 35000).toLocaleString('en-IN')}
+                      <div style={{ fontSize: '11px', color: '#64748B', marginTop: '3px', fontWeight: 600 }}>
+                        {isSuperAdminEditor
+                          ? `₹${Number(dossierData?.summary.expectedCommission || 0).toLocaleString('en-IN')} Expected Comm. (₹${Number(dossierSchool.defaultCommission || 35000).toLocaleString('en-IN')}/adm)`
+                          : `${dossierSchool.genderType || 'Co-Ed'} • Classes ${dossierSchool.classesOffered || '1 - 12'}`}
                       </div>
                     </div>
                   </div>
 
+                  {/* 5 Clean Pill Tabs */}
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    {(
+                      [
+                        { key: 'leads', label: `✓ Leads Sent (${dossierData?.leadsSent.length ?? 0})` },
+                        { key: 'visits', label: `School Visits (${dossierData?.visits.length ?? 0})` },
+                        { key: 'fees', label: `Fee Payments (${dossierData?.feePayments.length ?? 0})` },
+                        { key: 'performance', label: `Manager & Counsellor Performance (${dossierData?.staffPerformance.length ?? 0} Staff)` },
+                        { key: 'prospectus', label: 'School Profile & Class Fees' },
+                      ] as const
+                    ).map((t) => (
+                      <button
+                        key={t.key}
+                        type="button"
+                        onClick={() => setDossierTab(t.key)}
+                        style={{
+                          padding: '6px 13px',
+                          borderRadius: '8px',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          border: dossierTab === t.key ? '1.5px solid #2563EB' : '1px solid #CBD5E1',
+                          background: dossierTab === t.key ? '#2563EB' : '#FFFFFF',
+                          color: dossierTab === t.key ? '#FFFFFF' : '#334155',
+                        }}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Filter Bar + Export Dispatch Log (when on Leads Sent tab) */}
+                  {dossierTab === 'leads' && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center', flex: 1 }}>
+                        <select
+                          className="form-control"
+                          style={{ width: 'auto', fontSize: '11.5px', padding: '5px 9px', borderRadius: '8px' }}
+                          value={dossierDateFilter}
+                          onChange={(e) => setDossierDateFilter(e.target.value as any)}
+                        >
+                          <option value="all">All Dates</option>
+                          <option value="today_yesterday">Today &amp; Yesterday</option>
+                          <option value="today">Today Only</option>
+                          <option value="yesterday">Yesterday Only</option>
+                        </select>
+                        <select
+                          className="form-control"
+                          style={{ width: 'auto', fontSize: '11.5px', padding: '5px 9px', borderRadius: '8px' }}
+                          value={dossierMgrFilter}
+                          onChange={(e) => setDossierMgrFilter(e.target.value)}
+                        >
+                          <option value="ALL">All Managers ({uniqueMgrs.length})</option>
+                          {uniqueMgrs.map((m) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
+                        <select
+                          className="form-control"
+                          style={{ width: 'auto', fontSize: '11.5px', padding: '5px 9px', borderRadius: '8px' }}
+                          value={dossierCounsellorFilter}
+                          onChange={(e) => setDossierCounsellorFilter(e.target.value)}
+                        >
+                          <option value="ALL">All Counsellors ({uniqueCouns.length})</option>
+                          {uniqueCouns.map((c) => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          className="form-control"
+                          style={{ maxWidth: '240px', fontSize: '11.5px', padding: '5px 10px', borderRadius: '8px' }}
+                          placeholder="Search student, father, mobile or lead ID..."
+                          value={dossierSearch}
+                          onChange={(e) => setDossierSearch(e.target.value)}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleExportSchoolDispatchCsv}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid #CBD5E1',
+                          background: '#FFFFFF',
+                          color: '#1E293B',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        ↓ Export Dispatch Log (.csv)
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Manager & Counsellor Dispatch Tracker (Today vs Yesterday) */}
+                  {dossierTab === 'leads' && (dossierData?.staffPerformance || []).length > 0 && (
+                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '10px', padding: '10px 14px' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', marginBottom: '8px' }}>
+                        Manager &amp; Counsellor Dispatch Tracker (Today vs Yesterday)
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        {(dossierData?.staffPerformance || []).map((st, i) => (
+                          <div
+                            key={i}
+                            onClick={() => {
+                              if (st.role === 'Manager') setDossierMgrFilter((prev) => (prev === st.name ? 'ALL' : st.name));
+                              else setDossierCounsellorFilter((prev) => (prev === st.name ? 'ALL' : st.name));
+                            }}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '9px',
+                              padding: '7px 12px',
+                              borderRadius: '9px',
+                              border: '1px solid #E2E8F0',
+                              background: '#F8FAFC',
+                              cursor: 'pointer',
+                              minWidth: '175px',
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: '28px',
+                                height: '28px',
+                                borderRadius: '999px',
+                                background: st.role === 'Manager' ? '#DBEAFE' : '#DCFCE7',
+                                color: st.role === 'Manager' ? '#1D4ED8' : '#15803D',
+                                fontSize: '11px',
+                                fontWeight: 800,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {st.name.slice(0, 2).toUpperCase()}
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#0F172A' }}>
+                                {st.name}{' '}
+                                <span style={{ fontSize: '10px', color: '#16A34A', fontWeight: 700 }}>&bull; {st.role}</span>
+                              </div>
+                              <div style={{ fontSize: '10.5px', color: '#64748B' }}>
+                                {st.todayCount} Today &bull; {st.yesterdayCount} Yesterday &bull; <strong>{st.totalCount} Total</strong>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 1: Lead Dispatch Register (Admin Audit Log) */}
+                  {dossierTab === 'leads' && (
+                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden' }}>
+                      <div style={{ padding: '9px 14px', borderBottom: '1px solid #E2E8F0', fontSize: '12px', fontWeight: 800, color: '#0F172A', background: '#FFFFFF' }}>
+                        Lead Dispatch Register ({isSuperAdminEditor ? 'Admin Audit Log' : 'Manager Log'})
+                      </div>
+                      <div style={{ overflowX: 'auto' }}>
+                        <table className="data-table" style={{ margin: 0, fontSize: '11.5px' }}>
+                          <thead>
+                            <tr>
+                              <th>Date &amp; Time</th>
+                              <th>Student &amp; Class</th>
+                              <th>Parent Name</th>
+                              <th>Father&apos;s Name</th>
+                              <th>Contact Numbers (Primary / Alt)</th>
+                              <th>Sent By (Manager)</th>
+                              <th>Assigned Counsellor</th>
+                              <th>Status &amp; Notes</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filteredSentLeads.length === 0 ? (
+                              <tr>
+                                <td colSpan={8} style={{ textAlign: 'center', padding: '26px', color: '#64748B' }}>
+                                  No leads dispatched or shortlisted for {dossierSchool.name} matching your filter.
+                                </td>
+                              </tr>
+                            ) : (
+                              filteredSentLeads.map((row: any) => (
+                                <tr key={row.id}>
+                                  <td style={{ whiteSpace: 'nowrap', color: '#475569' }}>
+                                    {row.sentAt
+                                      ? new Date(row.sentAt).toLocaleString('en-IN', {
+                                          day: '2-digit',
+                                          month: 'short',
+                                          hour: '2-digit',
+                                          minute: '2-digit',
+                                          hour12: true,
+                                        })
+                                      : '—'}
+                                  </td>
+                                  <td>
+                                    <div style={{ fontWeight: 700, color: '#0F172A' }}>
+                                      {row.studentName}{' '}
+                                      <span style={{ fontWeight: 500, color: '#64748B' }}>({row.classGrade})</span>
+                                    </div>
+                                    <div style={{ fontSize: '10.5px', color: '#64748B' }}>{row.leadNumber}</div>
+                                  </td>
+                                  <td style={{ fontWeight: 600, color: '#1E293B' }}>{row.parentName}</td>
+                                  <td style={{ color: '#334155' }}>{row.fatherName}</td>
+                                  <td style={{ fontFamily: 'monospace', fontSize: '11px', whiteSpace: 'nowrap' }}>
+                                    P: {row.mobile}
+                                    {row.altPhone ? ` • Alt: ${row.altPhone}` : ''}
+                                  </td>
+                                  <td style={{ fontWeight: 600, color: '#0F172A' }}>{row.sentBy}</td>
+                                  <td style={{ color: '#334155' }}>{row.assignedCounsellor}</td>
+                                  <td>
+                                    <span
+                                      style={{
+                                        display: 'inline-block',
+                                        fontSize: '10px',
+                                        fontWeight: 700,
+                                        padding: '2px 7px',
+                                        borderRadius: '6px',
+                                        background: row.channel === 'Shared with School' ? '#DBEAFE' : '#FEF3C7',
+                                        color: row.channel === 'Shared with School' ? '#1D4ED8' : '#B45309',
+                                        marginRight: '6px',
+                                      }}
+                                    >
+                                      {row.channel}
+                                    </span>
+                                    <span style={{ fontSize: '11px', color: '#475569' }}>{row.notes}</span>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 2: School Visits Scheduled by Manager */}
+                  {dossierTab === 'visits' && (
+                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden' }}>
+                      <table className="data-table" style={{ margin: 0, fontSize: '12px' }}>
+                        <thead>
+                          <tr>
+                            <th>Lead ID</th>
+                            <th>Student &amp; Parent</th>
+                            <th>Visit Mode</th>
+                            <th>Scheduled Date &amp; Time</th>
+                            <th>Manager</th>
+                            <th>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(dossierData?.visits || []).length === 0 ? (
+                            <tr>
+                              <td colSpan={6} style={{ textAlign: 'center', padding: '26px', color: '#64748B' }}>
+                                No parents have been sent for an Online or Campus Visit to {dossierSchool.name} yet.
+                              </td>
+                            </tr>
+                          ) : (
+                            (dossierData?.visits || []).map((v: any) => (
+                              <tr key={v.id}>
+                                <td style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{v.leadNumber}</td>
+                                <td>
+                                  <div style={{ fontWeight: 700, color: '#0F172A' }}>{v.studentName}</div>
+                                  <div style={{ fontSize: '11px', color: '#64748B' }}>
+                                    {v.parentName} &bull; {v.mobile}
+                                  </div>
+                                </td>
+                                <td>
+                                  <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: v.tourType.includes('Offline') ? '#FEF3C7' : '#EFF6FF', color: v.tourType.includes('Offline') ? '#B45309' : '#1D4ED8' }}>
+                                    {v.tourType}
+                                  </span>
+                                </td>
+                                <td style={{ whiteSpace: 'nowrap', fontSize: '11.5px' }}>
+                                  {v.scheduledAt
+                                    ? new Date(v.scheduledAt).toLocaleString('en-IN', {
+                                        day: '2-digit',
+                                        month: 'short',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                        hour12: true,
+                                      })
+                                    : '—'}
+                                </td>
+                                <td style={{ fontWeight: 600 }}>{v.managerName}</td>
+                                <td>
+                                  <span className="badge badge-success" style={{ fontSize: '10.5px' }}>
+                                    {v.status}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {/* TAB 3: Parent Fee Payments to This School */}
+                  {dossierTab === 'fees' && (
+                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden' }}>
+                      <table className="data-table" style={{ margin: 0, fontSize: '12px' }}>
+                        <thead>
+                          <tr>
+                            <th>Lead ID</th>
+                            <th>Student &amp; Parent</th>
+                            <th>Fee / Installment</th>
+                            <th>Amount (₹)</th>
+                            <th>Mode &amp; UTR</th>
+                            <th>Date</th>
+                            <th>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(dossierData?.feePayments || []).length === 0 ? (
+                            <tr>
+                              <td colSpan={7} style={{ textAlign: 'center', padding: '26px', color: '#64748B' }}>
+                                No parent fee payments recorded for {dossierSchool.name} yet.
+                              </td>
+                            </tr>
+                          ) : (
+                            (dossierData?.feePayments || []).map((fp: any) => (
+                              <tr key={fp.id}>
+                                <td style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{fp.leadNumber}</td>
+                                <td>
+                                  <div style={{ fontWeight: 700, color: '#0F172A' }}>{fp.studentName}</div>
+                                  <div style={{ fontSize: '11px', color: '#64748B' }}>
+                                    {fp.parentName} &bull; {fp.mobile}
+                                  </div>
+                                </td>
+                                <td style={{ fontWeight: 600 }}>{fp.title}</td>
+                                <td style={{ fontWeight: 800, color: '#0F172A', whiteSpace: 'nowrap' }}>
+                                  ₹{Number(fp.amount || 0).toLocaleString('en-IN')}
+                                </td>
+                                <td style={{ fontSize: '11px', color: '#475569' }}>
+                                  {fp.paymentMode} {fp.utrNumber && fp.utrNumber !== '—' ? `• ${fp.utrNumber}` : ''}
+                                </td>
+                                <td style={{ whiteSpace: 'nowrap', fontSize: '11.5px' }}>
+                                  {fp.paidAt
+                                    ? new Date(fp.paidAt).toLocaleDateString('en-IN', {
+                                        day: '2-digit',
+                                        month: 'short',
+                                        year: 'numeric',
+                                      })
+                                    : '—'}
+                                </td>
+                                <td>
+                                  <span
+                                    style={{
+                                      fontSize: '10.5px',
+                                      fontWeight: 700,
+                                      padding: '2px 8px',
+                                      borderRadius: '999px',
+                                      background: fp.status === 'PAID' ? '#DCFCE7' : '#FEF3C7',
+                                      color: fp.status === 'PAID' ? '#15803D' : '#B45309',
+                                    }}
+                                  >
+                                    {fp.status}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {/* TAB 4: Manager & Counsellor Performance */}
+                  {dossierTab === 'performance' && (
+                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden' }}>
+                      <table className="data-table" style={{ margin: 0, fontSize: '12px' }}>
+                        <thead>
+                          <tr>
+                            <th>Staff Name</th>
+                            <th>Role</th>
+                            <th>Today</th>
+                            <th>Yesterday</th>
+                            <th>Total Leads Sent to School</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(dossierData?.staffPerformance || []).length === 0 ? (
+                            <tr>
+                              <td colSpan={5} style={{ textAlign: 'center', padding: '26px', color: '#64748B' }}>
+                                No manager or counsellor dispatches recorded for this school yet.
+                              </td>
+                            </tr>
+                          ) : (
+                            (dossierData?.staffPerformance || []).map((st, idx) => (
+                              <tr key={idx}>
+                                <td style={{ fontWeight: 700, color: '#0F172A' }}>{st.name}</td>
+                                <td>
+                                  <span className="badge badge-info" style={{ fontSize: '10.5px' }}>{st.role}</span>
+                                </td>
+                                <td style={{ fontWeight: 700, color: '#16A34A' }}>{st.todayCount}</td>
+                                <td style={{ fontWeight: 600, color: '#475569' }}>{st.yesterdayCount}</td>
+                                <td style={{ fontWeight: 800, color: '#0F172A' }}>{st.totalCount}</td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {/* TAB 5: School Profile & Class Fees */}
+                  {dossierTab === 'prospectus' && (
+                    <>
                   {/* Class-wise Fee Breakdown if available */}
                   {Array.isArray(dossierSchool.classFees) && dossierSchool.classFees.length > 0 && (
-                    <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden' }}>
+                    <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden', background: '#FFFFFF' }}>
                       <div style={{ background: '#F8FAFC', padding: '8px 12px', borderBottom: '1px solid #E2E8F0', fontSize: '12px', fontWeight: 800, color: '#0F172A' }}>
                         Class-wise Fee Structure ({dossierSchool.classFees.length} Classes)
                       </div>
-                      <div style={{ maxHeight: '160px', overflowY: 'auto' }}>
+                      <div style={{ maxHeight: '180px', overflowY: 'auto' }}>
                         <table className="data-table" style={{ margin: 0, fontSize: '12px' }}>
                           <thead>
                             <tr>
@@ -4079,11 +4750,13 @@ export function SchoolsView({
                       </div>
                     </div>
                   )}
+                    </>
+                  )}
 
-                  {/* Shareable Formatted Dossier Text */}
-                  <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', padding: '12px', background: '#F8FAFC' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
-                      <span style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>
+                  {/* Always-Ready Shareable School Dossier Preview Box (Matching Reference Bottom Card) */}
+                  <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', padding: '11px 14px', background: '#FFFFFF' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                      <span style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A' }}>
                         Shareable School Dossier (WhatsApp / Parent Prospectus)
                       </span>
                       <div style={{ display: 'flex', gap: '6px' }}>
@@ -4108,14 +4781,14 @@ export function SchoolsView({
                         margin: 0,
                         whiteSpace: 'pre-wrap',
                         fontFamily: 'inherit',
-                        fontSize: '12.5px',
-                        lineHeight: 1.55,
+                        fontSize: '11.5px',
+                        lineHeight: 1.5,
                         color: '#1E293B',
-                        background: '#FFFFFF',
+                        background: '#F8FAFC',
                         border: '1px solid #E2E8F0',
                         borderRadius: '8px',
-                        padding: '12px',
-                        maxHeight: '260px',
+                        padding: '10px 12px',
+                        maxHeight: '140px',
                         overflowY: 'auto',
                       }}
                     >
@@ -4126,27 +4799,46 @@ export function SchoolsView({
               )}
             </div>
 
-            <div className="modal-footer" style={{ flexShrink: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline"
-                onClick={() => {
-                  const txt = buildSchoolDossierText(dossierSchool, dossierLang);
-                  navigator.clipboard.writeText(txt);
-                  setDossierCopied(true);
-                  onShowToast('School Dossier copied to clipboard!', 'success');
-                  setTimeout(() => setDossierCopied(false), 2000);
-                }}
-              >
-                {dossierCopied ? '✓ Copied Dossier!' : 'Copy Dossier Text'}
-              </button>
-              <button type="button" className="btn btn-sm btn-primary" onClick={() => setDossierSchool(null)}>
-                Close
-              </button>
+            {/* Footer */}
+            <div
+              style={{
+                padding: '10px 20px',
+                borderTop: '1px solid #E2E8F0',
+                background: '#FFFFFF',
+                flexShrink: 0,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '8px',
+              }}
+            >
+              <span style={{ fontSize: '11.5px', color: '#64748B' }}>
+                Showing {filteredSentLeads.length} of {allSentLeads.length} dispatched leads &bull; Real-time synchronization
+              </span>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => {
+                    const txt = buildSchoolDossierText(dossierSchool, dossierLang);
+                    navigator.clipboard.writeText(txt);
+                    setDossierCopied(true);
+                    onShowToast('School Dossier copied to clipboard!', 'success');
+                    setTimeout(() => setDossierCopied(false), 2000);
+                  }}
+                >
+                  {dossierCopied ? '✓ Copied Dossier!' : 'Copy Dossier Text'}
+                </button>
+                <button type="button" className="btn btn-sm btn-outline" onClick={() => setDossierSchool(null)}>
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Admin-Only Edit School Modal (Never visible to Manager or Counsellor) */}
       {isSuperAdminEditor && editingSchool && (
@@ -4632,16 +5324,18 @@ export function SchoolsView({
                   <strong><CrmIcon name="calendar" size={16} /> Session:</strong> {selectedSchool.academicSession || 'April to March'} (Fee Session:{' '}
                   {selectedSchool.latestFeeSession || '2026-2027'})
                 </div>
-                <div>
-                  <strong><CrmIcon name="rupee" size={16} /> Commission Split:</strong> Total ₹
-                  {Number(selectedSchool.defaultCommission || 35000).toLocaleString('en-IN')}
-                  <br />
-                  <span style={{ fontSize: '11.5px', color: '#1E40AF' }}>
-                    Jr: ₹{Number(selectedSchool.jrCommission || 5000).toLocaleString('en-IN')} • Sr: ₹
-                    {Number(selectedSchool.srCommission || 7000).toLocaleString('en-IN')} • Org Profit: ₹
-                    {Number(selectedSchool.netProfit || 23000).toLocaleString('en-IN')}
-                  </span>
-                </div>
+                {isSuperAdminEditor && (
+                  <div>
+                    <strong><CrmIcon name="rupee" size={16} /> Commission Split:</strong> Total ₹
+                    {Number(selectedSchool.defaultCommission || 35000).toLocaleString('en-IN')}
+                    <br />
+                    <span style={{ fontSize: '11.5px', color: '#1E40AF' }}>
+                      Jr: ₹{Number(selectedSchool.jrCommission || 5000).toLocaleString('en-IN')} • Sr: ₹
+                      {Number(selectedSchool.srCommission || 7000).toLocaleString('en-IN')} • Org Profit: ₹
+                      {Number(selectedSchool.netProfit || 23000).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* About / Description */}

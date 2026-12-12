@@ -46,6 +46,296 @@ export class SchoolsService {
     return updated;
   }
 
+  async getSchoolDossier(id: string) {
+    const school = await this.findOne(id);
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const startOfTodayMs = startOfToday.getTime();
+    const startOfYesterdayMs = startOfTodayMs - 24 * 60 * 60 * 1000;
+
+    const [shortlists, sentRemarks, tours, admissions] = await Promise.all([
+      this.prisma.shortlist
+        .findMany({
+          where: { schoolId: school.id },
+          include: {
+            lead: {
+              select: {
+                id: true,
+                leadNumber: true,
+                studentName: true,
+                fatherName: true,
+                motherName: true,
+                parentName: true,
+                parentPhone: true,
+                alternateMobile: true,
+                applyingForGrade: true,
+                status: true,
+                assignedManager: { select: { id: true, fullName: true } },
+                assignedCounsellor: { select: { id: true, fullName: true } },
+              },
+            },
+            addedBy: { select: { id: true, fullName: true, role: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 250,
+        })
+        .catch(() => []),
+      this.prisma.leadRemark
+        .findMany({
+          where: {
+            AND: [
+              { content: { contains: 'Sent Parent & Student Details to School', mode: 'insensitive' } },
+              { content: { contains: school.name, mode: 'insensitive' } },
+            ],
+          },
+          include: {
+            lead: {
+              select: {
+                id: true,
+                leadNumber: true,
+                studentName: true,
+                fatherName: true,
+                motherName: true,
+                parentName: true,
+                parentPhone: true,
+                alternateMobile: true,
+                applyingForGrade: true,
+                status: true,
+                assignedManager: { select: { id: true, fullName: true } },
+                assignedCounsellor: { select: { id: true, fullName: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 250,
+        })
+        .catch(() => []),
+      this.prisma.schoolTour
+        .findMany({
+          where: {
+            OR: [
+              { schoolId: school.id },
+              { schoolName: { equals: school.name, mode: 'insensitive' } },
+            ],
+          },
+          include: {
+            lead: {
+              select: {
+                id: true,
+                leadNumber: true,
+                studentName: true,
+                fatherName: true,
+                parentName: true,
+                parentPhone: true,
+                applyingForGrade: true,
+                assignedManager: { select: { fullName: true } },
+              },
+            },
+          },
+          orderBy: { scheduledAt: 'desc' },
+          take: 250,
+        })
+        .catch(() => []),
+      this.prisma.admission
+        .findMany({
+          where: { schoolId: school.id },
+          include: {
+            lead: {
+              select: {
+                id: true,
+                leadNumber: true,
+                studentName: true,
+                fatherName: true,
+                parentName: true,
+                parentPhone: true,
+              },
+            },
+            installments: { orderBy: { installmentNumber: 'asc' } },
+            manager: { select: { fullName: true } },
+            counsellor: { select: { fullName: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 250,
+        })
+        .catch(() => []),
+    ]);
+
+    // Merge Shortlists + Direct WhatsApp-to-School referrals (deduplicated per lead)
+    const leadsMap = new Map<string, any>();
+    sentRemarks.forEach((r: any) => {
+      if (!r.lead?.id) return;
+      const ts = new Date(r.createdAt).getTime();
+      leadsMap.set(r.lead.id, {
+        id: r.id,
+        leadId: r.lead.id,
+        leadNumber: r.lead.leadNumber || '—',
+        studentName: r.lead.studentName || 'Student',
+        parentName: r.lead.parentName || r.lead.fatherName || r.lead.motherName || 'Parent',
+        fatherName: r.lead.fatherName || r.lead.parentName || '—',
+        mobile: r.lead.parentPhone || '—',
+        altPhone: r.lead.alternateMobile || '',
+        classGrade: r.lead.applyingForGrade || '—',
+        status: r.lead.status || 'new',
+        sentBy: r.userName || r.lead.assignedManager?.fullName || 'Manager',
+        assignedCounsellor: r.lead.assignedCounsellor?.fullName || '—',
+        channel: 'Shared with School',
+        notes: 'Sent via WhatsApp to School',
+        sentAt: r.createdAt,
+        isToday: ts >= startOfTodayMs,
+        isYesterday: ts >= startOfYesterdayMs && ts < startOfTodayMs,
+      });
+    });
+    shortlists.forEach((sl: any) => {
+      if (!sl.lead?.id || leadsMap.has(sl.lead.id)) return;
+      const ts = new Date(sl.createdAt).getTime();
+      leadsMap.set(sl.lead.id, {
+        id: sl.id,
+        leadId: sl.lead.id,
+        leadNumber: sl.lead.leadNumber || '—',
+        studentName: sl.lead.studentName || 'Student',
+        parentName: sl.lead.parentName || sl.lead.fatherName || sl.lead.motherName || 'Parent',
+        fatherName: sl.lead.fatherName || sl.lead.parentName || '—',
+        mobile: sl.lead.parentPhone || '—',
+        altPhone: sl.lead.alternateMobile || '',
+        classGrade: sl.lead.applyingForGrade || '—',
+        status: sl.lead.status || 'new',
+        sentBy: sl.addedBy?.fullName || sl.lead.assignedManager?.fullName || 'Manager',
+        assignedCounsellor: sl.lead.assignedCounsellor?.fullName || '—',
+        channel: 'Shortlisted',
+        notes: sl.notes || 'Shortlisted for parent',
+        sentAt: sl.createdAt,
+        isToday: ts >= startOfTodayMs,
+        isYesterday: ts >= startOfYesterdayMs && ts < startOfTodayMs,
+      });
+    });
+    const leadsSent = Array.from(leadsMap.values()).sort(
+      (a, b) => new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime(),
+    );
+
+    // Build Manager & Counsellor Dispatch Tracker (Today vs Yesterday)
+    const staffMap = new Map<string, { name: string; role: string; todayCount: number; yesterdayCount: number; totalCount: number }>();
+    const bumpStaff = (name: string, role: string, isToday: boolean, isYesterday: boolean) => {
+      const clean = String(name || '').trim();
+      if (!clean || clean === '—') return;
+      const key = `${role}:${clean.toLowerCase()}`;
+      const existing = staffMap.get(key) || { name: clean, role, todayCount: 0, yesterdayCount: 0, totalCount: 0 };
+      existing.totalCount += 1;
+      if (isToday) existing.todayCount += 1;
+      if (isYesterday) existing.yesterdayCount += 1;
+      staffMap.set(key, existing);
+    };
+    leadsSent.forEach((row) => {
+      bumpStaff(row.sentBy, 'Manager', row.isToday, row.isYesterday);
+      bumpStaff(row.assignedCounsellor, 'Counsellor', row.isToday, row.isYesterday);
+    });
+    const staffPerformance = Array.from(staffMap.values()).sort((a, b) => b.totalCount - a.totalCount);
+
+    const formattedVisits = tours.map((t: any) => {
+      const ts = new Date(t.scheduledAt || t.createdAt).getTime();
+      return {
+        id: t.id,
+        leadId: t.leadId,
+        leadNumber: t.lead?.leadNumber || '—',
+        studentName: t.lead?.studentName || 'Student',
+        parentName: t.lead?.fatherName || t.lead?.parentName || 'Parent',
+        mobile: t.lead?.parentPhone || '—',
+        tourType: t.tourType === 'VISIT_PHYSICAL' ? 'Offline Campus Visit' : 'Online Zoom Tour',
+        scheduledAt: t.scheduledAt,
+        status: t.status || 'SCHEDULED',
+        managerName: t.lead?.assignedManager?.fullName || 'Manager',
+        feedback: t.postTourFeedback || '',
+        isToday: ts >= startOfTodayMs || new Date(t.createdAt).getTime() >= startOfTodayMs,
+      };
+    });
+
+    const feePayments: any[] = [];
+    const paidLeadIds = new Set<string>();
+    let totalFeePaidAmount = 0;
+
+    admissions.forEach((adm: any) => {
+      const sName = adm.studentName || adm.lead?.studentName || 'Student';
+      const pName = adm.parentName || adm.lead?.fatherName || adm.lead?.parentName || 'Parent';
+      const phone = adm.lead?.parentPhone || '—';
+      const lNum = adm.lead?.leadNumber || adm.admissionNumber || '—';
+      const mgr = adm.manager?.fullName || adm.counsellor?.fullName || 'Manager';
+
+      if (Array.isArray(adm.installments) && adm.installments.length > 0) {
+        adm.installments.forEach((inst: any) => {
+          const isPaid = String(inst.status || '').toUpperCase() === 'PAID';
+          const amt = Number(inst.amount || 0);
+          if (isPaid) {
+            totalFeePaidAmount += amt;
+            if (adm.leadId) paidLeadIds.add(adm.leadId);
+          }
+          feePayments.push({
+            id: inst.id,
+            leadNumber: lNum,
+            studentName: sName,
+            parentName: pName,
+            mobile: phone,
+            title: inst.title || `Installment #${inst.installmentNumber}`,
+            amount: amt,
+            status: String(inst.status || 'PENDING').toUpperCase(),
+            paymentMode: inst.paymentMode || '—',
+            utrNumber: inst.utrNumber || '—',
+            paidAt: inst.paidAt || inst.dueDate,
+            managerName: mgr,
+          });
+        });
+      } else {
+        const isPaid = ['admitted', 'enrolled', 'fee_paid', 'confirmed'].includes(
+          String(adm.stage || adm.status || '').toLowerCase(),
+        );
+        const amt = Number(adm.feeAgreed || 0);
+        if (isPaid && amt > 0) {
+          totalFeePaidAmount += amt;
+          if (adm.leadId) paidLeadIds.add(adm.leadId);
+        }
+        feePayments.push({
+          id: adm.id,
+          leadNumber: lNum,
+          studentName: sName,
+          parentName: pName,
+          mobile: phone,
+          title: `Admission (${adm.admissionClass || 'Class'})`,
+          amount: amt,
+          status: isPaid ? 'PAID' : String(adm.stage || 'APPLIED').toUpperCase(),
+          paymentMode: '—',
+          utrNumber: adm.receiptNumber || '—',
+          paidAt: adm.updatedAt || adm.createdAt,
+          managerName: mgr,
+        });
+      }
+    });
+
+    const visitsCompleted = formattedVisits.filter((v) => String(v.status).toUpperCase() === 'COMPLETED').length;
+    const visitsUpcoming = formattedVisits.filter((v) => String(v.status).toUpperCase() === 'SCHEDULED').length;
+    const confirmedAdmissions = Math.max(paidLeadIds.size, admissions.filter((a: any) => ['admitted', 'enrolled', 'confirmed'].includes(String(a.stage || a.status || '').toLowerCase())).length);
+    const expectedCommission = confirmedAdmissions * Number(school.defaultCommission || 35000);
+
+    return {
+      school,
+      summary: {
+        leadsToday: leadsSent.filter((l) => l.isToday).length,
+        leadsYesterday: leadsSent.filter((l) => l.isYesterday).length,
+        totalLeadsSent: leadsSent.length,
+        visitsToday: formattedVisits.filter((v) => v.isToday).length,
+        visitsCompleted,
+        visitsUpcoming,
+        totalVisits: formattedVisits.length,
+        paidParentsCount: paidLeadIds.size,
+        confirmedAdmissions,
+        totalFeePaidAmount,
+        totalAdmissions: admissions.length,
+        expectedCommission,
+      },
+      staffPerformance,
+      leadsSent,
+      visits: formattedVisits,
+      feePayments,
+    };
+  }
+
   constructor(
     private prisma: PrismaService,
     private notifications: NotificationsService,

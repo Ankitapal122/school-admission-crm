@@ -59,6 +59,12 @@ export class SchoolsController {
     res.end(buf);
   }
 
+  @Get(':id/dossier')
+  async getSchoolDossier(@Param('id') id: string) {
+    const dossier = await this.schoolsService.getSchoolDossier(id);
+    return apiEnvelope(dossier, undefined, dossier);
+  }
+
   @Get(':id')
   async getSchool(@Param('id') id: string) {
     const school = await this.schoolsService.findOne(id);
@@ -72,7 +78,7 @@ export class SchoolsController {
     return apiEnvelope(school, 'School created cleanly', { school });
   }
 
-  @Roles('SUPER_ADMIN', 'SENIOR_MANAGER')
+  @Roles('SUPER_ADMIN')
   @Patch(':id/partner')
   async togglePartner(@Param('id') id: string, @Body() body: any, @Req() req: any) {
     const school = await this.schoolsService.togglePartner(id, body?.isPartner, req.user);

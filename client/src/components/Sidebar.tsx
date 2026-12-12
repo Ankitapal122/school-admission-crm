@@ -393,13 +393,22 @@ export default function Sidebar({
                 }}
               >
                 <a
-                  className={`nav-item ${currentTab === 'leads' ? 'active' : ''}`}
-                  onClick={() => handleNavClick('leads')}
+                  className={`nav-item ${currentTab === 'leads' && !activeTodaySubFilter ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveTodaySubFilter('');
+                    try {
+                      sessionStorage.setItem('crm_leads_filter', 'all');
+                    } catch {}
+                    handleNavClick('leads');
+                    setTimeout(() => {
+                      window.dispatchEvent(new CustomEvent('crm-leads-filter', { detail: 'all' }));
+                    }, 40);
+                  }}
                   style={{
                     fontSize: '12.5px',
                     padding: '7px 12px',
                     minHeight: '32px',
-                    opacity: currentTab === 'leads' ? 1 : 0.88,
+                    opacity: currentTab === 'leads' && !activeTodaySubFilter ? 1 : 0.88,
                     whiteSpace: 'nowrap',
                     justifyContent: 'space-between',
                   }}
@@ -423,8 +432,27 @@ export default function Sidebar({
               </div>
             )}
             <a
+              className={`nav-item ${currentTab === 'leads' && activeTodaySubFilter ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTodaySubFilter('fresher');
+                try {
+                  sessionStorage.setItem('crm_leads_filter', 'fresher');
+                } catch {}
+                handleNavClick('leads');
+                setTimeout(() => {
+                  window.dispatchEvent(new CustomEvent('crm-leads-filter', { detail: 'fresher' }));
+                }, 40);
+              }}
+            >
+              <span className="nav-icon"><CrmIcon name="calendar" size={17} /></span>
+              <span>Today&apos;s Work</span>
+            </a>
+            <a
               className={`nav-item ${currentTab === 'todays-call' ? 'active' : ''}`}
-              onClick={() => handleNavClick('todays-call')}
+              onClick={() => {
+                setActiveTodaySubFilter('');
+                handleNavClick('todays-call');
+              }}
             >
               <span className="nav-icon"><CrmIcon name="phone" size={17} /></span>
               <span>Today&apos;s Call</span>
@@ -847,68 +875,11 @@ export default function Sidebar({
             )}
             <a
               className={`nav-item ${currentTab === 'schools' || currentTab === 'schools-partner' || currentTab === 'schools-all' ? 'active' : ''}`}
-              onClick={() => setSchoolMgmtOpen((prev) => !prev)}
-              style={{ justifyContent: 'space-between' }}
+              onClick={() => handleNavClick('schools')}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
-                <span className="nav-icon"><CrmIcon name="school" size={17} /></span>
-                <span>School Management</span>
-              </span>
-              <span
-                style={{
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  opacity: 0.85,
-                  transition: 'transform 0.2s ease',
-                  transform: schoolMgmtOpen ? 'rotate(90deg)' : 'rotate(0deg)',
-                  display: 'inline-block',
-                }}
-              >
-                ›
-              </span>
+              <span className="nav-icon"><CrmIcon name="school" size={17} /></span>
+              <span>School Management</span>
             </a>
-            {schoolMgmtOpen && !collapsed && (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '2px',
-                  paddingLeft: '14px',
-                  marginBottom: '6px',
-                  borderLeft: '2px solid rgba(147, 197, 253, 0.28)',
-                  marginLeft: '16px',
-                }}
-              >
-                <a
-                  className={`nav-item ${currentTab === 'schools-partner' ? 'active' : ''}`}
-                  onClick={() => handleNavClick('schools-partner')}
-                  style={{
-                    fontSize: '12.5px',
-                    padding: '7px 12px',
-                    minHeight: '32px',
-                    opacity: currentTab === 'schools-partner' ? 1 : 0.88,
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  <span className="nav-icon"><CrmIcon name="check-circle" size={14} /></span>
-                  <span>Partner Schools</span>
-                </a>
-                <a
-                  className={`nav-item ${currentTab === 'schools-all' || currentTab === 'schools' ? 'active' : ''}`}
-                  onClick={() => handleNavClick('schools-all')}
-                  style={{
-                    fontSize: '12.5px',
-                    padding: '7px 12px',
-                    minHeight: '32px',
-                    opacity: currentTab === 'schools-all' || currentTab === 'schools' ? 1 : 0.88,
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  <span className="nav-icon"><CrmIcon name="globe" size={14} /></span>
-                  <span>All Schools</span>
-                </a>
-              </div>
-            )}
             <a
               className={`nav-item ${currentTab === 'admissions' ? 'active' : ''}`}
               onClick={() => handleNavClick('admissions')}
