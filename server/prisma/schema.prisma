@@ -325,6 +325,7 @@ model User {
   systemSettingsUpdated  SystemSetting[]
   activityConfirmations  ActivityConfirmation[]
   paymentsRecorded       Payment[]
+  callRecordings         CallRecording[]
 
   @@index([role, status])
   @@index([managerId])
@@ -484,6 +485,7 @@ model Lead {
   communicationLogs     CommunicationLog[]
   activityConfirmations ActivityConfirmation[]
   tours                 SchoolTour[]
+  callRecordings        CallRecording[]
 
   @@index([parentPhone, studentName, classGrade])
   @@index([status])
@@ -1252,4 +1254,26 @@ model AdmissionInstallment {
   @@index([admissionId])
   @@index([status])
   @@map("admission_installments")
+}
+
+model CallRecording {
+  id              String   @id @default(uuid())
+  leadId          String   @map("lead_id")
+  managerId       String   @map("manager_id")
+  phoneNumber     String   @map("phone_number")
+  audioUrl        String   @map("audio_url")
+  filePath        String?  @map("file_path")
+  durationSeconds Int      @default(0) @map("duration_seconds")
+  fileSizeKb      Int      @default(0) @map("file_size_kb")
+  recordedAt      DateTime @default(now()) @map("recorded_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  lead    Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  manager User @relation(fields: [managerId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, recordedAt])
+  @@index([managerId, recordedAt])
+  @@index([phoneNumber])
+  @@index([recordedAt])
+  @@map("call_recordings")
 }

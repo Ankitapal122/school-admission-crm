@@ -314,12 +314,12 @@ export class CallsController {
   }
 
   @Get('log/:lead_id')
-  async getCallLogs(@Param('lead_id') leadId: string) {
-    const logs = await this.commService.getCallLogsForLead(leadId);
+  async getCallLogs(@Param('lead_id') leadId: string, @Req() req: any) {
+    const logs = await this.commService.getCallLogsForLead(leadId, req.user);
     return apiEnvelope(logs, undefined, { logs });
   }
 
-  @Roles('SUPER_ADMIN', 'SENIOR_MANAGER')
+  @Roles('SUPER_ADMIN', 'SENIOR_MANAGER', 'COUNSELLOR')
   @Get('todays-call-report')
   async getTodaysCallReport(
     @Req() req: any,

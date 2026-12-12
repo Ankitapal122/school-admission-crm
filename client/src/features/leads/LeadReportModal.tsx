@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import CrmIcon from '../../components/CrmIcon';
+import {
+  buildAudioStreamUrl,
+  formatRecordingDuration,
+  type CallRecordingItem,
+} from '../../components/CallRecordingsDrawer';
 import { apiCall } from '../../lib/api';
 import { useAuthStore } from '../../stores/authStore';
 import { hasRole } from '../../lib/roles';
@@ -28,6 +33,30 @@ export default function LeadReportModal({
   const [savingRemark, setSavingRemark] = useState(false);
 
   const [historyTimeline, setHistoryTimeline] = useState<any[]>([]);
+  const [callRecordings, setCallRecordings] = useState<CallRecordingItem[]>([]);
+  const [loadingRecordings, setLoadingRecordings] = useState(false);
+
+  useEffect(() => {
+    const id = lead?.id || initialLead?.id;
+    if (!id) return;
+    let active = true;
+    setLoadingRecordings(true);
+    apiCall(`/calls/recordings/lead/${encodeURIComponent(id)}`)
+      .then((res) => {
+        if (!active) return;
+        const data = res?.data || res || {};
+        setCallRecordings(Array.isArray(data.recordings) ? data.recordings : []);
+      })
+      .catch(() => {
+        if (active) setCallRecordings([]);
+      })
+      .finally(() => {
+        if (active) setLoadingRecordings(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [lead?.id, initialLead?.id]);
   const [suggestedSchools, setSuggestedSchools] = useState<any[]>([]);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
 
@@ -2265,6 +2294,114 @@ export default function LeadReportModal({
                     <CrmIcon name="save" size={13} /> {savingRemark ? 'Saving...' : 'Save Remark'}
                   </button>
                 </form>
+              </div>
+
+              {/* 3B. Call Recordings Section */}
+              <div
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  borderRadius: '12px',
+                  border: '1px solid #E2E8F0',
+                  padding: '14px 16px',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                  marginBottom: '12px',
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: '13px',
+                    fontWeight: 800,
+                    color: '#0F172A',
+                    marginBottom: '10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <CrmIcon name="phone" size={14} color="#2563EB" /> Call Recordings
+                  </span>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      padding: '2px 9px',
+                      borderRadius: '999px',
+                      background: callRecordings.length > 0 ? '#DBEAFE' : '#F1F5F9',
+                      color: callRecordings.length > 0 ? '#1D4ED8' : '#64748B',
+                    }}
+                  >
+                    {callRecordings.length} {callRecordings.length === 1 ? 'Call' : 'Calls'}
+                  </span>
+                </div>
+
+                {loadingRecordings ? (
+                  <div style={{ fontSize: '12px', color: '#64748B', padding: '10px 0' }}>
+                    Loading call recordings...
+                  </div>
+                ) : callRecordings.length === 0 ? (
+                  <div
+                    style={{
+                      fontSize: '12px',
+                      color: '#64748B',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      background: '#F8FAFC',
+                      border: '1px dashed #CBD5E1',
+                    }}
+                  >
+                    Not Recorded — No synced call recordings available for this parent yet.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    {callRecordings.map((rec) => (
+                      <div
+                        key={rec.id}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '10px',
+                          border: '1px solid #E2E8F0',
+                          background: '#F8FAFC',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '8px',
+                            marginBottom: '6px',
+                            flexWrap: 'wrap',
+                            fontSize: '11.5px',
+                          }}
+                        >
+                          <strong style={{ color: '#0F172A' }}>{rec.managerName}</strong>
+                          <span style={{ color: '#64748B', fontWeight: 600 }}>
+                            {rec.recordedAt
+                              ? new Date(rec.recordedAt).toLocaleString('en-IN', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  hour12: true,
+                                })
+                              : '—'}{' '}
+                            • {formatRecordingDuration(rec.durationSeconds)} • {rec.fileSizeKb} KB
+                          </span>
+                        </div>
+                        <audio
+                          controls
+                          preload="none"
+                          src={buildAudioStreamUrl(rec.audioUrl)}
+                          style={{ width: '100%', height: '34px' }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* 4. History Timeline Matching Image 2 */}

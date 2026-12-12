@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import CrmIcon from '../../components/CrmIcon';
+import CallRecordingsDrawer from '../../components/CallRecordingsDrawer';
 import { apiCall, downloadApiFile } from '../../lib/api';
 import { useAuthStore } from '../../stores/authStore';
 import { hasRole } from '../../lib/roles';
@@ -2666,6 +2667,20 @@ export function SchoolsView({
   const [dossierCopied, setDossierCopied] = useState(false);
   const [dossierUpdatedAt, setDossierUpdatedAt] = useState<Date>(new Date());
   const [dossierDemoMode, setDossierDemoMode] = useState(false);
+  const [dossierRecCounts, setDossierRecCounts] = useState<Record<string, number>>({});
+  const [dossierRecDrawerLead, setDossierRecDrawerLead] = useState<any | null>(null);
+
+  useEffect(() => {
+    if (!dossierSchool) return;
+    apiCall('/calls/recordings/counts')
+      .then((res) => {
+        const data = res?.data || res || {};
+        if (data?.counts && typeof data.counts === 'object') {
+          setDossierRecCounts(data.counts);
+        }
+      })
+      .catch(() => {});
+  }, [dossierSchool?.id]);
 
   const buildDemoDossierData = () => {
     const nowMs = Date.now();
@@ -5281,8 +5296,46 @@ export function SchoolsView({
                                       <td style={{ padding: '11px 14px', fontWeight: 600, color: '#1E293B', whiteSpace: 'nowrap' }}>{row.parentName}</td>
                                       <td style={{ padding: '11px 14px', color: '#334155', whiteSpace: 'nowrap' }}>{row.fatherName}</td>
                                       <td style={{ padding: '11px 14px', fontFamily: 'monospace', fontSize: '11.5px', whiteSpace: 'nowrap', color: '#334155' }}>
-                                        P: {row.mobile}
-                                        {row.altPhone ? ` • Alt: ${row.altPhone}` : ''}
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                          <span>
+                                            P: {row.mobile}
+                                            {row.altPhone ? ` • Alt: ${row.altPhone}` : ''}
+                                          </span>
+                                          {row.leadId && (
+                                            <button
+                                              type="button"
+                                              title="Open parent call recordings"
+                                              onClick={() =>
+                                                setDossierRecDrawerLead({
+                                                  leadId: row.leadId,
+                                                  leadNumber: row.leadNumber,
+                                                  studentName: row.studentName,
+                                                  parentName: row.parentName,
+                                                  phoneNumber: row.mobile,
+                                                })
+                                              }
+                                              style={{
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '3px',
+                                                padding: '1px 7px',
+                                                borderRadius: '999px',
+                                                border: (dossierRecCounts[row.leadId] || 0) > 0 ? '1px solid #BFDBFE' : '1px solid #E2E8F0',
+                                                background: (dossierRecCounts[row.leadId] || 0) > 0 ? '#EFF6FF' : '#F8FAFC',
+                                                color: (dossierRecCounts[row.leadId] || 0) > 0 ? '#1D4ED8' : '#64748B',
+                                                fontSize: '10.5px',
+                                                fontWeight: 700,
+                                                fontFamily: 'inherit',
+                                                cursor: 'pointer',
+                                              }}
+                                            >
+                                              <CrmIcon name="phone" size={10} color={(dossierRecCounts[row.leadId] || 0) > 0 ? '#2563EB' : '#64748B'} />
+                                              <span>
+                                                {dossierRecCounts[row.leadId] || 0} {(dossierRecCounts[row.leadId] || 0) === 1 ? 'Call' : 'Calls'}
+                                              </span>
+                                            </button>
+                                          )}
+                                        </div>
                                       </td>
                                       <td style={{ padding: '11px 14px', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }}>
                                         {row.sentBy} <span style={{ fontWeight: 400, color: '#64748B' }}>(Mgr)</span>
@@ -5612,6 +5665,16 @@ export function SchoolsView({
           </div>
         );
       })()}
+
+      {/* Call Recordings Drawer opened from School Dossier */}
+      <CallRecordingsDrawer
+        leadId={dossierRecDrawerLead?.leadId || null}
+        leadNumber={dossierRecDrawerLead?.leadNumber}
+        studentName={dossierRecDrawerLead?.studentName}
+        parentName={dossierRecDrawerLead?.parentName}
+        phoneNumber={dossierRecDrawerLead?.phoneNumber}
+        onClose={() => setDossierRecDrawerLead(null)}
+      />
 
       {/* Admin-Only Edit School Modal (Never visible to Manager or Counsellor) */}
       {isSuperAdminEditor && editingSchool && (

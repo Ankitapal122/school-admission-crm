@@ -521,7 +521,7 @@ export default function App() {
               <ParentCommunicationRecordsView onShowToast={showToast} />
             )}
 
-            {currentTab === 'todays-call' && hasRole(user?.role, 'SUPER_ADMIN', 'ADMIN', 'SENIOR_MANAGER', 'MANAGER', 'SR_COUNSELLOR') && (
+            {currentTab === 'todays-call' && hasRole(user?.role, 'SUPER_ADMIN', 'ADMIN', 'SENIOR_MANAGER', 'MANAGER', 'SR_COUNSELLOR', 'COUNSELLOR', 'JR_COUNSELLOR') && (
               <TodaysCallView onNavigateTab={setCurrentTab} onShowToast={showToast} />
             )}
 

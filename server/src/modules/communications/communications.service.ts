@@ -866,10 +866,12 @@ export class CommunicationsService {
     return saved;
   }
 
-  async getCallLogsForLead(leadRef: string) {
+  async getCallLogsForLead(leadRef: string, actor?: any) {
     const lead = await this.resolveLead(leadRef);
+    const role = normalizeCanonicalRole(actor?.role);
+    const isAdmin = role === 'SUPER_ADMIN';
     return this.prisma.callLog.findMany({
-      where: { leadId: lead.id },
+      where: !isAdmin && actor?.id ? { leadId: lead.id, calledBy: actor.id } : { leadId: lead.id },
       include: { caller: { select: { id: true, fullName: true, role: true } } },
       orderBy: { calledAt: 'desc' },
     });
@@ -891,7 +893,7 @@ export class CommunicationsService {
     startOfToday.setHours(0, 0, 0, 0);
     const startOfYesterday = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000);
 
-    const [callLogs, waLogs, managers] = await Promise.all([
+    const [callLogs, callRecordings, waLogs, managers] = await Promise.all([
       this.prisma.callLog.findMany({
         where: targetCallerId ? { calledBy: targetCallerId } : undefined,
         include: {
@@ -920,6 +922,31 @@ export class CommunicationsService {
         orderBy: { calledAt: 'desc' },
         take: 1000,
       }),
+      this.prisma.callRecording.findMany({
+        where: targetCallerId ? { managerId: targetCallerId } : undefined,
+        include: {
+          lead: {
+            select: {
+              id: true,
+              leadNumber: true,
+              studentName: true,
+              parentName: true,
+              fatherName: true,
+              motherName: true,
+              parentPhone: true,
+            },
+          },
+          manager: {
+            select: {
+              id: true,
+              fullName: true,
+              role: true,
+            },
+          },
+        },
+        orderBy: { recordedAt: 'desc' },
+        take: 1000,
+      }).catch(() => []),
       this.prisma.whatsappLog.findMany({
         where: targetCallerId ? { sentBy: targetCallerId } : undefined,
         include: {
@@ -946,7 +973,7 @@ export class CommunicationsService {
       }),
       this.prisma.user.findMany({
         where: {
-          role: { in: ['SENIOR_MANAGER', 'SUPER_ADMIN', 'manager', 'super_admin'] as any },
+          role: { in: ['SENIOR_MANAGER', 'SUPER_ADMIN', 'COUNSELLOR', 'manager', 'super_admin', 'jr_counsellor'] as any },
           isActive: true,
         },
         select: { id: true, fullName: true, role: true, email: true },
@@ -961,6 +988,32 @@ export class CommunicationsService {
         .filter(Boolean),
     );
 
+    // Match CallRecordings to CallLogs by leadId + managerId (closest timestamp within 30 mins),
+    // and also surface any standalone auto-synced recordings that don't have a manual CallLog yet.
+    const usedRecordingIds = new Set<string>();
+    const findBestRecordingForCall = (leadId: string, callerId: string, calledAtMs: number) => {
+      let best: any = null;
+      let bestDiff = Infinity;
+      for (const rec of callRecordings) {
+        if (usedRecordingIds.has(rec.id)) continue;
+        if (rec.leadId !== leadId) continue;
+        if (callerId && rec.managerId && rec.managerId !== callerId) continue;
+        const diff = Math.abs(new Date(rec.recordedAt).getTime() - calledAtMs);
+        if (diff < 30 * 60 * 1000 && diff < bestDiff) {
+          best = rec;
+          bestDiff = diff;
+        }
+      }
+      if (!best) {
+        // Fallback: latest unused recording for the same leadId & callerId
+        best = callRecordings.find(
+          (rec) => !usedRecordingIds.has(rec.id) && rec.leadId === leadId && (!callerId || rec.managerId === callerId),
+        );
+      }
+      if (best) usedRecordingIds.add(best.id);
+      return best;
+    };
+
     const formattedCalls = callLogs.map((c: any) => {
       const ts = new Date(c.calledAt || c.createdAt).getTime();
       const bucket: 'today' | 'yesterday' | 'older' =
@@ -969,6 +1022,7 @@ export class CommunicationsService {
           : ts >= startOfYesterday.getTime()
             ? 'yesterday'
             : 'older';
+      const matchedRec = findBestRecordingForCall(c.leadId, c.calledBy, ts);
       return {
         id: c.id,
         logId: c.logId,
@@ -979,9 +1033,12 @@ export class CommunicationsService {
         mobile: c.recipientMobile || c.lead?.parentPhone || '—',
         outcome: c.outcome || 'interested',
         notes: c.notes || '',
-        durationSeconds: Number(c.durationSeconds || 0),
+        durationSeconds: Number(matchedRec?.durationSeconds || c.durationSeconds || 0),
         calledAt: c.calledAt || c.createdAt,
-        recordingLink: c.recordingLink || null,
+        recordingId: matchedRec?.id || null,
+        recordingLink: matchedRec?.audioUrl || c.recordingLink || null,
+        recordingDurationSeconds: matchedRec?.durationSeconds || Number(c.durationSeconds || 0),
+        recordingSizeKb: matchedRec?.fileSizeKb || null,
         callerId: c.calledBy,
         callerName: c.caller?.fullName || actor?.fullName || 'Manager',
         callerRole: c.caller?.role || 'SENIOR_MANAGER',
@@ -989,6 +1046,41 @@ export class CommunicationsService {
         bucket,
       };
     });
+
+    // Append any synced CallRecordings that don't yet have a manual CallLog entry
+    for (const rec of callRecordings) {
+      if (usedRecordingIds.has(rec.id)) continue;
+      const ts = new Date(rec.recordedAt || rec.createdAt).getTime();
+      const bucket: 'today' | 'yesterday' | 'older' =
+        ts >= startOfToday.getTime()
+          ? 'today'
+          : ts >= startOfYesterday.getTime()
+            ? 'yesterday'
+            : 'older';
+      formattedCalls.push({
+        id: `rec_${rec.id}`,
+        logId: `REC-${rec.id.slice(0, 6).toUpperCase()}`,
+        leadId: rec.leadId,
+        leadNumber: rec.lead?.leadNumber || '—',
+        studentName: rec.lead?.studentName || 'Unknown Lead',
+        parentName: rec.lead?.fatherName || rec.lead?.parentName || rec.lead?.motherName || 'Parent',
+        mobile: rec.lead?.parentPhone || `+91${rec.phoneNumber}`,
+        outcome: 'interested',
+        notes: 'Auto-synced mobile call recording',
+        durationSeconds: Number(rec.durationSeconds || 0),
+        calledAt: rec.recordedAt || rec.createdAt,
+        recordingId: rec.id,
+        recordingLink: rec.audioUrl,
+        recordingDurationSeconds: Number(rec.durationSeconds || 0),
+        recordingSizeKb: rec.fileSizeKb,
+        callerId: rec.managerId,
+        callerName: rec.manager?.fullName || actor?.fullName || 'Manager',
+        callerRole: rec.manager?.role || 'SENIOR_MANAGER',
+        whatsappSent: waSentLeadIds.has(rec.leadId),
+        bucket,
+      });
+    }
+    formattedCalls.sort((a, b) => new Date(b.calledAt).getTime() - new Date(a.calledAt).getTime());
 
     const todayCalls = formattedCalls.filter((c) => c.bucket === 'today');
     const yesterdayCalls = formattedCalls.filter((c) => c.bucket === 'yesterday');

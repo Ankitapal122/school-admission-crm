@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import CrmIcon from '../../components/CrmIcon';
+import CallRecordingsDrawer, { buildAudioStreamUrl } from '../../components/CallRecordingsDrawer';
 import { apiCall } from '../../lib/api';
 import { useAuthStore } from '../../stores/authStore';
 import { hasRole } from '../../lib/roles';
@@ -10,8 +11,12 @@ interface TodaysCallViewProps {
 }
 
 export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCallViewProps) {
-  const { user } = useAuthStore();
-  const isAdmin = hasRole(user?.role, 'SUPER_ADMIN');
+  const { user, previewRole, previewUser } = useAuthStore();
+  const effectiveRole = previewRole || user?.role;
+  const effectiveUserId = previewUser?.id || user?.id;
+  const effectiveUserName = previewUser?.fullName || user?.fullName;
+  const isAdmin = hasRole(effectiveRole, 'SUPER_ADMIN');
+  const isCounsellor = hasRole(effectiveRole, 'COUNSELLOR', 'JR_COUNSELLOR') && !isAdmin && !hasRole(effectiveRole, 'SENIOR_MANAGER', 'MANAGER');
 
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'today' | 'yesterday' | 'all' | 'whatsapp'>('today');
@@ -20,6 +25,7 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
   const [outcomeFilter, setOutcomeFilter] = useState<string>('ALL');
   const [selectedManagerId, setSelectedManagerId] = useState<string>('ALL');
   const [waConnected, setWaConnected] = useState<boolean>(false);
+  const [recordingDrawerLead, setRecordingDrawerLead] = useState<any | null>(null);
 
   const [report, setReport] = useState<{
     summary: {
@@ -52,12 +58,32 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
   const loadReport = async (mgrId: string = selectedManagerId) => {
     setLoading(true);
     try {
-      const qs = isAdmin && mgrId && mgrId !== 'ALL' ? `?manager_id=${encodeURIComponent(mgrId)}` : '';
+      const qs = isAdmin && mgrId && mgrId !== 'ALL'
+        ? `?manager_id=${encodeURIComponent(mgrId)}`
+        : !isAdmin && previewUser?.id
+          ? `?manager_id=${encodeURIComponent(previewUser.id)}`
+          : '';
       const [repRes, waRes] = await Promise.all([
         apiCall(`/calls/todays-call-report${qs}`),
         apiCall('/whatsapp/bot/status').catch(() => null),
       ]);
       const data = repRes?.data || repRes || {};
+      const rawCalls = Array.isArray(data.calls) ? data.calls : [];
+      // Strictly isolate Counsellor/Manager view so a Counsellor NEVER sees Manager call records even in Admin Preview mode
+      const scopedCalls = isAdmin
+        ? rawCalls
+        : rawCalls.filter((c: any) => {
+            if (isCounsellor) {
+              const callerIsCounsellor = String(c.callerRole || '').toLowerCase().includes('counsellor');
+              if (!callerIsCounsellor) return false;
+              if (previewUser?.id) return c.callerId === previewUser.id;
+              if (!previewRole && effectiveUserId) return c.callerId === effectiveUserId;
+              return true;
+            }
+            if (previewUser?.id) return c.callerId === previewUser.id;
+            if (!previewRole && effectiveUserId) return c.callerId === effectiveUserId;
+            return !String(c.callerRole || '').toLowerCase().includes('counsellor');
+          });
       setReport({
         summary: data.summary || {
           todayCallsCount: 0,
@@ -68,7 +94,7 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
           waSentTodayCount: 0,
           uniqueParentsReached: 0,
         },
-        calls: Array.isArray(data.calls) ? data.calls : [],
+        calls: scopedCalls,
         whatsappLogs: Array.isArray(data.whatsappLogs) ? data.whatsappLogs : [],
         managers: Array.isArray(data.managers) ? data.managers : [],
       });
@@ -83,7 +109,7 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
 
   useEffect(() => {
     loadReport(selectedManagerId);
-  }, [selectedManagerId]);
+  }, [selectedManagerId, effectiveRole, effectiveUserId]);
 
   const formatDuration = (totalSec: number) => {
     const s = Math.max(0, Math.round(totalSec || 0));
@@ -174,8 +200,8 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
     isAdmin && selectedManagerId !== 'ALL'
       ? report.managers.find((m) => m.id === selectedManagerId)?.fullName || 'Selected Manager'
       : isAdmin
-        ? 'All Managers'
-        : user?.fullName || 'Manager';
+        ? 'All Managers & Counsellors'
+        : effectiveUserName || (isCounsellor ? 'Counsellor' : 'Manager');
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -194,7 +220,7 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
             Today&apos;s Calls — Parent Call Logs &amp; CRM WhatsApp Tracking
           </h2>
           <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: '#64748B' }}>
-            Real-time call tracking for managers. CRM Mobile &amp; WhatsApp connected. Manager:{' '}
+            Real-time call &amp; recording tracking. CRM Mobile &amp; WhatsApp connected. {isCounsellor ? 'Counsellor' : 'Manager'}:{' '}
             <strong style={{ color: '#1E293B' }}>{activeManagerName}</strong>
           </p>
         </div>
@@ -393,10 +419,10 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
                 value={selectedManagerId}
                 onChange={(e) => setSelectedManagerId(e.target.value)}
               >
-                <option value="ALL">Manager: All Managers</option>
+                <option value="ALL">Staff: All Managers &amp; Counsellors</option>
                 {report.managers.map((m) => (
                   <option key={m.id} value={m.id}>
-                    Manager: {m.fullName}
+                    {m.fullName} ({String(m.role || '').toLowerCase().includes('counsellor') ? 'Counsellor' : 'Manager'})
                   </option>
                 ))}
               </select>
@@ -412,7 +438,7 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
                   background: '#F8FAFC',
                 }}
               >
-                Manager: {user?.fullName || 'Manager'}
+                {isCounsellor ? 'Counsellor' : 'Manager'}: {effectiveUserName || (isCounsellor ? 'Counsellor' : 'Manager')}
               </span>
             )}
           </div>
@@ -481,16 +507,19 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
                   <th>CALL TYPE / CRM STATUS</th>
                   <th>TALK TIME</th>
                   <th>DATE &amp; TIME</th>
-                  <th>WHATSAPP STATUS</th>
                   <th>CALL OUTCOME</th>
+                  {isAdmin && <th>SPOKEN BY (STAFF)</th>}
+                  <th>RECORDING</th>
                   <th>ACTION</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredCalls.length === 0 ? (
                   <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', padding: '36px', color: '#64748B' }}>
-                      No calls recorded in this view yet. When a manager calls a parent from CRM, every call will appear here automatically!
+                    <td colSpan={isAdmin ? 10 : 9} style={{ textAlign: 'center', padding: '36px', color: '#64748B' }}>
+                      {isCounsellor
+                        ? 'No calls recorded for your account yet. Only your own parent calls & recordings appear here.'
+                        : 'No calls recorded in this view yet. When a manager or counsellor calls a parent from CRM, every call will appear here automatically!'}
                     </td>
                   </tr>
                 ) : (
@@ -522,18 +551,6 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
                       <td style={{ fontSize: '12.5px', color: '#334155', whiteSpace: 'nowrap' }}>
                         {formatCallTime(c.calledAt)}
                       </td>
-                      <td>
-                        {c.whatsappSent ? (
-                          <div>
-                            <span style={{ color: '#16A34A', fontWeight: 700, fontSize: '12px' }}>
-                              ● Message Sent
-                            </span>
-                            <div style={{ fontSize: '11px', color: '#64748B' }}>(WhatsApp)</div>
-                          </div>
-                        ) : (
-                          <span style={{ color: '#94A3B8', fontSize: '12px', fontWeight: 600 }}>Not Sent Yet</span>
-                        )}
-                      </td>
                       <td style={{ maxWidth: '210px' }}>
                         <div style={{ fontWeight: 700, color: '#0F172A', fontSize: '12.5px' }}>
                           {formatOutcomeLabel(c.outcome)}
@@ -545,19 +562,72 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
                           </div>
                         )}
                       </td>
-                      <td style={{ whiteSpace: 'nowrap' }}>
-                        <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                          {c.recordingLink && (
-                            <a
-                              href={c.recordingLink}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="btn btn-sm btn-outline"
-                              style={{ fontSize: '11.5px', padding: '4px 9px', textDecoration: 'none' }}
+                      {isAdmin && (() => {
+                        const isCallerCouns = String(c.callerRole || '').toLowerCase().includes('counsellor');
+                        return (
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            <div style={{ fontWeight: 700, color: '#0F172A', fontSize: '12.5px' }}>
+                              {c.callerName || 'Staff'}
+                            </div>
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                marginTop: '3px',
+                                fontSize: '10px',
+                                fontWeight: 700,
+                                padding: '2px 7px',
+                                borderRadius: '999px',
+                                background: isCallerCouns ? '#F3E8FF' : '#DBEAFE',
+                                color: isCallerCouns ? '#7C3AED' : '#1D4ED8',
+                              }}
                             >
-                              ▶ Play Call
-                            </a>
-                          )}
+                              {isCallerCouns ? 'Counsellor' : 'Manager'}
+                            </span>
+                          </td>
+                        );
+                      })()}
+                      <td style={{ minWidth: '175px' }}>
+                        {c.recordingLink ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                            <audio
+                              controls
+                              preload="none"
+                              src={buildAudioStreamUrl(c.recordingLink)}
+                              style={{ width: '185px', height: '32px' }}
+                            />
+                            <span style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>
+                              {isAdmin ? `By ${c.callerName}` : 'Synced Audio'}
+                              {c.recordingSizeKb ? ` • ${c.recordingSizeKb} KB` : ''}
+                            </span>
+                          </div>
+                        ) : (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              padding: '5px 12px',
+                              borderRadius: '8px',
+                              background: '#F1F5F9',
+                              color: '#64748B',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <line x1="1" y1="1" x2="23" y2="23" />
+                              <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6" />
+                              <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23" />
+                              <line x1="12" y1="19" x2="12" y2="23" />
+                              <line x1="8" y1="23" x2="16" y2="23" />
+                            </svg>
+                            Not Recorded
+                          </span>
+                        )}
+                      </td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', alignItems: 'flex-start' }}>
                           <button
                             type="button"
                             className="btn btn-sm btn-outline"
@@ -566,6 +636,24 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
                           >
                             View Details
                           </button>
+                          {c.recordingLink && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline"
+                              style={{ fontSize: '11.5px', padding: '4px 10px', color: '#1D4ED8', borderColor: '#BFDBFE', background: '#EFF6FF' }}
+                              onClick={() =>
+                                setRecordingDrawerLead({
+                                  leadId: c.leadId,
+                                  leadNumber: c.leadNumber,
+                                  studentName: c.studentName,
+                                  parentName: c.parentName,
+                                  phoneNumber: c.mobile,
+                                })
+                              }
+                            >
+                              ▶ Listen
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -576,6 +664,16 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
           </div>
         )}
       </div>
+
+      {/* Call Recordings Slide-Over Drawer */}
+      <CallRecordingsDrawer
+        leadId={recordingDrawerLead?.leadId || null}
+        leadNumber={recordingDrawerLead?.leadNumber}
+        studentName={recordingDrawerLead?.studentName}
+        parentName={recordingDrawerLead?.parentName}
+        phoneNumber={recordingDrawerLead?.phoneNumber}
+        onClose={() => setRecordingDrawerLead(null)}
+      />
     </div>
   );
 }

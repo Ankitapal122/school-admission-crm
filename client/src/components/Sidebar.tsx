@@ -1067,11 +1067,25 @@ export default function Sidebar({
               <span>My Commission</span>
             </a>
             <a
+              className={`nav-item ${currentTab === 'todays-call' ? 'active' : ''}`}
+              onClick={() => handleNavClick('todays-call')}
+            >
+              <span className="nav-icon"><CrmIcon name="phone" size={17} /></span>
+              <span>Today&apos;s Call</span>
+            </a>
+            <a
               className={`nav-item ${currentTab === 'whatsapp' ? 'active' : ''}`}
               onClick={() => handleNavClick('whatsapp')}
             >
               <span className="nav-icon"><CrmIcon name="phone-call" size={17} /></span>
               <span>Calls &amp; Messages</span>
+            </a>
+            <a
+              className={`nav-item ${currentTab === 'schools' || currentTab === 'schools-partner' || currentTab === 'schools-all' ? 'active' : ''}`}
+              onClick={() => handleNavClick('schools')}
+            >
+              <span className="nav-icon"><CrmIcon name="school" size={17} /></span>
+              <span>School Management</span>
             </a>
             <a
               className={`nav-item ${currentTab === 'school-visits' ? 'active' : ''}`}
@@ -1088,7 +1102,7 @@ export default function Sidebar({
               <span>Reschedule Visit</span>
             </a>
             <a
-              className={`nav-item ${currentTab === 'ai' || currentTab === 'schools' ? 'active' : ''}`}
+              className={`nav-item ${currentTab === 'ai' ? 'active' : ''}`}
               onClick={() => handleNavClick('ai')}
             >
               <span className="nav-icon"><CrmIcon name="school" size={17} /></span>
