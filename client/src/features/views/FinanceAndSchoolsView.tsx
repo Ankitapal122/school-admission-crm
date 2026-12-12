@@ -4229,10 +4229,10 @@ export function SchoolsView({
         const summary = dossierData?.summary;
 
         const uniqueMgrs = Array.from(
-          new Set(allSentLeads.map((r: any) => r.sentBy).filter((x: any) => x && x !== 'â€”'))
+          new Set(allSentLeads.map((r: any) => r.sentBy).filter((x: any) => x && x !== '—'))
         ).sort() as string[];
         const uniqueCouns = Array.from(
-          new Set(allSentLeads.map((r: any) => r.assignedCounsellor).filter((x: any) => x && x !== 'â€”'))
+          new Set(allSentLeads.map((r: any) => r.assignedCounsellor).filter((x: any) => x && x !== '—'))
         ).sort() as string[];
 
         const filteredSentLeads = allSentLeads.filter((r: any) => {
@@ -4287,7 +4287,7 @@ export function SchoolsView({
               : 0;
 
         const formatLakhs = (amt: number) =>
-          !amt ? 'â‚¹0' : amt >= 100000 ? `â‚¹${(amt / 100000).toFixed(2).replace(/\.00$/, '')}L` : `â‚¹${amt.toLocaleString('en-IN')}`;
+          !amt ? '₹0' : amt >= 100000 ? `₹${(amt / 100000).toFixed(2).replace(/\.00$/, '')}L` : `₹${amt.toLocaleString('en-IN')}`;
 
         // Build 7-day real sparklines from live timestamps
         const build7DaySeries = (items: any[], dateKey: string) => {
@@ -4340,11 +4340,11 @@ export function SchoolsView({
 
         const getStatusStyle = (ch: string) => {
           const low = String(ch || '').toLowerCase();
-          if (low.includes('fee') || low.includes('paid')) return { bg: '#D1FAE5', color: '#047857', border: '#A7F3D0', icon: 'â‚¹' };
-          if (low.includes('completed')) return { bg: '#DCFCE7', color: '#15803D', border: '#BBF7D0', icon: 'âœ“' };
-          if (low.includes('visit') || low.includes('scheduled')) return { bg: '#F3E8FF', color: '#7C3AED', border: '#DDD6FE', icon: 'ðŸ“…' };
+          if (low.includes('fee') || low.includes('paid')) return { bg: '#D1FAE5', color: '#047857', border: '#A7F3D0', icon: '₹' };
+          if (low.includes('completed')) return { bg: '#DCFCE7', color: '#15803D', border: '#BBF7D0', icon: '✓' };
+          if (low.includes('visit') || low.includes('scheduled')) return { bg: '#F3E8FF', color: '#7C3AED', border: '#DDD6FE', icon: '📅' };
           if (low.includes('shortlist')) return { bg: '#FEF3C7', color: '#B45309', border: '#FDE68A', icon: 'â±' };
-          return { bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE', icon: 'âœ“' };
+          return { bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE', icon: '✓' };
         };
 
         const todayD = new Date();
@@ -4416,7 +4416,7 @@ export function SchoolsView({
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#0F172A' }}>
-                        School Dossier â€” {dossierSchool.name}
+                        School Dossier — {dossierSchool.name}
                       </h3>
                       <span
                         style={{
@@ -4432,17 +4432,17 @@ export function SchoolsView({
                           gap: '5px',
                         }}
                       >
-                        <span style={{ color: '#2563EB' }}>â˜…</span>
+                        <span style={{ color: '#2563EB' }}>★</span>
                         {dossierViewRole === 'admin'
                           ? 'Admin Audit View'
                           : dossierViewRole === 'manager'
                             ? 'Manager Audit View'
                             : 'Counsellor View'}{' '}
-                        â€¢ <span style={{ width: '6px', height: '6px', borderRadius: '999px', background: '#10B981', display: 'inline-block' }} /> Live Tracking
+                        • <span style={{ width: '6px', height: '6px', borderRadius: '999px', background: '#10B981', display: 'inline-block' }} /> Live Tracking
                       </span>
                     </div>
                     <div style={{ fontSize: '12px', color: '#64748B', marginTop: '3px' }}>
-                      {dossierSchool.schoolCode || 'SC001'} â€¢ {dossierSchool.city || ''}{dossierSchool.state ? `, ${dossierSchool.state}` : ''} â€¢{' '}
+                      {dossierSchool.schoolCode || 'SC001'} • {dossierSchool.city || ''}{dossierSchool.state ? `, ${dossierSchool.state}` : ''} •{' '}
                       {Array.isArray(dossierSchool.boards) && dossierSchool.boards.length > 0
                         ? dossierSchool.boards.join(' & ')
                         : dossierSchool.board || 'CBSE'}{' '}
@@ -4462,8 +4462,8 @@ export function SchoolsView({
                         style={{
                           padding: '7px 12px',
                           borderRadius: '8px',
-                          border: '1px solid #FDE68A',
-                          background: '#FFFBEB',
+                          border: '1px solid #CBD5E1',
+                          background: '#FFFFFF',
                           color: '#1E293B',
                           fontSize: '12px',
                           fontWeight: 700,
@@ -4473,7 +4473,7 @@ export function SchoolsView({
                           gap: '6px',
                         }}
                       >
-                        <span>ðŸ‘‘</span>
+                        <span>👑</span>
                         <span>
                           {dossierViewRole === 'admin'
                             ? 'Admin View (Switch to Manager / Counsellor)'
@@ -4481,7 +4481,7 @@ export function SchoolsView({
                               ? 'Manager View (Switch to Admin / Counsellor)'
                               : 'Counsellor View (Switch to Admin / Manager)'}
                         </span>
-                        <span style={{ fontSize: '10px', color: '#64748B' }}>â–¾</span>
+                        <span style={{ fontSize: '10px', color: '#64748B' }}>▾</span>
                       </button>
                       {showDossierRoleMenu && (
                         <div
@@ -4535,7 +4535,7 @@ export function SchoolsView({
                                 cursor: 'pointer',
                               }}
                             >
-                              {dossierViewRole === opt.id ? 'âœ“ ' : ''}
+                              {dossierViewRole === opt.id ? '✓ ' : ''}
                               {opt.label}
                             </button>
                           ))}
@@ -4605,7 +4605,7 @@ export function SchoolsView({
                         <div style={{ marginTop: '10px', display: 'flex', alignItems: 'baseline', gap: '6px' }}>
                           <span style={{ fontSize: '21px', fontWeight: 800, color: '#0F172A' }}>{summary?.leadsToday ?? 0}</span>
                           <span style={{ fontSize: '13px', fontWeight: 600, color: '#1E293B' }}>Today</span>
-                          <span style={{ color: '#94A3B8', fontWeight: 700 }}>â€¢</span>
+                          <span style={{ color: '#94A3B8', fontWeight: 700 }}>•</span>
                           <span style={{ fontSize: '15px', fontWeight: 700, color: '#1E293B' }}>{summary?.leadsYesterday ?? 0} Yesterday</span>
                         </div>
                         <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
@@ -4631,12 +4631,12 @@ export function SchoolsView({
                         <div style={{ marginTop: '10px', display: 'flex', alignItems: 'baseline', gap: '6px' }}>
                           <span style={{ fontSize: '21px', fontWeight: 800, color: '#0F172A' }}>{summary?.visitsToday ?? 0}</span>
                           <span style={{ fontSize: '13px', fontWeight: 600, color: '#1E293B' }}>Visits Today</span>
-                          <span style={{ color: '#94A3B8', fontWeight: 700 }}>â€¢</span>
+                          <span style={{ color: '#94A3B8', fontWeight: 700 }}>•</span>
                           <span style={{ fontSize: '15px', fontWeight: 700, color: '#1E293B' }}>{summary?.visitsUpcoming ?? 0} Scheduled</span>
                         </div>
                         <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: '8px' }}>
                           <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#475569' }}>
-                            {summary?.totalVisits ?? 0} Total Visits ({summary?.visitsCompleted ?? 0} Completed â€¢ {summary?.visitsUpcoming ?? 0} Upcoming)
+                            {summary?.totalVisits ?? 0} Total Visits ({summary?.visitsCompleted ?? 0} Completed • {summary?.visitsUpcoming ?? 0} Upcoming)
                           </span>
                           <div style={{ textAlign: 'right', lineHeight: 1.2, flexShrink: 0 }}>
                             <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#B45309' }}>{visitPotential}%</div>
@@ -4658,10 +4658,10 @@ export function SchoolsView({
                         </div>
                         <div style={{ marginTop: '10px', display: 'flex', alignItems: 'baseline', gap: '6px', flexWrap: 'wrap' }}>
                           <span style={{ fontSize: '20px', fontWeight: 800, color: '#0F172A' }}>
-                            â‚¹{Number(summary?.totalFeePaidAmount || 0).toLocaleString('en-IN')}
+                            ₹{Number(summary?.totalFeePaidAmount || 0).toLocaleString('en-IN')}
                           </span>
                           <span style={{ fontSize: '13px', fontWeight: 600, color: '#334155' }}>Paid</span>
-                          <span style={{ color: '#94A3B8', fontWeight: 700 }}>â€¢</span>
+                          <span style={{ color: '#94A3B8', fontWeight: 700 }}>•</span>
                           <span style={{ fontSize: '15px', fontWeight: 700, color: '#047857' }}>{summary?.confirmedAdmissions ?? 0} Confirmed</span>
                         </div>
                         <div style={{ marginTop: '8px', fontSize: '11.5px', fontWeight: 600, color: '#475569' }}>
@@ -4689,7 +4689,7 @@ export function SchoolsView({
                         <div style={{ marginTop: '8px', fontSize: '11.5px', fontWeight: 600, color: '#475569' }}>
                           {dossierViewRole === 'admin'
                             ? `${formatLakhs(Number(summary?.expectedCommission || 0))} Expected Commission (${summary?.confirmedAdmissions ?? 0} Completed)`
-                            : `${dossierSchool.genderType || 'Co-Ed'} â€¢ Classes ${dossierSchool.classesOffered || '1 - 12'}`}
+                            : `${dossierSchool.genderType || 'Co-Ed'} • Classes ${dossierSchool.classesOffered || '1 - 12'}`}
                         </div>
                       </div>
                     </div>
@@ -4698,11 +4698,11 @@ export function SchoolsView({
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'flex-end', borderBottom: '1px solid #E2E8F0' }}>
                       {(
                         [
-                          { key: 'leads', label: `âœ“ Leads Sent (${allSentLeads.length})` },
-                          { key: 'visits', label: `ðŸ“… School Visits (${allVisits.length})` },
-                          { key: 'fees', label: `ðŸ’³ Fee Payments (${allFees.length})` },
-                          { key: 'performance', label: `ðŸ‘¥ Manager & Counsellor Performance (${staffPerf.length} Staff)` },
-                          { key: 'prospectus', label: 'ðŸ“„ School Profile & Class Fees' },
+                          { key: 'leads', label: `✓ Leads Sent (${allSentLeads.length})` },
+                          { key: 'visits', label: `📅 School Visits (${allVisits.length})` },
+                          { key: 'fees', label: `💳 Fee Payments (${allFees.length})` },
+                          { key: 'performance', label: `👥 Manager & Counsellor Performance (${staffPerf.length} Staff)` },
+                          { key: 'prospectus', label: '📄 School Profile & Class Fees' },
                         ] as const
                       ).map((t) => {
                         const active = dossierTab === t.key;
@@ -4740,10 +4740,10 @@ export function SchoolsView({
                             value={dossierDateFilter}
                             onChange={(e) => setDossierDateFilter(e.target.value as any)}
                           >
-                            <option value="today_yesterday">ðŸ“… Today &amp; Yesterday ({dateRangeStr})</option>
-                            <option value="all">ðŸ“… All Dates ({allSentLeads.length})</option>
-                            <option value="today">ðŸ“… Today Only ({summary?.leadsToday ?? 0})</option>
-                            <option value="yesterday">ðŸ“… Yesterday Only ({summary?.leadsYesterday ?? 0})</option>
+                            <option value="today_yesterday">📅 Today &amp; Yesterday ({dateRangeStr})</option>
+                            <option value="all">📅 All Dates ({allSentLeads.length})</option>
+                            <option value="today">📅 Today Only ({summary?.leadsToday ?? 0})</option>
+                            <option value="yesterday">📅 Yesterday Only ({summary?.leadsYesterday ?? 0})</option>
                           </select>
                           <select
                             className="form-control"
@@ -4792,7 +4792,7 @@ export function SchoolsView({
                               whiteSpace: 'nowrap',
                             }}
                           >
-                            â†“ Export Dispatch Log (Excel)
+                            ↓ Export Dispatch Log (Excel)
                           </button>
                           <button
                             type="button"
@@ -4884,10 +4884,10 @@ export function SchoolsView({
                                 <div>
                                   <div style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A' }}>
                                     {pair.manager.name}{' '}
-                                    <span style={{ fontSize: '10px', color: '#16A34A', fontWeight: 700 }}>â€¢ Active</span>
+                                    <span style={{ fontSize: '10px', color: '#16A34A', fontWeight: 700 }}>• Active</span>
                                   </div>
                                   <div style={{ fontSize: '11px', color: '#475569' }}>
-                                    {pair.manager.todayCount} Today â€¢ {pair.manager.yesterdayCount} Yesterday
+                                    {pair.manager.todayCount} Today • {pair.manager.yesterdayCount} Yesterday
                                   </div>
                                   <div style={{ fontSize: '11px', fontWeight: 700, color: '#1E293B' }}>
                                     {pair.manager.totalCount} Total Leads Sent
@@ -4934,7 +4934,7 @@ export function SchoolsView({
                                         {pair.counsellor.name}
                                       </div>
                                       <div style={{ fontSize: '11px', color: '#475569' }}>
-                                        {pair.counsellor.todayCount} Today â€¢ {pair.counsellor.yesterdayCount} Yesterday
+                                        {pair.counsellor.todayCount} Today • {pair.counsellor.yesterdayCount} Yesterday
                                       </div>
                                       <div style={{ fontSize: '11px', fontWeight: 700, color: '#1E293B' }}>
                                         {pair.counsellor.totalCount} Total
@@ -4990,7 +4990,7 @@ export function SchoolsView({
                                               minute: '2-digit',
                                               hour12: true,
                                             })
-                                          : 'â€”'}
+                                          : '—'}
                                       </td>
                                       <td style={{ padding: '11px 14px', whiteSpace: 'nowrap' }}>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -5012,14 +5012,14 @@ export function SchoolsView({
                                             {getInitials(row.studentName)}
                                           </span>
                                           <strong style={{ color: '#0F172A' }}>{row.studentName}</strong>
-                                          <span style={{ color: '#475569' }}>({row.classGrade}) â€¢ {row.studyMode || 'Boarding'}</span>
+                                          <span style={{ color: '#475569' }}>({row.classGrade}) • {row.studyMode || 'Boarding'}</span>
                                         </div>
                                       </td>
                                       <td style={{ padding: '11px 14px', fontWeight: 600, color: '#1E293B', whiteSpace: 'nowrap' }}>{row.parentName}</td>
                                       <td style={{ padding: '11px 14px', color: '#334155', whiteSpace: 'nowrap' }}>{row.fatherName}</td>
                                       <td style={{ padding: '11px 14px', fontFamily: 'monospace', fontSize: '11.5px', whiteSpace: 'nowrap', color: '#334155' }}>
                                         P: {row.mobile}
-                                        {row.altPhone ? ` â€¢ Alt: ${row.altPhone}` : ''}
+                                        {row.altPhone ? ` • Alt: ${row.altPhone}` : ''}
                                       </td>
                                       <td style={{ padding: '11px 14px', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }}>
                                         {row.sentBy} <span style={{ fontWeight: 400, color: '#64748B' }}>(Mgr)</span>
@@ -5076,9 +5076,9 @@ export function SchoolsView({
                               allVisits.map((v: any) => (
                                 <tr key={v.id}>
                                   <td style={{ fontWeight: 700 }}>{v.leadNumber}</td>
-                                  <td><strong>{v.studentName}</strong><div style={{ fontSize: '11px', color: '#64748B' }}>{v.parentName} â€¢ {v.mobile}</div></td>
+                                  <td><strong>{v.studentName}</strong><div style={{ fontSize: '11px', color: '#64748B' }}>{v.parentName} • {v.mobile}</div></td>
                                   <td>{v.tourType}</td>
-                                  <td>{v.scheduledAt ? new Date(v.scheduledAt).toLocaleString('en-IN') : 'â€”'}</td>
+                                  <td>{v.scheduledAt ? new Date(v.scheduledAt).toLocaleString('en-IN') : '—'}</td>
                                   <td>{v.managerName}</td>
                                   <td><span className="badge badge-success">{v.status}</span></td>
                                 </tr>
@@ -5098,7 +5098,7 @@ export function SchoolsView({
                               <th>Lead ID</th>
                               <th>Student &amp; Parent</th>
                               <th>Fee / Installment</th>
-                              <th>Amount (â‚¹)</th>
+                              <th>Amount (₹)</th>
                               <th>Mode &amp; UTR</th>
                               <th>Date</th>
                               <th>Status</th>
@@ -5111,11 +5111,11 @@ export function SchoolsView({
                               allFees.map((fp: any) => (
                                 <tr key={fp.id}>
                                   <td style={{ fontWeight: 700 }}>{fp.leadNumber}</td>
-                                  <td><strong>{fp.studentName}</strong><div style={{ fontSize: '11px', color: '#64748B' }}>{fp.parentName} â€¢ {fp.mobile}</div></td>
+                                  <td><strong>{fp.studentName}</strong><div style={{ fontSize: '11px', color: '#64748B' }}>{fp.parentName} • {fp.mobile}</div></td>
                                   <td>{fp.title}</td>
-                                  <td style={{ fontWeight: 800, color: '#047857' }}>â‚¹{Number(fp.amount || 0).toLocaleString('en-IN')}</td>
-                                  <td>{fp.paymentMode} {fp.utrNumber && fp.utrNumber !== 'â€”' ? `â€¢ ${fp.utrNumber}` : ''}</td>
-                                  <td>{fp.paidAt ? new Date(fp.paidAt).toLocaleDateString('en-IN') : 'â€”'}</td>
+                                  <td style={{ fontWeight: 800, color: '#047857' }}>₹{Number(fp.amount || 0).toLocaleString('en-IN')}</td>
+                                  <td>{fp.paymentMode} {fp.utrNumber && fp.utrNumber !== '—' ? `• ${fp.utrNumber}` : ''}</td>
+                                  <td>{fp.paidAt ? new Date(fp.paidAt).toLocaleDateString('en-IN') : '—'}</td>
                                   <td><span className="badge badge-success">{fp.status}</span></td>
                                 </tr>
                               ))
@@ -5171,8 +5171,8 @@ export function SchoolsView({
                             {dossierSchool.classFees.map((cf: any, idx: number) => (
                               <tr key={cf.id || idx}>
                                 <td style={{ fontWeight: 700 }}>{cf.className || cf.class_name}</td>
-                                <td style={{ fontWeight: 700 }}>â‚¹{Number(cf.annualFee ?? cf.annual_fee ?? 0).toLocaleString('en-IN')}</td>
-                                <td>â‚¹{Number(cf.oneTimeFee ?? cf.one_time_fee ?? 0).toLocaleString('en-IN')}</td>
+                                <td style={{ fontWeight: 700 }}>₹{Number(cf.annualFee ?? cf.annual_fee ?? 0).toLocaleString('en-IN')}</td>
+                                <td>₹{Number(cf.oneTimeFee ?? cf.one_time_fee ?? 0).toLocaleString('en-IN')}</td>
                                 <td>{cf.feeSession || cf.fee_session || '2026-2027'}</td>
                               </tr>
                             ))}
@@ -5194,7 +5194,7 @@ export function SchoolsView({
                       </div>
                       <div style={{ padding: '12px 16px' }}>
                         <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                          ðŸ“„ WhatsApp Shareable Text (Copy Ready):
+                          📄 WhatsApp Shareable Text (Copy Ready):
                         </div>
                         <pre
                           style={{
@@ -5236,7 +5236,7 @@ export function SchoolsView({
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '12px', color: '#64748B' }}>
                   <span>
-                    Showing {visibleLeads.length > 0 ? `1-${visibleLeads.length}` : '0'} of {allSentLeads.length} dispatched leads â€¢ Real-time synchronization
+                    Showing {visibleLeads.length > 0 ? `1-${visibleLeads.length}` : '0'} of {allSentLeads.length} dispatched leads • Real-time synchronization
                   </span>
                   {filteredSentLeads.length > 6 && (
                     <button
@@ -5269,7 +5269,7 @@ export function SchoolsView({
                       setTimeout(() => setDossierCopied(false), 2000);
                     }}
                   >
-                    {dossierCopied ? 'âœ“ Copied Dossier!' : 'ðŸ“‹ Copy Dossier Text'}
+                    {dossierCopied ? '✓ Copied Dossier!' : '📋 Copy Dossier Text'}
                   </button>
                   <button
                     type="button"
@@ -5325,7 +5325,7 @@ export function SchoolsView({
                       <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
                         Send New Lead to {dossierSchool.name}
                       </h4>
-                      <button type="button" onClick={() => setShowSendLeadModal(false)} style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: '16px' }}>Ã—</button>
+                      <button type="button" onClick={() => setShowSendLeadModal(false)} style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: '16px' }}>×</button>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                       <input className="form-control" required placeholder="Student Name *" value={newLeadForm.studentName} onChange={(e) => setNewLeadForm((p) => ({ ...p, studentName: e.target.value }))} />
