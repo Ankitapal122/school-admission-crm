@@ -46,8 +46,13 @@ export class SchoolsService {
     return updated;
   }
 
-  async getSchoolDossier(id: string) {
+  async getSchoolDossier(id: string, actor?: any) {
     const school = await this.findOne(id);
+    const actorRole = normalizeCanonicalRole(actor?.role);
+    const isAdmin = actorRole === 'SUPER_ADMIN';
+    const actorId = actor?.id ? String(actor.id) : '';
+    const actorNameLower = String(actor?.fullName || '').trim().toLowerCase();
+
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
     const startOfTodayMs = startOfToday.getTime();
@@ -128,7 +133,7 @@ export class SchoolsService {
                 parentName: true,
                 parentPhone: true,
                 applyingForGrade: true,
-                assignedManager: { select: { fullName: true } },
+                assignedManager: { select: { id: true, fullName: true } },
               },
             },
           },
@@ -148,11 +153,13 @@ export class SchoolsService {
                 fatherName: true,
                 parentName: true,
                 parentPhone: true,
+                assignedManager: { select: { id: true, fullName: true } },
+                assignedCounsellor: { select: { id: true, fullName: true } },
               },
             },
             installments: { orderBy: { installmentNumber: 'asc' } },
-            manager: { select: { fullName: true } },
-            counsellor: { select: { fullName: true } },
+            manager: { select: { id: true, fullName: true } },
+            counsellor: { select: { id: true, fullName: true } },
           },
           orderBy: { createdAt: 'desc' },
           take: 250,
@@ -176,6 +183,9 @@ export class SchoolsService {
         altPhone: r.lead.alternateMobile || '',
         classGrade: r.lead.applyingForGrade || '—',
         status: r.lead.status || 'new',
+        sentById: r.userId || r.lead.assignedManager?.id || null,
+        assignedManagerId: r.lead.assignedManager?.id || null,
+        assignedCounsellorId: r.lead.assignedCounsellor?.id || null,
         sentBy: r.userName || r.lead.assignedManager?.fullName || 'Manager',
         assignedCounsellor: r.lead.assignedCounsellor?.fullName || '—',
         channel: 'Shared with School',
@@ -199,6 +209,9 @@ export class SchoolsService {
         altPhone: sl.lead.alternateMobile || '',
         classGrade: sl.lead.applyingForGrade || '—',
         status: sl.lead.status || 'new',
+        sentById: sl.addedBy?.id || sl.lead.assignedManager?.id || null,
+        assignedManagerId: sl.lead.assignedManager?.id || null,
+        assignedCounsellorId: sl.lead.assignedCounsellor?.id || null,
         sentBy: sl.addedBy?.fullName || sl.lead.assignedManager?.fullName || 'Manager',
         assignedCounsellor: sl.lead.assignedCounsellor?.fullName || '—',
         channel: 'Shortlisted',
@@ -208,9 +221,22 @@ export class SchoolsService {
         isYesterday: ts >= startOfYesterdayMs && ts < startOfTodayMs,
       });
     });
-    const leadsSent = Array.from(leadsMap.values()).sort(
+    const allLeadsSent = Array.from(leadsMap.values()).sort(
       (a, b) => new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime(),
     );
+
+    // If Manager / Counsellor (not Admin), scope strictly to leads THEY sent or own
+    const leadsSent = isAdmin
+      ? allLeadsSent
+      : allLeadsSent.filter((row) => {
+          if (actorId && (row.sentById === actorId || row.assignedManagerId === actorId || row.assignedCounsellorId === actorId)) {
+            return true;
+          }
+          if (actorNameLower && String(row.sentBy || '').trim().toLowerCase() === actorNameLower) {
+            return true;
+          }
+          return false;
+        });
 
     // Build Manager & Counsellor Dispatch Tracker (Today vs Yesterday)
     const staffMap = new Map<string, { name: string; role: string; todayCount: number; yesterdayCount: number; totalCount: number }>();
@@ -230,7 +256,7 @@ export class SchoolsService {
     });
     const staffPerformance = Array.from(staffMap.values()).sort((a, b) => b.totalCount - a.totalCount);
 
-    const formattedVisits = tours.map((t: any) => {
+    const allFormattedVisits = tours.map((t: any) => {
       const ts = new Date(t.scheduledAt || t.createdAt).getTime();
       return {
         id: t.id,
@@ -242,17 +268,39 @@ export class SchoolsService {
         tourType: t.tourType === 'VISIT_PHYSICAL' ? 'Offline Campus Visit' : 'Online Zoom Tour',
         scheduledAt: t.scheduledAt,
         status: t.status || 'SCHEDULED',
+        managerId: t.lead?.assignedManager?.id || null,
         managerName: t.lead?.assignedManager?.fullName || 'Manager',
         feedback: t.postTourFeedback || '',
         isToday: ts >= startOfTodayMs || new Date(t.createdAt).getTime() >= startOfTodayMs,
       };
     });
+    const myLeadIds = new Set(leadsSent.map((l) => l.leadId));
+    const formattedVisits = isAdmin
+      ? allFormattedVisits
+      : allFormattedVisits.filter(
+          (v) =>
+            (actorId && v.managerId === actorId) ||
+            (v.leadId && myLeadIds.has(v.leadId)) ||
+            (actorNameLower && String(v.managerName || '').trim().toLowerCase() === actorNameLower),
+        );
+
+    const scopedAdmissions = isAdmin
+      ? admissions
+      : admissions.filter(
+          (adm: any) =>
+            (actorId &&
+              (adm.manager?.id === actorId ||
+                adm.counsellor?.id === actorId ||
+                adm.lead?.assignedManager?.id === actorId ||
+                adm.lead?.assignedCounsellor?.id === actorId)) ||
+            (adm.leadId && myLeadIds.has(adm.leadId)),
+        );
 
     const feePayments: any[] = [];
     const paidLeadIds = new Set<string>();
     let totalFeePaidAmount = 0;
 
-    admissions.forEach((adm: any) => {
+    scopedAdmissions.forEach((adm: any) => {
       const sName = adm.studentName || adm.lead?.studentName || 'Student';
       const pName = adm.parentName || adm.lead?.fatherName || adm.lead?.parentName || 'Parent';
       const phone = adm.lead?.parentPhone || '—';
@@ -310,11 +358,12 @@ export class SchoolsService {
 
     const visitsCompleted = formattedVisits.filter((v) => String(v.status).toUpperCase() === 'COMPLETED').length;
     const visitsUpcoming = formattedVisits.filter((v) => String(v.status).toUpperCase() === 'SCHEDULED').length;
-    const confirmedAdmissions = Math.max(paidLeadIds.size, admissions.filter((a: any) => ['admitted', 'enrolled', 'confirmed'].includes(String(a.stage || a.status || '').toLowerCase())).length);
+    const confirmedAdmissions = Math.max(paidLeadIds.size, scopedAdmissions.filter((a: any) => ['admitted', 'enrolled', 'confirmed'].includes(String(a.stage || a.status || '').toLowerCase())).length);
     const expectedCommission = confirmedAdmissions * Number(school.defaultCommission || 35000);
 
     return {
       school,
+      scopedToManager: !isAdmin,
       summary: {
         leadsToday: leadsSent.filter((l) => l.isToday).length,
         leadsYesterday: leadsSent.filter((l) => l.isYesterday).length,
@@ -326,7 +375,7 @@ export class SchoolsService {
         paidParentsCount: paidLeadIds.size,
         confirmedAdmissions,
         totalFeePaidAmount,
-        totalAdmissions: admissions.length,
+        totalAdmissions: scopedAdmissions.length,
         expectedCommission,
       },
       staffPerformance,

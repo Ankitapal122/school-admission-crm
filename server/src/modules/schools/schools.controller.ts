@@ -60,8 +60,8 @@ export class SchoolsController {
   }
 
   @Get(':id/dossier')
-  async getSchoolDossier(@Param('id') id: string) {
-    const dossier = await this.schoolsService.getSchoolDossier(id);
+  async getSchoolDossier(@Param('id') id: string, @Req() req: any) {
+    const dossier = await this.schoolsService.getSchoolDossier(id, req.user);
     return apiEnvelope(dossier, undefined, dossier);
   }
 

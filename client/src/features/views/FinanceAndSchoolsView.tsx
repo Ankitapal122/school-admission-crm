@@ -2665,6 +2665,219 @@ export function SchoolsView({
   const [dossierLang, setDossierLang] = useState<'english' | 'hinglish'>('english');
   const [dossierCopied, setDossierCopied] = useState(false);
   const [dossierUpdatedAt, setDossierUpdatedAt] = useState<Date>(new Date());
+  const [dossierDemoMode, setDossierDemoMode] = useState(false);
+
+  const buildDemoDossierData = () => {
+    const nowMs = Date.now();
+    const hr = 60 * 60 * 1000;
+    const day = 24 * hr;
+    return {
+      lastUpdatedAt: new Date().toISOString(),
+      summary: {
+        leadsToday: 12,
+        leadsYesterday: 14,
+        totalLeadsSent: 112,
+        leadsGrowthPct: 18,
+        visitsToday: 2,
+        visitsCompleted: 14,
+        visitsUpcoming: 4,
+        totalVisits: 18,
+        visitToAdmissionPotential: 85,
+        paidParentsCount: 6,
+        confirmedAdmissions: 6,
+        totalFeePaidAmount: 1200000,
+        avgTokenPerStudent: 200000,
+        totalAdmissions: 6,
+        expectedCommission: 390000,
+      },
+      sparklines: {
+        leads: [9, 13, 11, 16, 15, 19, 22],
+        visits: [1, 2, 2, 3, 2, 4, 4],
+        fees: [1, 1, 2, 2, 3, 3, 5],
+      },
+      staffPerformance: [
+        { name: 'Rahul Sharma', role: 'Manager', todayCount: 5, yesterdayCount: 6, totalCount: 42 },
+        { name: 'Neha Verma', role: 'Manager', todayCount: 4, yesterdayCount: 5, totalCount: 34 },
+        { name: 'Amit Gupta', role: 'Manager', todayCount: 3, yesterdayCount: 3, totalCount: 24 },
+        { name: 'Priya Sen', role: 'Counsellor', todayCount: 3, yesterdayCount: 4, totalCount: 28 },
+        { name: 'Kavita Nair', role: 'Counsellor', todayCount: 2, yesterdayCount: 3, totalCount: 21 },
+        { name: 'Vikas Rao', role: 'Counsellor', todayCount: 2, yesterdayCount: 1, totalCount: 15 },
+      ],
+      leadsSent: [
+        {
+          id: 'demo-1',
+          leadNumber: 'LD001101',
+          studentName: 'Aarav Sharma',
+          classGrade: 'Class 7',
+          studyMode: 'Boarding',
+          parentName: 'Rakesh Sharma',
+          fatherName: 'Rakesh Sharma',
+          mobile: '+91 98765 43210',
+          altPhone: '+91 91234 56789',
+          sentBy: 'Rahul Sharma',
+          assignedCounsellor: 'Priya Sen',
+          channel: 'Shared with School',
+          notes: 'Parent visiting campus on 15 Dec',
+          sentAt: new Date(nowMs - 1 * hr).toISOString(),
+          isToday: true,
+          isYesterday: false,
+        },
+        {
+          id: 'demo-2',
+          leadNumber: 'LD001102',
+          studentName: 'Ananya Patel',
+          classGrade: 'Class 9',
+          studyMode: 'Day Scholar',
+          parentName: 'Meera Patel',
+          fatherName: 'Rajesh Patel',
+          mobile: '+91 99887 76655',
+          altPhone: '+91 99877 66554',
+          sentBy: 'Neha Verma',
+          assignedCounsellor: 'Kavita Nair',
+          channel: 'Shortlisted',
+          notes: 'Callback requested by father',
+          sentAt: new Date(nowMs - 2 * hr).toISOString(),
+          isToday: true,
+          isYesterday: false,
+        },
+        {
+          id: 'demo-3',
+          leadNumber: 'LD001103',
+          studentName: 'Kabir Singh',
+          classGrade: 'Class 11',
+          studyMode: 'Boarding',
+          parentName: 'Harpreet Singh',
+          fatherName: 'Harpreet Singh',
+          mobile: '+91 97654 32109',
+          altPhone: '+91 96543 21098',
+          sentBy: 'Amit Gupta',
+          assignedCounsellor: 'Vikas Rao',
+          channel: 'Visit Scheduled',
+          notes: 'Campus tour on 13 Dec',
+          sentAt: new Date(nowMs - 3 * hr).toISOString(),
+          isToday: true,
+          isYesterday: false,
+        },
+        {
+          id: 'demo-4',
+          leadNumber: 'LD001104',
+          studentName: 'Diya Mehta',
+          classGrade: 'Class 8',
+          studyMode: 'Boarding',
+          parentName: 'Suresh Mehta',
+          fatherName: 'Suresh Mehta',
+          mobile: '+91 95432 10987',
+          altPhone: '+91 94321 09876',
+          sentBy: 'Rahul Sharma',
+          assignedCounsellor: 'Priya Sen',
+          channel: 'Visit Completed',
+          notes: 'Reviewing fee structure',
+          sentAt: new Date(nowMs - day - 1 * hr).toISOString(),
+          isToday: false,
+          isYesterday: true,
+        },
+        {
+          id: 'demo-5',
+          leadNumber: 'LD001105',
+          studentName: 'Vivaan Iyer',
+          classGrade: 'Class 10',
+          studyMode: 'Boarding',
+          parentName: 'Priya Iyer',
+          fatherName: 'Ramesh Iyer',
+          mobile: '+91 93210 98765',
+          altPhone: '+91 92109 87654',
+          sentBy: 'Neha Verma',
+          assignedCounsellor: 'Kavita Nair',
+          channel: 'Fees Paid',
+          notes: 'Admission Confirmed',
+          sentAt: new Date(nowMs - day - 3 * hr).toISOString(),
+          isToday: false,
+          isYesterday: true,
+        },
+        {
+          id: 'demo-6',
+          leadNumber: 'LD001106',
+          studentName: 'Ishaan Kapoor',
+          classGrade: 'Class 7',
+          studyMode: 'Boarding',
+          parentName: 'Vikram Kapoor',
+          fatherName: 'Vikram Kapoor',
+          mobile: '+91 91098 76543',
+          altPhone: '+91 90987 65432',
+          sentBy: 'Amit Gupta',
+          assignedCounsellor: 'Vikas Rao',
+          channel: 'Shared with School',
+          notes: 'Awaiting school callback',
+          sentAt: new Date(nowMs - day - 5 * hr).toISOString(),
+          isToday: false,
+          isYesterday: true,
+        },
+      ],
+      visits: [
+        {
+          id: 'demo-v1',
+          leadNumber: 'LD001103',
+          studentName: 'Kabir Singh',
+          parentName: 'Harpreet Singh',
+          mobile: '+91 97654 32109',
+          tourType: 'Offline Campus Visit',
+          scheduledAt: new Date(nowMs + day).toISOString(),
+          managerName: 'Amit Gupta',
+          status: 'SCHEDULED',
+        },
+        {
+          id: 'demo-v2',
+          leadNumber: 'LD001101',
+          studentName: 'Aarav Sharma',
+          parentName: 'Rakesh Sharma',
+          mobile: '+91 98765 43210',
+          tourType: 'Online Zoom Tour',
+          scheduledAt: new Date(nowMs + 2 * hr).toISOString(),
+          managerName: 'Rahul Sharma',
+          status: 'SCHEDULED',
+        },
+        {
+          id: 'demo-v3',
+          leadNumber: 'LD001104',
+          studentName: 'Diya Mehta',
+          parentName: 'Suresh Mehta',
+          mobile: '+91 95432 10987',
+          tourType: 'Offline Campus Visit',
+          scheduledAt: new Date(nowMs - day).toISOString(),
+          managerName: 'Rahul Sharma',
+          status: 'COMPLETED',
+        },
+      ],
+      feePayments: [
+        {
+          id: 'demo-f1',
+          leadNumber: 'LD001105',
+          studentName: 'Vivaan Iyer',
+          parentName: 'Priya Iyer',
+          mobile: '+91 93210 98765',
+          title: 'Admission Confirmation & Token Fee',
+          amount: 200000,
+          paymentMode: 'NEFT / RTGS',
+          utrNumber: 'UTR2026121198431',
+          paidAt: new Date(nowMs - day).toISOString(),
+          status: 'PAID',
+        },
+        {
+          id: 'demo-f2',
+          leadNumber: 'LD001098',
+          studentName: 'Rohan Malhotra',
+          parentName: 'Sanjay Malhotra',
+          mobile: '+91 98111 22334',
+          title: 'Term 1 Boarding & Tuition Fee',
+          amount: 250000,
+          paymentMode: 'UPI / IMPS',
+          utrNumber: 'UPI634512098761',
+          paidAt: new Date(nowMs - 2 * day).toISOString(),
+          status: 'PAID',
+        },
+      ],
+    };
+  };
 
   // Send New Lead Sub-Modal State inside School Dossier
   const [showSendLeadModal, setShowSendLeadModal] = useState(false);
@@ -2693,8 +2906,8 @@ export function SchoolsView({
       }
       const leadsList = Array.isArray(data.leadsSent) ? data.leadsSent : [];
       if (!silent) {
-        const recentCount = leadsList.filter((l: any) => l.isToday || l.isYesterday).length;
-        setDossierDateFilter(recentCount > 0 ? 'today_yesterday' : 'all');
+        // Default to 'all' so every lead sent (daily + past) is visible immediately without getting hidden
+        setDossierDateFilter('all');
       }
       setDossierData({
         lastUpdatedAt: data.lastUpdatedAt || new Date().toISOString(),
@@ -2749,20 +2962,21 @@ export function SchoolsView({
 
   // Real-time auto-synchronization every 15 seconds while School Dossier is open
   useEffect(() => {
-    if (!dossierSchool) return;
+    if (!dossierSchool || dossierDemoMode) return;
     const timer = setInterval(() => {
       fetchLiveSchoolDossier(dossierSchool, true);
     }, 15000);
     return () => clearInterval(timer);
-  }, [dossierSchool?.id]);
+  }, [dossierSchool?.id, dossierDemoMode]);
 
   const openSchoolDossier = async (school: any) => {
     setDossierSchool(school);
     setDossierData(null);
+    setDossierDemoMode(false);
     setDossierTab('leads');
     setDossierViewRole(isSuperAdminEditor ? 'admin' : 'manager');
     setShowDossierRoleMenu(false);
-    setDossierDateFilter('today_yesterday');
+    setDossierDateFilter('all');
     setDossierMgrFilter('ALL');
     setDossierCounsellorFilter('ALL');
     setDossierSearch('');
@@ -4453,6 +4667,39 @@ export function SchoolsView({
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                  {/* Demo Data Preview Toggle (Does NOT modify database) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!dossierDemoMode) {
+                        setDossierDemoMode(true);
+                        setDossierData(buildDemoDossierData());
+                        setDossierDateFilter('today_yesterday');
+                        setDossierMgrFilter('ALL');
+                        setDossierCounsellorFilter('ALL');
+                        setDossierSearch('');
+                        setDossierUpdatedAt(new Date());
+                        onShowToast('Demo data loaded in School Dossier (preview only — DB unchanged).', 'success');
+                      } else {
+                        setDossierDemoMode(false);
+                        fetchLiveSchoolDossier(dossierSchool, false);
+                      }
+                    }}
+                    style={{
+                      padding: '6px 11px',
+                      borderRadius: '8px',
+                      border: dossierDemoMode ? '1px solid #F59E0B' : '1px solid #CBD5E1',
+                      background: dossierDemoMode ? '#FEF3C7' : '#F8FAFC',
+                      color: dossierDemoMode ? '#92400E' : '#334155',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {dossierDemoMode ? '● Demo Preview Active (Back to Live)' : '✨ Preview Demo Data'}
+                  </button>
+
                   {/* Role View Switcher Dropdown */}
                   {isSuperAdminEditor && (
                     <div style={{ position: 'relative' }}>
@@ -4575,11 +4822,11 @@ export function SchoolsView({
               <div
                 style={{
                   overflowY: 'auto',
-                  flex: 1,
+                  overflowX: 'hidden',
+                  flex: '1 1 auto',
+                  minHeight: 0,
                   padding: '16px 22px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '14px',
+                  display: 'block',
                   background: '#FFFFFF',
                 }}
               >
@@ -4590,7 +4837,7 @@ export function SchoolsView({
                 ) : (
                   <>
                     {/* ==================== 4 PASTEL KPI CARDS WITH SPARKLINES ==================== */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '12px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '12px', marginBottom: '14px' }}>
                       {/* Card 1: Leads Sent */}
                       <div style={{ background: 'linear-gradient(135deg, #EFF6FF 0%, #F5F9FF 100%)', border: '1px solid #BFDBFE', borderRadius: '12px', padding: '14px 16px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
@@ -4695,14 +4942,14 @@ export function SchoolsView({
                     </div>
 
                     {/* ==================== 5 CONNECTED TABS ==================== */}
-                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'flex-end', borderBottom: '1px solid #E2E8F0' }}>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'flex-end', borderBottom: '1px solid #E2E8F0', marginBottom: '14px' }}>
                       {(
                         [
-                          { key: 'leads', label: `✓ Leads Sent (${allSentLeads.length})` },
+                          { key: 'leads', label: `✓ All Lead (${allSentLeads.length})` },
                           { key: 'visits', label: `📅 School Visits (${allVisits.length})` },
                           { key: 'fees', label: `💳 Fee Payments (${allFees.length})` },
-                          { key: 'performance', label: `👥 Manager & Counsellor Performance (${staffPerf.length} Staff)` },
-                          { key: 'prospectus', label: '📄 School Profile & Class Fees' },
+                          { key: 'performance', label: `👤 Manager Performance (${mgrStats.filter((s) => !String(s.name || '').toLowerCase().includes('counsellor')).length})` },
+                          { key: 'prospectus', label: '💰 School Fees' },
                         ] as const
                       ).map((t) => {
                         const active = dossierTab === t.key;
@@ -4732,7 +4979,7 @@ export function SchoolsView({
 
                     {/* ==================== FILTER BAR + EXPORT + SEND NEW LEAD ==================== */}
                     {dossierTab === 'leads' && (
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
                         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', flex: 1 }}>
                           <select
                             className="form-control"
@@ -4740,22 +4987,24 @@ export function SchoolsView({
                             value={dossierDateFilter}
                             onChange={(e) => setDossierDateFilter(e.target.value as any)}
                           >
-                            <option value="today_yesterday">📅 Today &amp; Yesterday ({dateRangeStr})</option>
-                            <option value="all">📅 All Dates ({allSentLeads.length})</option>
+                            <option value="all">📅 All Leads ({allSentLeads.length})</option>
                             <option value="today">📅 Today Only ({summary?.leadsToday ?? 0})</option>
                             <option value="yesterday">📅 Yesterday Only ({summary?.leadsYesterday ?? 0})</option>
+                            <option value="today_yesterday">📅 Today &amp; Yesterday ({dateRangeStr})</option>
                           </select>
-                          <select
-                            className="form-control"
-                            style={{ width: 'auto', fontSize: '12px', padding: '7px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF' }}
-                            value={dossierMgrFilter}
-                            onChange={(e) => setDossierMgrFilter(e.target.value)}
-                          >
-                            <option value="ALL">All Managers ({uniqueMgrs.length})</option>
-                            {uniqueMgrs.map((m) => (
-                              <option key={m} value={m}>{m}</option>
-                            ))}
-                          </select>
+                          {isSuperAdminEditor && (
+                            <select
+                              className="form-control"
+                              style={{ width: 'auto', fontSize: '12px', padding: '7px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF' }}
+                              value={dossierMgrFilter}
+                              onChange={(e) => setDossierMgrFilter(e.target.value)}
+                            >
+                              <option value="ALL">All Managers ({uniqueMgrs.length})</option>
+                              {uniqueMgrs.map((m) => (
+                                <option key={m} value={m}>{m}</option>
+                              ))}
+                            </select>
+                          )}
                           <select
                             className="form-control"
                             style={{ width: 'auto', fontSize: '12px', padding: '7px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF' }}
@@ -4817,7 +5066,7 @@ export function SchoolsView({
 
                     {/* ==================== MANAGER & COUNSELLOR DISPATCH TRACKER ==================== */}
                     {dossierTab === 'leads' && staffPairs.length > 0 && (
-                      <div style={{ border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden', background: '#FFFFFF' }}>
+                      <div style={{ border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden', background: '#FFFFFF', marginBottom: '14px' }}>
                         <div style={{ padding: '10px 16px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                           <span style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A' }}>
                             Manager &amp; Counsellor Dispatch Tracker (Today vs Yesterday)
@@ -4949,11 +5198,18 @@ export function SchoolsView({
                       </div>
                     )}
 
-                    {/* ==================== TAB 1: LEAD DISPATCH REGISTER ==================== */}
+                    {/* ==================== TAB 1: ALL LEAD (PARENT DETAILS SENT TO SCHOOL) ==================== */}
                     {dossierTab === 'leads' && (
-                      <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden' }}>
-                        <div style={{ padding: '10px 16px', borderBottom: '1px solid #E2E8F0', fontSize: '13px', fontWeight: 800, color: '#0F172A', background: '#F8FAFC' }}>
-                          Lead Dispatch Register ({dossierViewRole === 'admin' ? 'Admin Audit Log' : dossierViewRole === 'manager' ? 'Manager Dispatch Log' : 'Counsellor Log'})
+                      <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden', marginBottom: '10px' }}>
+                        <div style={{ padding: '10px 16px', borderBottom: '1px solid #E2E8F0', fontSize: '13px', fontWeight: 800, color: '#0F172A', background: '#F8FAFC', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                          <span>
+                            {isSuperAdminEditor
+                              ? `All Lead — Parent Details Sent to ${dossierSchool.name} (${filteredSentLeads.length})`
+                              : `My Sent Leads — Parent Details I Sent to ${dossierSchool.name} (${filteredSentLeads.length})`}
+                          </span>
+                          <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#1D4ED8' }}>
+                            Today: {summary?.leadsToday ?? 0} • Yesterday: {summary?.leadsYesterday ?? 0} • Total: {allSentLeads.length}
+                          </span>
                         </div>
                         <div style={{ overflowX: 'auto' }}>
                           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
@@ -4982,15 +5238,22 @@ export function SchoolsView({
                                   return (
                                     <tr key={row.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
                                       <td style={{ padding: '11px 14px', whiteSpace: 'nowrap', color: '#475569' }}>
-                                        {row.sentAt
-                                          ? new Date(row.sentAt).toLocaleString('en-GB', {
-                                              day: '2-digit',
-                                              month: 'short',
-                                              hour: '2-digit',
-                                              minute: '2-digit',
-                                              hour12: true,
-                                            })
-                                          : '—'}
+                                        <div>
+                                          {row.sentAt
+                                            ? new Date(row.sentAt).toLocaleString('en-GB', {
+                                                day: '2-digit',
+                                                month: 'short',
+                                                hour: '2-digit',
+                                                minute: '2-digit',
+                                                hour12: true,
+                                              })
+                                            : '—'}
+                                        </div>
+                                        {row.isToday && (
+                                          <span style={{ display: 'inline-block', marginTop: '2px', fontSize: '10px', fontWeight: 800, padding: '1px 6px', borderRadius: '4px', background: '#DCFCE7', color: '#15803D' }}>
+                                            TODAY
+                                          </span>
+                                        )}
                                       </td>
                                       <td style={{ padding: '11px 14px', whiteSpace: 'nowrap' }}>
                                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -5057,165 +5320,183 @@ export function SchoolsView({
 
                     {/* TAB 2: SCHOOL VISITS */}
                     {dossierTab === 'visits' && (
-                      <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden' }}>
-                        <table className="data-table" style={{ margin: 0, fontSize: '12px' }}>
-                          <thead>
-                            <tr>
-                              <th>Lead ID</th>
-                              <th>Student &amp; Parent</th>
-                              <th>Visit Mode</th>
-                              <th>Scheduled Date &amp; Time</th>
-                              <th>Manager</th>
-                              <th>Status</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {allVisits.length === 0 ? (
-                              <tr><td colSpan={6} style={{ textAlign: 'center', padding: '26px', color: '#64748B' }}>No campus visits scheduled yet.</td></tr>
-                            ) : (
-                              allVisits.map((v: any) => (
-                                <tr key={v.id}>
-                                  <td style={{ fontWeight: 700 }}>{v.leadNumber}</td>
-                                  <td><strong>{v.studentName}</strong><div style={{ fontSize: '11px', color: '#64748B' }}>{v.parentName} • {v.mobile}</div></td>
-                                  <td>{v.tourType}</td>
-                                  <td>{v.scheduledAt ? new Date(v.scheduledAt).toLocaleString('en-IN') : '—'}</td>
-                                  <td>{v.managerName}</td>
-                                  <td><span className="badge badge-success">{v.status}</span></td>
-                                </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
+                      <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden', marginBottom: '10px' }}>
+                        <div style={{ padding: '10px 16px', background: '#FFFBEB', borderBottom: '1px solid #FDE68A', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                          <span style={{ fontSize: '13px', fontWeight: 800, color: '#92400E' }}>
+                            School Visits — Parents Who Visited / Scheduled for {dossierSchool.name} ({allVisits.length})
+                          </span>
+                          <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#B45309' }}>
+                            {summary?.visitsCompleted ?? 0} Completed • {summary?.visitsUpcoming ?? 0} Upcoming • Out of {allSentLeads.length} Total Leads
+                          </span>
+                        </div>
+                        <div style={{ overflowX: 'auto' }}>
+                          <table className="data-table" style={{ margin: 0, fontSize: '12px', width: '100%' }}>
+                            <thead>
+                              <tr>
+                                <th>Lead ID</th>
+                                <th>Student &amp; Parent</th>
+                                <th>Visit Mode</th>
+                                <th>Scheduled Date &amp; Time</th>
+                                <th>Manager</th>
+                                <th>Status</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {allVisits.length === 0 ? (
+                                <tr><td colSpan={6} style={{ textAlign: 'center', padding: '26px', color: '#64748B' }}>No parents have visited or scheduled a visit for {dossierSchool.name} yet.</td></tr>
+                              ) : (
+                                allVisits.map((v: any) => (
+                                  <tr key={v.id}>
+                                    <td style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{v.leadNumber}</td>
+                                    <td><strong>{v.studentName}</strong><div style={{ fontSize: '11px', color: '#64748B' }}>{v.parentName} • {v.mobile}</div></td>
+                                    <td style={{ whiteSpace: 'nowrap' }}>{v.tourType}</td>
+                                    <td style={{ whiteSpace: 'nowrap' }}>{v.scheduledAt ? new Date(v.scheduledAt).toLocaleString('en-IN') : '—'}</td>
+                                    <td style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{v.managerName}</td>
+                                    <td><span className="badge badge-success">{v.status}</span></td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
                     )}
 
                     {/* TAB 3: FEE PAYMENTS */}
                     {dossierTab === 'fees' && (
-                      <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden' }}>
-                        <table className="data-table" style={{ margin: 0, fontSize: '12px' }}>
-                          <thead>
-                            <tr>
-                              <th>Lead ID</th>
-                              <th>Student &amp; Parent</th>
-                              <th>Fee / Installment</th>
-                              <th>Amount (₹)</th>
-                              <th>Mode &amp; UTR</th>
-                              <th>Date</th>
-                              <th>Status</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {allFees.length === 0 ? (
-                              <tr><td colSpan={7} style={{ textAlign: 'center', padding: '26px', color: '#64748B' }}>No fee payments recorded yet.</td></tr>
-                            ) : (
-                              allFees.map((fp: any) => (
-                                <tr key={fp.id}>
-                                  <td style={{ fontWeight: 700 }}>{fp.leadNumber}</td>
-                                  <td><strong>{fp.studentName}</strong><div style={{ fontSize: '11px', color: '#64748B' }}>{fp.parentName} • {fp.mobile}</div></td>
-                                  <td>{fp.title}</td>
-                                  <td style={{ fontWeight: 800, color: '#047857' }}>₹{Number(fp.amount || 0).toLocaleString('en-IN')}</td>
-                                  <td>{fp.paymentMode} {fp.utrNumber && fp.utrNumber !== '—' ? `• ${fp.utrNumber}` : ''}</td>
-                                  <td>{fp.paidAt ? new Date(fp.paidAt).toLocaleDateString('en-IN') : '—'}</td>
-                                  <td><span className="badge badge-success">{fp.status}</span></td>
-                                </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-
-                    {/* TAB 4: STAFF PERFORMANCE */}
-                    {dossierTab === 'performance' && (
-                      <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden' }}>
-                        <table className="data-table" style={{ margin: 0, fontSize: '12px' }}>
-                          <thead>
-                            <tr>
-                              <th>Staff Name</th>
-                              <th>Role</th>
-                              <th>Today</th>
-                              <th>Yesterday</th>
-                              <th>Total Leads Sent</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {staffPerf.length === 0 ? (
-                              <tr><td colSpan={5} style={{ textAlign: 'center', padding: '26px', color: '#64748B' }}>No staff dispatches yet.</td></tr>
-                            ) : (
-                              staffPerf.map((st, idx) => (
-                                <tr key={idx}>
-                                  <td style={{ fontWeight: 700 }}>{st.name}</td>
-                                  <td><span className="badge badge-info">{st.role}</span></td>
-                                  <td style={{ fontWeight: 700, color: '#16A34A' }}>{st.todayCount}</td>
-                                  <td>{st.yesterdayCount}</td>
-                                  <td style={{ fontWeight: 800 }}>{st.totalCount}</td>
-                                </tr>
-                              ))
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-
-                    {/* TAB 5: SCHOOL PROFILE & CLASS FEES */}
-                    {dossierTab === 'prospectus' && Array.isArray(dossierSchool.classFees) && dossierSchool.classFees.length > 0 && (
-                      <div style={{ border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden', background: '#FFFFFF' }}>
-                        <div style={{ background: '#F8FAFC', padding: '10px 14px', borderBottom: '1px solid #E2E8F0', fontSize: '13px', fontWeight: 800, color: '#0F172A' }}>
-                          Class-wise Fee Structure ({dossierSchool.classFees.length} Classes)
+                      <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden', marginBottom: '10px' }}>
+                        <div style={{ padding: '10px 16px', background: '#ECFDF5', borderBottom: '1px solid #A7F3D0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                          <span style={{ fontSize: '13px', fontWeight: 800, color: '#065F46' }}>
+                            Fee Payments — Parents Who Paid Fees to {dossierSchool.name} ({allFees.length})
+                          </span>
+                          <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#047857' }}>
+                            {summary?.paidParentsCount ?? allFees.length} Paid out of {allSentLeads.length} Leads Sent • Total ₹{Number(summary?.totalFeePaidAmount || 0).toLocaleString('en-IN')}
+                          </span>
                         </div>
-                        <table className="data-table" style={{ margin: 0, fontSize: '12px' }}>
-                          <thead>
-                            <tr><th>Class</th><th>Annual Fee</th><th>One-Time Fee</th><th>Session</th></tr>
-                          </thead>
-                          <tbody>
-                            {dossierSchool.classFees.map((cf: any, idx: number) => (
-                              <tr key={cf.id || idx}>
-                                <td style={{ fontWeight: 700 }}>{cf.className || cf.class_name}</td>
-                                <td style={{ fontWeight: 700 }}>₹{Number(cf.annualFee ?? cf.annual_fee ?? 0).toLocaleString('en-IN')}</td>
-                                <td>₹{Number(cf.oneTimeFee ?? cf.one_time_fee ?? 0).toLocaleString('en-IN')}</td>
-                                <td>{cf.feeSession || cf.fee_session || '2026-2027'}</td>
+                        <div style={{ overflowX: 'auto' }}>
+                          <table className="data-table" style={{ margin: 0, fontSize: '12px', width: '100%' }}>
+                            <thead>
+                              <tr>
+                                <th>Lead ID</th>
+                                <th>Student &amp; Parent</th>
+                                <th>Fee / Installment</th>
+                                <th>Amount (₹)</th>
+                                <th>Mode &amp; UTR</th>
+                                <th>Date</th>
+                                <th>Status</th>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                            </thead>
+                            <tbody>
+                              {allFees.length === 0 ? (
+                                <tr><td colSpan={7} style={{ textAlign: 'center', padding: '26px', color: '#64748B' }}>No parent fee payments recorded for {dossierSchool.name} yet.</td></tr>
+                              ) : (
+                                allFees.map((fp: any) => (
+                                  <tr key={fp.id}>
+                                    <td style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>{fp.leadNumber}</td>
+                                    <td><strong>{fp.studentName}</strong><div style={{ fontSize: '11px', color: '#64748B' }}>{fp.parentName} • {fp.mobile}</div></td>
+                                    <td>{fp.title}</td>
+                                    <td style={{ fontWeight: 800, color: '#047857', whiteSpace: 'nowrap' }}>₹{Number(fp.amount || 0).toLocaleString('en-IN')}</td>
+                                    <td style={{ whiteSpace: 'nowrap' }}>{fp.paymentMode} {fp.utrNumber && fp.utrNumber !== '—' ? `• ${fp.utrNumber}` : ''}</td>
+                                    <td style={{ whiteSpace: 'nowrap' }}>{fp.paidAt ? new Date(fp.paidAt).toLocaleDateString('en-IN') : '—'}</td>
+                                    <td><span className="badge badge-success">{fp.status}</span></td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
                       </div>
                     )}
 
-                    {/* ==================== SHAREABLE SCHOOL DOSSIER CARD ==================== */}
-                    <div style={{ border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden', background: '#FFFFFF' }}>
-                      <div style={{ padding: '10px 16px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A' }}>
-                          Shareable School Dossier (WhatsApp / Parent Prospectus)
-                        </span>
-                        <div style={{ display: 'flex', gap: '6px' }}>
-                          <button type="button" className={`btn btn-sm ${dossierLang === 'english' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setDossierLang('english')}>English</button>
-                          <button type="button" className={`btn btn-sm ${dossierLang === 'hinglish' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setDossierLang('hinglish')}>Hinglish</button>
+                    {/* TAB 4: MANAGER PERFORMANCE (ONLY MANAGERS) */}
+                    {dossierTab === 'performance' && (() => {
+                      const onlyManagers = mgrStats.filter((s) => !String(s.name || '').toLowerCase().includes('counsellor'));
+                      return (
+                        <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden', marginBottom: '10px' }}>
+                          <div style={{ padding: '10px 16px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                            <span style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A' }}>
+                              Manager Performance — Leads Sent to {dossierSchool.name} ({onlyManagers.length} Managers)
+                            </span>
+                            <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748B' }}>
+                              Shows how many leads each manager sent to this school
+                            </span>
+                          </div>
+                          <div style={{ overflowX: 'auto' }}>
+                            <table className="data-table" style={{ margin: 0, fontSize: '12px', width: '100%' }}>
+                              <thead>
+                                <tr>
+                                  <th>Manager Name</th>
+                                  <th>Role</th>
+                                  <th>Today</th>
+                                  <th>Yesterday</th>
+                                  <th>Total Leads Sent to School</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {onlyManagers.length === 0 ? (
+                                  <tr><td colSpan={5} style={{ textAlign: 'center', padding: '26px', color: '#64748B' }}>No manager dispatches recorded for {dossierSchool.name} yet.</td></tr>
+                                ) : (
+                                  onlyManagers.map((st, idx) => (
+                                    <tr key={idx}>
+                                      <td style={{ fontWeight: 700, color: '#0F172A' }}>{st.name}</td>
+                                      <td><span className="badge badge-info">Manager</span></td>
+                                      <td style={{ fontWeight: 700, color: '#16A34A' }}>{st.todayCount}</td>
+                                      <td style={{ fontWeight: 600, color: '#475569' }}>{st.yesterdayCount}</td>
+                                      <td style={{ fontWeight: 800, color: '#1D4ED8' }}>{st.totalCount} Leads</td>
+                                    </tr>
+                                  ))
+                                )}
+                              </tbody>
+                            </table>
+                          </div>
                         </div>
-                      </div>
-                      <div style={{ padding: '12px 16px' }}>
-                        <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                          📄 WhatsApp Shareable Text (Copy Ready):
+                      );
+                    })()}
+
+                    {/* TAB 5: SCHOOL FEES (CLASS-WISE FEE STRUCTURE) */}
+                    {dossierTab === 'prospectus' && (
+                      <div style={{ border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden', background: '#FFFFFF', marginBottom: '10px' }}>
+                        <div style={{ background: '#F8FAFC', padding: '10px 16px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                          <span style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A' }}>
+                            School Fees — Class-wise Fee Structure ({Array.isArray(dossierSchool.classFees) ? dossierSchool.classFees.length : 0} Classes)
+                          </span>
+                          <span style={{ fontSize: '12px', fontWeight: 700, color: '#6D28D9' }}>
+                            Annual Fee Range: {dossierSchool.feesDisplay || (dossierSchool.minFeeAnnual ? `${formatLakhs(Number(dossierSchool.minFeeAnnual))} / yr` : 'On Request')}
+                          </span>
                         </div>
-                        <pre
-                          style={{
-                            margin: 0,
-                            whiteSpace: 'pre-wrap',
-                            fontFamily: 'inherit',
-                            fontSize: '12px',
-                            lineHeight: 1.55,
-                            color: '#1E293B',
-                            background: '#F8FAFC',
-                            border: '1px solid #E2E8F0',
-                            borderRadius: '8px',
-                            padding: '10px 14px',
-                            maxHeight: '115px',
-                            overflowY: 'auto',
-                          }}
-                        >
-                          {buildSchoolDossierText(dossierSchool, dossierLang)}
-                        </pre>
+                        {Array.isArray(dossierSchool.classFees) && dossierSchool.classFees.length > 0 ? (
+                          <div style={{ overflowX: 'auto' }}>
+                            <table className="data-table" style={{ margin: 0, fontSize: '12px', width: '100%' }}>
+                              <thead>
+                                <tr>
+                                  <th>Class</th>
+                                  <th>Annual Fee</th>
+                                  <th>One-Time / Admission Fee</th>
+                                  <th>Academic Session</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {dossierSchool.classFees.map((cf: any, idx: number) => (
+                                  <tr key={cf.id || idx}>
+                                    <td style={{ fontWeight: 700, color: '#0F172A' }}>{cf.className || cf.class_name}</td>
+                                    <td style={{ fontWeight: 800, color: '#047857' }}>₹{Number(cf.annualFee ?? cf.annual_fee ?? 0).toLocaleString('en-IN')}</td>
+                                    <td style={{ fontWeight: 600, color: '#334155' }}>₹{Number(cf.oneTimeFee ?? cf.one_time_fee ?? 0).toLocaleString('en-IN')}</td>
+                                    <td style={{ color: '#475569' }}>{cf.feeSession || cf.fee_session || '2026-2027'}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : (
+                          <div style={{ padding: '28px', textAlign: 'center', color: '#64748B', fontSize: '12.5px' }}>
+                            Class-wise fee breakdown not added yet. Annual Fee Range:{' '}
+                            <strong style={{ color: '#0F172A' }}>
+                              {dossierSchool.feesDisplay || (dossierSchool.minFeeAnnual ? `${formatLakhs(Number(dossierSchool.minFeeAnnual))} / yr` : 'On Request')}
+                            </strong>
+                          </div>
+                        )}
                       </div>
-                    </div>
+                    )}
                   </>
                 )}
               </div>
@@ -5236,9 +5517,9 @@ export function SchoolsView({
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '12px', color: '#64748B' }}>
                   <span>
-                    Showing {visibleLeads.length > 0 ? `1-${visibleLeads.length}` : '0'} of {allSentLeads.length} dispatched leads • Real-time synchronization
+                    Showing {visibleLeads.length > 0 ? `1-${visibleLeads.length}` : '0'} of {allSentLeads.length} leads • Real-time synchronization
                   </span>
-                  {filteredSentLeads.length > 6 && (
+                  {dossierTab === 'leads' && filteredSentLeads.length > 6 && (
                     <button
                       type="button"
                       onClick={() => setDossierShowAll((v) => !v)}
@@ -5252,29 +5533,7 @@ export function SchoolsView({
                   <button
                     type="button"
                     style={{
-                      padding: '8px 16px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      background: '#2563EB',
-                      color: '#FFFFFF',
-                      fontSize: '12.5px',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                    onClick={() => {
-                      const txt = buildSchoolDossierText(dossierSchool, dossierLang);
-                      navigator.clipboard.writeText(txt);
-                      setDossierCopied(true);
-                      onShowToast('School Dossier copied to clipboard!', 'success');
-                      setTimeout(() => setDossierCopied(false), 2000);
-                    }}
-                  >
-                    {dossierCopied ? '✓ Copied Dossier!' : '📋 Copy Dossier Text'}
-                  </button>
-                  <button
-                    type="button"
-                    style={{
-                      padding: '8px 16px',
+                      padding: '8px 18px',
                       borderRadius: '8px',
                       border: '1px solid #CBD5E1',
                       background: '#FFFFFF',
