@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import CrmIcon from '../../components/CrmIcon';
-import CallRecordingsDrawer, { buildAudioStreamUrl } from '../../components/CallRecordingsDrawer';
+import CallRecordingsDrawer, { buildAudioStreamUrl, isDirectAudioUrl } from '../../components/CallRecordingsDrawer';
 import { apiCall } from '../../lib/api';
 import { useAuthStore } from '../../stores/authStore';
 import { hasRole } from '../../lib/roles';
@@ -16,7 +16,8 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
   const effectiveUserId = previewUser?.id || user?.id;
   const effectiveUserName = previewUser?.fullName || user?.fullName;
   const isAdmin = hasRole(effectiveRole, 'SUPER_ADMIN');
-  const isCounsellor = hasRole(effectiveRole, 'COUNSELLOR', 'JR_COUNSELLOR') && !isAdmin && !hasRole(effectiveRole, 'SENIOR_MANAGER', 'MANAGER');
+  const isManagerView = hasRole(effectiveRole, 'SENIOR_MANAGER', 'MANAGER') && !isAdmin;
+  const isCounsellor = hasRole(effectiveRole, 'COUNSELLOR', 'JR_COUNSELLOR') && !isAdmin && !isManagerView;
 
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'today' | 'yesterday' | 'all' | 'whatsapp'>('today');
@@ -26,6 +27,11 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
   const [selectedManagerId, setSelectedManagerId] = useState<string>('ALL');
   const [waConnected, setWaConnected] = useState<boolean>(false);
   const [recordingDrawerLead, setRecordingDrawerLead] = useState<any | null>(null);
+  const [attachTargetCall, setAttachTargetCall] = useState<any | null>(null);
+  const [attachMode, setAttachMode] = useState<'link' | 'file'>('link');
+  const [attachLink, setAttachLink] = useState('');
+  const [attachFile, setAttachFile] = useState<File | null>(null);
+  const [savingAttach, setSavingAttach] = useState(false);
 
   const [report, setReport] = useState<{
     summary: {
@@ -58,31 +64,26 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
   const loadReport = async (mgrId: string = selectedManagerId) => {
     setLoading(true);
     try {
-      const qs = isAdmin && mgrId && mgrId !== 'ALL'
+      const qs = (isAdmin || isManagerView) && mgrId && mgrId !== 'ALL'
         ? `?manager_id=${encodeURIComponent(mgrId)}`
-        : !isAdmin && previewUser?.id
+        : !isAdmin && !isManagerView && previewUser?.id
           ? `?manager_id=${encodeURIComponent(previewUser.id)}`
           : '';
       const [repRes, waRes] = await Promise.all([
-        apiCall(`/calls/todays-call-report${qs}`),
+        apiCall(`/calls/todays-call-report${qs}`, 'GET', null, { skipCache: true }),
         apiCall('/whatsapp/bot/status').catch(() => null),
       ]);
       const data = repRes?.data || repRes || {};
       const rawCalls = Array.isArray(data.calls) ? data.calls : [];
-      // Strictly isolate Counsellor/Manager view so a Counsellor NEVER sees Manager call records even in Admin Preview mode
-      const scopedCalls = isAdmin
+      // Strictly isolate Counsellor (own only); Manager sees own + team Counsellors; Admin sees all
+      const scopedCalls = isAdmin || isManagerView
         ? rawCalls
         : rawCalls.filter((c: any) => {
-            if (isCounsellor) {
-              const callerIsCounsellor = String(c.callerRole || '').toLowerCase().includes('counsellor');
-              if (!callerIsCounsellor) return false;
-              if (previewUser?.id) return c.callerId === previewUser.id;
-              if (!previewRole && effectiveUserId) return c.callerId === effectiveUserId;
-              return true;
-            }
+            const callerIsCounsellor = String(c.callerRole || '').toLowerCase().includes('counsellor');
+            if (!callerIsCounsellor) return false;
             if (previewUser?.id) return c.callerId === previewUser.id;
             if (!previewRole && effectiveUserId) return c.callerId === effectiveUserId;
-            return !String(c.callerRole || '').toLowerCase().includes('counsellor');
+            return true;
           });
       setReport({
         summary: data.summary || {
@@ -110,6 +111,49 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
   useEffect(() => {
     loadReport(selectedManagerId);
   }, [selectedManagerId, effectiveRole, effectiveUserId]);
+
+  const handleSaveAttachRecording = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!attachTargetCall) return;
+    setSavingAttach(true);
+    try {
+      if (attachMode === 'link') {
+        const clean = attachLink.trim();
+        if (!/^https?:\/\/.+/i.test(clean)) {
+          if (onShowToast) onShowToast('Please paste a valid recording URL (https://...)', 'warning');
+          setSavingAttach(false);
+          return;
+        }
+        await apiCall('/calls/add-link', 'POST', {
+          leadId: attachTargetCall.leadId,
+          callLogId: attachTargetCall.id,
+          recordingUrl: clean,
+          durationSeconds: attachTargetCall.durationSeconds || 0,
+        });
+      } else {
+        if (!attachFile) {
+          if (onShowToast) onShowToast('Please select an audio recording file.', 'warning');
+          setSavingAttach(false);
+          return;
+        }
+        const fd = new FormData();
+        fd.append('file', attachFile);
+        fd.append('leadId', attachTargetCall.leadId);
+        fd.append('callLogId', attachTargetCall.id);
+        fd.append('durationSeconds', String(attachTargetCall.durationSeconds || 0));
+        await apiCall('/calls/upload-crm', 'POST', fd);
+      }
+      if (onShowToast) onShowToast('Call recording attached successfully!', 'success');
+      setAttachTargetCall(null);
+      setAttachLink('');
+      setAttachFile(null);
+      await loadReport(selectedManagerId);
+    } catch (err: any) {
+      if (onShowToast) onShowToast(err?.message || 'Failed to save recording.', 'danger');
+    } finally {
+      setSavingAttach(false);
+    }
+  };
 
   const formatDuration = (totalSec: number) => {
     const s = Math.max(0, Math.round(totalSec || 0));
@@ -412,14 +456,16 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
                 </select>
               </>
             )}
-            {isAdmin ? (
+            {isAdmin || isManagerView ? (
               <select
                 className="form-control"
                 style={{ width: 'auto', fontSize: '12.5px', fontWeight: 600 }}
                 value={selectedManagerId}
                 onChange={(e) => setSelectedManagerId(e.target.value)}
               >
-                <option value="ALL">Staff: All Managers &amp; Counsellors</option>
+                <option value="ALL">
+                  {isAdmin ? 'Staff: All Managers & Counsellors' : 'Team: My & Counsellor Calls'}
+                </option>
                 {report.managers.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.fullName} ({String(m.role || '').toLowerCase().includes('counsellor') ? 'Counsellor' : 'Manager'})
@@ -508,7 +554,7 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
                   <th>TALK TIME</th>
                   <th>DATE &amp; TIME</th>
                   <th>CALL OUTCOME</th>
-                  {isAdmin && <th>SPOKEN BY (STAFF)</th>}
+                  {(isAdmin || isManagerView) && <th>SPOKEN BY (STAFF)</th>}
                   <th>RECORDING</th>
                   <th>ACTION</th>
                 </tr>
@@ -516,7 +562,7 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
               <tbody>
                 {filteredCalls.length === 0 ? (
                   <tr>
-                    <td colSpan={isAdmin ? 10 : 9} style={{ textAlign: 'center', padding: '36px', color: '#64748B' }}>
+                    <td colSpan={isAdmin || isManagerView ? 10 : 9} style={{ textAlign: 'center', padding: '36px', color: '#64748B' }}>
                       {isCounsellor
                         ? 'No calls recorded for your account yet. Only your own parent calls & recordings appear here.'
                         : 'No calls recorded in this view yet. When a manager or counsellor calls a parent from CRM, every call will appear here automatically!'}
@@ -527,7 +573,7 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
                     <tr key={c.id}>
                       <td style={{ fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap' }}>
                         {c.leadNumber}
-                        {isAdmin && (
+                        {(isAdmin || isManagerView) && (
                           <div style={{ fontSize: '10.5px', color: '#2563EB', fontWeight: 600, marginTop: '2px' }}>
                             {c.callerName}
                           </div>
@@ -562,7 +608,7 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
                           </div>
                         )}
                       </td>
-                      {isAdmin && (() => {
+                      {(isAdmin || isManagerView) && (() => {
                         const isCallerCouns = String(c.callerRole || '').toLowerCase().includes('counsellor');
                         return (
                           <td style={{ whiteSpace: 'nowrap' }}>
@@ -588,42 +634,92 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
                       })()}
                       <td style={{ minWidth: '175px' }}>
                         {c.recordingLink ? (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                            <audio
-                              controls
-                              preload="none"
-                              src={buildAudioStreamUrl(c.recordingLink)}
-                              style={{ width: '185px', height: '32px' }}
-                            />
-                            <span style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>
-                              {isAdmin ? `By ${c.callerName}` : 'Synced Audio'}
-                              {c.recordingSizeKb ? ` • ${c.recordingSizeKb} KB` : ''}
-                            </span>
-                          </div>
+                          isDirectAudioUrl(c.recordingLink) ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                              <audio
+                                controls
+                                preload="none"
+                                src={buildAudioStreamUrl(c.recordingLink)}
+                                style={{ width: '185px', height: '32px' }}
+                              />
+                              <span style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>
+                                {isAdmin || isManagerView ? `By ${c.callerName}` : 'Synced Audio'}
+                                {c.recordingSizeKb ? ` • ${c.recordingSizeKb} KB` : ''}
+                              </span>
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                              <a
+                                href={c.recordingLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '5px',
+                                  padding: '5px 11px',
+                                  borderRadius: '8px',
+                                  background: '#2563EB',
+                                  color: '#FFFFFF',
+                                  fontSize: '11.5px',
+                                  fontWeight: 700,
+                                  textDecoration: 'none',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                ▶ Open Recording
+                              </a>
+                              <span style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>
+                                🔗 Linked Audio {isAdmin || isManagerView ? `• ${c.callerName}` : ''}
+                              </span>
+                            </div>
+                          )
                         ) : (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '6px',
-                              padding: '5px 12px',
-                              borderRadius: '8px',
-                              background: '#F1F5F9',
-                              color: '#64748B',
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <line x1="1" y1="1" x2="23" y2="23" />
-                              <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6" />
-                              <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23" />
-                              <line x1="12" y1="19" x2="12" y2="23" />
-                              <line x1="8" y1="23" x2="16" y2="23" />
-                            </svg>
-                            Not Recorded
-                          </span>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'flex-start' }}>
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                padding: '5px 12px',
+                                borderRadius: '8px',
+                                background: '#F1F5F9',
+                                color: '#64748B',
+                                fontSize: '12px',
+                                fontWeight: 600,
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <line x1="1" y1="1" x2="23" y2="23" />
+                                <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6" />
+                                <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23" />
+                                <line x1="12" y1="19" x2="12" y2="23" />
+                                <line x1="8" y1="23" x2="16" y2="23" />
+                              </svg>
+                              Not Recorded
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAttachTargetCall(c);
+                                setAttachMode('link');
+                                setAttachLink('');
+                                setAttachFile(null);
+                              }}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                padding: 0,
+                                color: '#2563EB',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              + Add Recording Link
+                            </button>
+                          </div>
                         )}
                       </td>
                       <td style={{ whiteSpace: 'nowrap' }}>
@@ -673,7 +769,84 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
         parentName={recordingDrawerLead?.parentName}
         phoneNumber={recordingDrawerLead?.phoneNumber}
         onClose={() => setRecordingDrawerLead(null)}
+        onSaved={() => loadReport(selectedManagerId)}
       />
+
+      {/* Attach Recording Link / Audio Modal right inside Today's Call */}
+      {attachTargetCall && (
+        <div className="modal-overlay" style={{ zIndex: 2550 }} onClick={() => setAttachTargetCall(null)}>
+          <div className="modal-content" style={{ maxWidth: '450px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
+                  Attach Call Recording — {attachTargetCall.studentName}
+                </h3>
+                <div style={{ fontSize: '12px', color: '#64748B' }}>
+                  {attachTargetCall.leadNumber} • {attachTargetCall.parentName} ({attachTargetCall.mobile})
+                </div>
+              </div>
+              <button type="button" className="btn btn-sm btn-outline" onClick={() => setAttachTargetCall(null)}>
+                <CrmIcon name="x" size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveAttachRecording}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setAttachMode('link')}
+                    className={`btn btn-sm ${attachMode === 'link' ? 'btn-primary' : 'btn-outline'}`}
+                    style={{ flex: 1 }}
+                  >
+                    🔗 Paste Recording Link
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAttachMode('file')}
+                    className={`btn btn-sm ${attachMode === 'file' ? 'btn-primary' : 'btn-outline'}`}
+                    style={{ flex: 1 }}
+                  >
+                    📎 Upload Audio File
+                  </button>
+                </div>
+
+                {attachMode === 'link' ? (
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label">3rd-Party Call Recorder / Google Drive Link *</label>
+                    <input
+                      type="url"
+                      required
+                      className="form-control"
+                      placeholder="https://drive.google.com/... or audio URL"
+                      value={attachLink}
+                      onChange={(e) => setAttachLink(e.target.value)}
+                    />
+                  </div>
+                ) : (
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label">Select Audio File from Phone / PC *</label>
+                    <input
+                      type="file"
+                      accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.amr"
+                      className="form-control"
+                      style={{ padding: '6px' }}
+                      onChange={(e) => setAttachFile(e.target.files?.[0] || null)}
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-sm btn-outline" onClick={() => setAttachTargetCall(null)}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={savingAttach} className="btn btn-sm btn-primary">
+                  {savingAttach ? 'Saving...' : attachMode === 'link' ? 'Save Link' : 'Upload Recording'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

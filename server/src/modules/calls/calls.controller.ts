@@ -74,7 +74,59 @@ export class CallRecordingsController {
   }
 
   /**
-   * Fetch Call Recordings for a Lead (Admin sees all; Manager sees only their own).
+   * Attach a 3rd-party call recording link directly from CRM UI.
+   * POST /api/calls/add-link
+   */
+  @Post('add-link')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  async addRecordingLink(@Body() body: any, @Req() req: any) {
+    const data = await this.callsService.addRecordingLinkFromCrm(req.user, {
+      leadId: body?.leadId || body?.lead_id,
+      recordingUrl: body?.recordingUrl || body?.recordingLink || body?.recording_link,
+      durationSeconds: body?.durationSeconds ? Number(body.durationSeconds) : 0,
+      callLogId: body?.callLogId,
+    });
+    return apiEnvelope(data, 'Call recording link saved cleanly.', data);
+  }
+
+  /**
+   * Upload an audio file directly from CRM UI (compresses via ffmpeg & saves).
+   * POST /api/calls/upload-crm
+   */
+  @Post('upload-crm')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: (_req, _file, cb) => {
+          const tmpDir = path.join(os.tmpdir(), 'boardingedu-call-uploads');
+          fs.mkdirSync(tmpDir, { recursive: true });
+          cb(null, tmpDir);
+        },
+        filename: (_req, file, cb) => {
+          const safeExt = path.extname(file.originalname || '.mp3') || '.mp3';
+          cb(null, `crm_${Date.now()}_${Math.random().toString(36).slice(2, 8)}${safeExt}`);
+        },
+      }),
+      limits: { fileSize: 50 * 1024 * 1024 },
+    }),
+  )
+  async uploadRecordingFromCrm(
+    @UploadedFile() file: Express.Multer.File,
+    @Body() body: any,
+    @Req() req: any,
+  ) {
+    const data = await this.callsService.uploadRecordingFromCrm(req.user, {
+      file,
+      leadId: body?.leadId || body?.lead_id,
+      durationSeconds: body?.durationSeconds ? Number(body.durationSeconds) : 0,
+      callLogId: body?.callLogId,
+    });
+    return apiEnvelope(data, 'Call recording uploaded & compressed cleanly.', data);
+  }
+
+  /**
+   * Fetch Call Recordings for a Lead (Admin: all; Manager: own + team Counsellors; Counsellor: own only).
    * GET /api/calls/recordings/lead/:leadId
    */
   @Get(['recordings/lead/:leadId', 'lead/:leadId'])

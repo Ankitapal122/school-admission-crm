@@ -110,6 +110,8 @@ export function LeadsView({
   const [callFbNotes, setCallFbNotes] = useState('');
   const [callFbGenuine, setCallFbGenuine] = useState(true);
   const [callFbBudget, setCallFbBudget] = useState('');
+  const [callFbRecordingLink, setCallFbRecordingLink] = useState('');
+  const [callFbRecordingFile, setCallFbRecordingFile] = useState<File | null>(null);
 
   useEffect(() => {
     if (!activeCallLead) return;
@@ -140,6 +142,7 @@ export function LeadsView({
         callFbOutcome.toLowerCase().includes('not free today') ||
         callFbOutcome.toLowerCase().includes('callback') ||
         callFbOutcome.toLowerCase().includes('busy');
+      const trimmedRecLink = callFbRecordingLink.trim();
       await apiCall('/calls/log', 'POST', {
         lead_id: callFeedbackLead.id,
         outcome: callFbOutcome,
@@ -147,8 +150,16 @@ export function LeadsView({
         isGenuine: callFbGenuine,
         budgetMax: callFbBudget ? Number(callFbBudget) : undefined,
         notes: callFbNotes.trim(),
+        ...(trimmedRecLink ? { recordingLink: trimmedRecLink, recording_link: trimmedRecLink } : {}),
         ...(isMoveToFollowUp ? { nextFollowUpAt: new Date().toISOString() } : {}),
       });
+      if (callFbRecordingFile) {
+        const fd = new FormData();
+        fd.append('file', callFbRecordingFile);
+        fd.append('leadId', callFeedbackLead.id);
+        fd.append('durationSeconds', String(callFbDurationSec));
+        await apiCall('/calls/upload-crm', 'POST', fd).catch(() => null);
+      }
       onShowToast(
         isMoveToFollowUp
           ? `Lead moved to Today's Follow-up (${callFeedbackLead.studentName})!`
@@ -161,6 +172,14 @@ export function LeadsView({
       setCallFbDurationSec(0);
       setCallFbNotes('');
       setCallFbBudget('');
+      setCallFbRecordingLink('');
+      setCallFbRecordingFile(null);
+      apiCall('/calls/recordings/counts', 'GET', null, { skipCache: true })
+        .then((res) => {
+          const d = res?.data || res || {};
+          if (d?.counts && typeof d.counts === 'object') setRecordingCounts(d.counts);
+        })
+        .catch(() => {});
       onRefresh();
     } catch (err: any) {
       onShowToast(err?.message || 'Failed to save call feedback.', 'danger');
@@ -3279,6 +3298,8 @@ export function LeadsView({
                 setCallFbNotes('');
                 setCallFbGenuine(true);
                 setCallFbBudget(l.budgetMax ? String(l.budgetMax) : '');
+                setCallFbRecordingLink('');
+                setCallFbRecordingFile(null);
               }}
               style={{
                 background: '#DC2626',
@@ -3449,6 +3470,43 @@ export function LeadsView({
                     Saving this sends an instant notification to the Manager so they can verify Genuine status &amp; proceed with Admission!
                   </small>
                 </div>
+
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    border: '1px solid #BFDBFE',
+                    background: '#F8FAFC',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                  }}
+                >
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: '12px', color: '#0F172A' }}>
+                      🔗 Paste Call Recording Link (3rd-Party Recorder / Google Drive — Optional)
+                    </label>
+                    <input
+                      type="url"
+                      className="form-control"
+                      placeholder="https://drive.google.com/... or recording link"
+                      value={callFbRecordingLink}
+                      onChange={(e) => setCallFbRecordingLink(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: '12px', color: '#0F172A' }}>
+                      📎 Or Upload Recording Audio File from Phone (Optional)
+                    </label>
+                    <input
+                      type="file"
+                      accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.amr"
+                      className="form-control"
+                      style={{ fontSize: '12px', padding: '5px' }}
+                      onChange={(e) => setCallFbRecordingFile(e.target.files?.[0] || null)}
+                    />
+                  </div>
+                </div>
               </div>
               <div
                 className="modal-footer"
@@ -3594,6 +3652,14 @@ export function LeadsView({
         parentName={recordingDrawerLead?.parentName}
         phoneNumber={recordingDrawerLead?.phoneNumber}
         onClose={() => setRecordingDrawerLead(null)}
+        onSaved={() => {
+          apiCall('/calls/recordings/counts', 'GET', null, { skipCache: true })
+            .then((res) => {
+              const d = res?.data || res || {};
+              if (d?.counts && typeof d.counts === 'object') setRecordingCounts(d.counts);
+            })
+            .catch(() => {});
+        }}
       />
     </div>
   );

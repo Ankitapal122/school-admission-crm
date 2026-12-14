@@ -764,6 +764,26 @@ export class CommunicationsService {
       });
     }
 
+    // If a manual recording link was pasted during Call Feedback, also index it in CallRecording
+    const recLink = String(body.recording_link ?? body.recordingLink ?? '').trim();
+    if (recLink && /^https?:\/\/.+/i.test(recLink)) {
+      const phone10 = String(mobile || '').replace(/\D/g, '').slice(-10) || '0000000000';
+      await this.prisma.callRecording
+        .create({
+          data: {
+            leadId: lead.id,
+            managerId: actor.id,
+            phoneNumber: phone10,
+            audioUrl: recLink,
+            filePath: null,
+            durationSeconds: Math.max(0, Math.round(durationSec)),
+            fileSizeKb: 0,
+            recordedAt: now,
+          },
+        })
+        .catch(() => {});
+    }
+
     const isGenuine =
       body.is_genuine !== undefined
         ? Boolean(body.is_genuine)
@@ -870,8 +890,41 @@ export class CommunicationsService {
     const lead = await this.resolveLead(leadRef);
     const role = normalizeCanonicalRole(actor?.role);
     const isAdmin = role === 'SUPER_ADMIN';
+    if (isAdmin || !actor?.id) {
+      return this.prisma.callLog.findMany({
+        where: { leadId: lead.id },
+        include: { caller: { select: { id: true, fullName: true, role: true } } },
+        orderBy: { calledAt: 'desc' },
+      });
+    }
+    if (role === 'SENIOR_MANAGER') {
+      const teamUsers = await this.prisma.user.findMany({
+        where: {
+          deletedAt: null,
+          OR: [{ id: actor.id }, { managerId: actor.id }, { team: { managerId: actor.id } }],
+        },
+        select: { id: true },
+      });
+      const allowedIds = Array.from(new Set([actor.id, ...teamUsers.map((u) => u.id)]));
+      return this.prisma.callLog.findMany({
+        where: {
+          leadId: lead.id,
+          OR: [
+            { calledBy: { in: allowedIds } },
+            {
+              AND: [
+                { lead: { assignedManagerId: actor.id } },
+                { caller: { role: { in: ['COUNSELLOR', 'jr_counsellor'] as any } } },
+              ],
+            },
+          ],
+        },
+        include: { caller: { select: { id: true, fullName: true, role: true } } },
+        orderBy: { calledAt: 'desc' },
+      });
+    }
     return this.prisma.callLog.findMany({
-      where: !isAdmin && actor?.id ? { leadId: lead.id, calledBy: actor.id } : { leadId: lead.id },
+      where: { leadId: lead.id, calledBy: actor.id },
       include: { caller: { select: { id: true, fullName: true, role: true } } },
       orderBy: { calledAt: 'desc' },
     });
@@ -880,22 +933,76 @@ export class CommunicationsService {
   async getTodaysCallReport(actor: any, managerIdFilter?: string) {
     const role = normalizeCanonicalRole(actor?.role);
     const isAdmin = role === 'SUPER_ADMIN';
+    const isManager = role === 'SENIOR_MANAGER';
 
-    // Admin can view all managers or filter by a specific manager; Manager sees their own calls
-    const targetCallerId = isAdmin
-      ? managerIdFilter && managerIdFilter !== 'ALL'
-        ? managerIdFilter
-        : undefined
-      : actor.id;
+    // Admin sees all (or filters by specific user); Manager sees self + team Counsellors; Counsellor sees ONLY self
+    let allowedStaffIds: string[] | null = null;
+    if (isAdmin) {
+      if (managerIdFilter && managerIdFilter !== 'ALL') {
+        allowedStaffIds = [managerIdFilter];
+      }
+    } else if (isManager && actor?.id) {
+      const teamUsers = await this.prisma.user.findMany({
+        where: {
+          deletedAt: null,
+          OR: [{ id: actor.id }, { managerId: actor.id }, { team: { managerId: actor.id } }],
+        },
+        select: { id: true },
+      });
+      const baseIds = Array.from(new Set([actor.id, ...teamUsers.map((u) => u.id)]));
+      if (managerIdFilter && managerIdFilter !== 'ALL' && baseIds.includes(managerIdFilter)) {
+        allowedStaffIds = [managerIdFilter];
+      } else {
+        allowedStaffIds = baseIds;
+      }
+    } else if (actor?.id) {
+      allowedStaffIds = [actor.id];
+    }
 
     const now = new Date();
     const startOfToday = new Date(now);
     startOfToday.setHours(0, 0, 0, 0);
     const startOfYesterday = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000);
 
+    const callLogWhere: any =
+      allowedStaffIds === null
+        ? undefined
+        : isManager && (!managerIdFilter || managerIdFilter === 'ALL')
+          ? {
+              OR: [
+                { calledBy: { in: allowedStaffIds } },
+                {
+                  AND: [
+                    { lead: { assignedManagerId: actor.id } },
+                    { caller: { role: { in: ['COUNSELLOR', 'jr_counsellor'] as any } } },
+                  ],
+                },
+              ],
+            }
+          : { calledBy: { in: allowedStaffIds } };
+
+    const recWhere: any =
+      allowedStaffIds === null
+        ? undefined
+        : isManager && (!managerIdFilter || managerIdFilter === 'ALL')
+          ? {
+              OR: [
+                { managerId: { in: allowedStaffIds } },
+                {
+                  AND: [
+                    { lead: { assignedManagerId: actor.id } },
+                    { manager: { role: { in: ['COUNSELLOR', 'jr_counsellor'] as any } } },
+                  ],
+                },
+              ],
+            }
+          : { managerId: { in: allowedStaffIds } };
+
+    const waWhere: any = allowedStaffIds === null ? undefined : { sentBy: { in: allowedStaffIds } };
+
     const [callLogs, callRecordings, waLogs, managers] = await Promise.all([
       this.prisma.callLog.findMany({
-        where: targetCallerId ? { calledBy: targetCallerId } : undefined,
+        where: callLogWhere,
         include: {
           lead: {
             select: {
@@ -923,7 +1030,7 @@ export class CommunicationsService {
         take: 1000,
       }),
       this.prisma.callRecording.findMany({
-        where: targetCallerId ? { managerId: targetCallerId } : undefined,
+        where: recWhere,
         include: {
           lead: {
             select: {
@@ -948,7 +1055,7 @@ export class CommunicationsService {
         take: 1000,
       }).catch(() => []),
       this.prisma.whatsappLog.findMany({
-        where: targetCallerId ? { sentBy: targetCallerId } : undefined,
+        where: waWhere,
         include: {
           lead: {
             select: {
@@ -975,6 +1082,7 @@ export class CommunicationsService {
         where: {
           role: { in: ['SENIOR_MANAGER', 'SUPER_ADMIN', 'COUNSELLOR', 'manager', 'super_admin', 'jr_counsellor'] as any },
           isActive: true,
+          ...(isManager && allowedStaffIds ? { id: { in: allowedStaffIds } } : {}),
         },
         select: { id: true, fullName: true, role: true, email: true },
         orderBy: { fullName: 'asc' },

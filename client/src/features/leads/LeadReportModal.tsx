@@ -3,6 +3,7 @@ import CrmIcon from '../../components/CrmIcon';
 import {
   buildAudioStreamUrl,
   formatRecordingDuration,
+  isDirectAudioUrl,
   type CallRecordingItem,
 } from '../../components/CallRecordingsDrawer';
 import { apiCall } from '../../lib/api';
@@ -290,6 +291,8 @@ export default function LeadReportModal({
   const [callOutcome, setCallOutcome] = useState('Connected - Interested');
   const [callDuration, setCallDuration] = useState('00:00');
   const [callNotes, setCallNotes] = useState('');
+  const [callRecordingLink, setCallRecordingLink] = useState('');
+  const [callRecordingFile, setCallRecordingFile] = useState<File | null>(null);
   const [savingCall, setSavingCall] = useState(false);
 
   useEffect(() => {
@@ -1213,14 +1216,23 @@ export default function LeadReportModal({
         callOutcome.toLowerCase().includes('not free today') ||
         callOutcome.toLowerCase().includes('callback') ||
         callOutcome.toLowerCase().includes('busy');
+      const trimmedRecLink = callRecordingLink.trim();
       await apiCall('/calls/log', 'POST', {
         lead_id: lead.id,
         outcome: callOutcome,
         durationSeconds: totalSecs,
         duration_seconds: totalSecs,
         notes: callNotes.trim() || `Call outcome: ${callOutcome}`,
+        ...(trimmedRecLink ? { recordingLink: trimmedRecLink, recording_link: trimmedRecLink } : {}),
         ...(isMoveToFollowUp ? { nextFollowUpAt: new Date().toISOString() } : {}),
       });
+      if (callRecordingFile) {
+        const fd = new FormData();
+        fd.append('file', callRecordingFile);
+        fd.append('leadId', lead.id);
+        fd.append('durationSeconds', String(totalSecs));
+        await apiCall('/calls/upload-crm', 'POST', fd).catch(() => null);
+      }
       onShowToast(
         isMoveToFollowUp
           ? `Lead moved to Today's Follow-up!`
@@ -1229,6 +1241,14 @@ export default function LeadReportModal({
       );
       setShowCallModal(false);
       setCallNotes('');
+      setCallRecordingLink('');
+      setCallRecordingFile(null);
+      apiCall(`/calls/recordings/lead/${encodeURIComponent(lead.id)}`, 'GET', null, { skipCache: true })
+        .then((res) => {
+          const data = res?.data || res || {};
+          setCallRecordings(Array.isArray(data.recordings) ? data.recordings : []);
+        })
+        .catch(() => {});
       await loadLeadDetailsAndHistory();
       if (onRefresh) onRefresh();
     } catch (err: any) {
@@ -2392,12 +2412,24 @@ export default function LeadReportModal({
                             • {formatRecordingDuration(rec.durationSeconds)} • {rec.fileSizeKb} KB
                           </span>
                         </div>
-                        <audio
-                          controls
-                          preload="none"
-                          src={buildAudioStreamUrl(rec.audioUrl)}
-                          style={{ width: '100%', height: '34px' }}
-                        />
+                        {isDirectAudioUrl(rec.audioUrl) ? (
+                          <audio
+                            controls
+                            preload="none"
+                            src={buildAudioStreamUrl(rec.audioUrl)}
+                            style={{ width: '100%', height: '34px' }}
+                          />
+                        ) : (
+                          <a
+                            href={rec.audioUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-sm btn-primary"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '11.5px', textDecoration: 'none' }}
+                          >
+                            ▶ Open Recording Link
+                          </a>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -2985,6 +3017,30 @@ export default function LeadReportModal({
                     value={callNotes}
                     onChange={(e) => setCallNotes(e.target.value)}
                     placeholder="Parent requested boarding school options under ₹5L..."
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: 700 }}>
+                    🔗 Paste Call Recording Link (3rd-Party App / Drive Link — Optional)
+                  </label>
+                  <input
+                    type="url"
+                    className="form-control"
+                    value={callRecordingLink}
+                    onChange={(e) => setCallRecordingLink(e.target.value)}
+                    placeholder="https://drive.google.com/... or recording URL"
+                  />
+                </div>
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: 700 }}>
+                    📎 Or Upload Call Recording File (Optional)
+                  </label>
+                  <input
+                    type="file"
+                    accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.amr"
+                    className="form-control"
+                    style={{ fontSize: '11.5px', padding: '5px' }}
+                    onChange={(e) => setCallRecordingFile(e.target.files?.[0] || null)}
                   />
                 </div>
                 <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '6px' }}>

@@ -342,15 +342,247 @@ export class CallsService {
   }
 
   /**
-   * Fetch recordings for a specific Lead (RBAC: Admin sees all managers; Manager sees ONLY their own).
+   * Resolve allowed staff user IDs based on RBAC:
+   * - SUPER_ADMIN: null (sees all Managers & Counsellors)
+   * - SENIOR_MANAGER: self + team counsellors (reporting via managerId or managed team)
+   * - COUNSELLOR: strictly [self]
+   */
+  async getAllowedStaffIds(actor: any): Promise<string[] | null> {
+    const role = normalizeCanonicalRole(actor?.role);
+    if (role === 'SUPER_ADMIN') return null;
+    if (!actor?.id) return [];
+    if (role === 'SENIOR_MANAGER') {
+      const teamUsers = await this.prisma.user.findMany({
+        where: {
+          deletedAt: null,
+          OR: [
+            { id: actor.id },
+            { managerId: actor.id },
+            { team: { managerId: actor.id } },
+          ],
+        },
+        select: { id: true },
+      });
+      const ids = Array.from(new Set([actor.id, ...teamUsers.map((u) => u.id)]));
+      return ids;
+    }
+    return [actor.id];
+  }
+
+  private async compressAndStoreAudio(
+    tempPath: string,
+    normalizedPhone: string,
+    fallbackDurationSec = 0,
+    recordedAt?: Date,
+  ) {
+    const now = recordedAt || new Date();
+    const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const baseDir = this.getStorageBaseDir();
+    const targetDir = path.join(baseDir, ym);
+    fs.mkdirSync(targetDir, { recursive: true });
+
+    const uniqueName = `call_${normalizedPhone}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.m4a`;
+    const compressedPath = path.join(targetDir, uniqueName);
+
+    const { durationSeconds, fileSizeKb } = await this.compressAudioToM4a(
+      tempPath,
+      compressedPath,
+      fallbackDurationSec,
+    );
+
+    this.safeUnlink(tempPath);
+
+    const driver = String(process.env.STORAGE_DRIVER || 'railway').trim().toLowerCase();
+    let storedFilePath: string | null = compressedPath;
+    let externalAudioUrl: string | null = null;
+
+    if (driver === 'hostinger') {
+      const uploadUrl = process.env.HOSTINGER_UPLOAD_URL;
+      const hostingerKey =
+        process.env.HOSTINGER_API_KEY ||
+        process.env.CALL_SYNC_API_KEY ||
+        'boardingedu-call-sync-dev-key';
+      if (!uploadUrl) {
+        this.safeUnlink(compressedPath);
+        throw new BadRequestException('STORAGE_DRIVER=hostinger requires HOSTINGER_UPLOAD_URL in .env');
+      }
+      const fileBuffer = fs.readFileSync(compressedPath);
+      const formData = new FormData();
+      formData.append('file', new Blob([fileBuffer], { type: 'audio/mp4' }), uniqueName);
+      formData.append('month', ym);
+      formData.append('phoneNumber', normalizedPhone);
+
+      const resp = await fetch(uploadUrl, {
+        method: 'POST',
+        headers: { 'x-api-key': hostingerKey },
+        body: formData,
+      });
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => '');
+        this.safeUnlink(compressedPath);
+        throw new BadRequestException(`Hostinger upload failed (${resp.status}): ${errText}`);
+      }
+      const json: any = await resp.json().catch(() => ({}));
+      if (!json?.url) {
+        this.safeUnlink(compressedPath);
+        throw new BadRequestException('Hostinger upload did not return a valid audio URL.');
+      }
+      externalAudioUrl = String(json.url);
+      storedFilePath = json.relativePath || null;
+      this.safeUnlink(compressedPath);
+    }
+
+    return { storedFilePath, externalAudioUrl, durationSeconds, fileSizeKb, recordedAt: now };
+  }
+
+  /**
+   * Manually attach a 3rd-party Call Recording Link (e.g., Google Drive / Cloud / Audio URL) from CRM UI.
+   */
+  async addRecordingLinkFromCrm(
+    actor: any,
+    params: { leadId: string; recordingUrl: string; durationSeconds?: number; callLogId?: string },
+  ) {
+    const cleanUrl = String(params.recordingUrl || '').trim();
+    if (!cleanUrl || !/^https?:\/\/.+/i.test(cleanUrl)) {
+      throw new BadRequestException('Please enter a valid recording URL starting with http:// or https://');
+    }
+    const lead = await this.prisma.lead.findFirst({
+      where: {
+        OR: [{ id: params.leadId }, { leadNumber: params.leadId }],
+        deletedAt: null,
+      },
+      select: { id: true, leadNumber: true, parentPhone: true, alternateMobile: true },
+    });
+    if (!lead) {
+      throw new NotFoundException('Lead not found.');
+    }
+    const phone10 =
+      this.extractLast10Digits(lead.parentPhone) ||
+      this.extractLast10Digits(lead.alternateMobile) ||
+      '0000000000';
+
+    const created = await this.prisma.callRecording.create({
+      data: {
+        leadId: lead.id,
+        managerId: actor.id,
+        phoneNumber: phone10,
+        audioUrl: cleanUrl,
+        filePath: null,
+        durationSeconds: Math.max(0, Math.round(Number(params.durationSeconds) || 0)),
+        fileSizeKb: 0,
+        recordedAt: new Date(),
+      },
+    });
+
+    if (params.callLogId && !String(params.callLogId).startsWith('rec_')) {
+      await this.prisma.callLog
+        .updateMany({
+          where: { id: params.callLogId, leadId: lead.id },
+          data: { recordingLink: cleanUrl },
+        })
+        .catch(() => {});
+    }
+
+    return { status: 'saved', recording: created };
+  }
+
+  /**
+   * Authenticated upload of an audio file directly from CRM UI (compresses via ffmpeg & saves).
+   */
+  async uploadRecordingFromCrm(
+    actor: any,
+    params: { file: Express.Multer.File; leadId: string; durationSeconds?: number; callLogId?: string },
+  ) {
+    if (!params.file || !params.file.path) {
+      throw new BadRequestException('Audio file is required.');
+    }
+    const tempPath = params.file.path;
+    try {
+      const lead = await this.prisma.lead.findFirst({
+        where: {
+          OR: [{ id: params.leadId }, { leadNumber: params.leadId }],
+          deletedAt: null,
+        },
+        select: { id: true, leadNumber: true, parentPhone: true, alternateMobile: true },
+      });
+      if (!lead) {
+        this.safeUnlink(tempPath);
+        throw new NotFoundException('Lead not found.');
+      }
+      const phone10 =
+        this.extractLast10Digits(lead.parentPhone) ||
+        this.extractLast10Digits(lead.alternateMobile) ||
+        this.extractLast10Digits(params.file.originalname) ||
+        '0000000000';
+
+      const stored = await this.compressAndStoreAudio(
+        tempPath,
+        phone10,
+        params.durationSeconds || 0,
+        new Date(),
+      );
+
+      const created = await this.prisma.callRecording.create({
+        data: {
+          leadId: lead.id,
+          managerId: actor.id,
+          phoneNumber: phone10,
+          audioUrl: stored.externalAudioUrl || 'pending',
+          filePath: stored.storedFilePath,
+          durationSeconds: stored.durationSeconds,
+          fileSizeKb: stored.fileSizeKb,
+          recordedAt: stored.recordedAt,
+        },
+      });
+
+      const finalRecord = stored.externalAudioUrl
+        ? created
+        : await this.prisma.callRecording.update({
+            where: { id: created.id },
+            data: { audioUrl: `/api/calls/stream/${created.id}` },
+          });
+
+      if (params.callLogId && !String(params.callLogId).startsWith('rec_')) {
+        await this.prisma.callLog
+          .updateMany({
+            where: { id: params.callLogId, leadId: lead.id },
+            data: { recordingLink: finalRecord.audioUrl },
+          })
+          .catch(() => {});
+      }
+
+      return { status: 'saved', recording: finalRecord };
+    } catch (err) {
+      this.safeUnlink(tempPath);
+      throw err;
+    }
+  }
+
+  /**
+   * Fetch recordings for a specific Lead:
+   * - Admin: sees all Managers & Counsellors
+   * - Manager: sees own + team Counsellors
+   * - Counsellor: sees ONLY own
    */
   async getLeadRecordings(leadId: string, actor: any) {
+    const allowedIds = await this.getAllowedStaffIds(actor);
     const role = normalizeCanonicalRole(actor?.role);
-    const isAdmin = role === 'SUPER_ADMIN';
 
     const where: any = { leadId };
-    if (!isAdmin && actor?.id) {
-      where.managerId = actor.id;
+    if (allowedIds !== null) {
+      if (role === 'SENIOR_MANAGER') {
+        where.OR = [
+          { managerId: { in: allowedIds } },
+          {
+            AND: [
+              { lead: { assignedManagerId: actor.id } },
+              { manager: { role: { in: ['COUNSELLOR', 'jr_counsellor'] as any } } },
+            ],
+          },
+        ];
+      } else {
+        where.managerId = { in: allowedIds };
+      }
     }
 
     const recordings = await this.prisma.callRecording.findMany({
@@ -369,6 +601,7 @@ export class CallsService {
         leadId: r.leadId,
         managerId: r.managerId,
         managerName: r.manager?.fullName || 'Manager',
+        managerRole: r.manager?.role || 'SENIOR_MANAGER',
         phoneNumber: r.phoneNumber,
         audioUrl: r.audioUrl,
         durationSeconds: r.durationSeconds,
@@ -380,15 +613,27 @@ export class CallsService {
   }
 
   /**
-   * Fetch recording counts grouped by leadId (RBAC: Admin sees all; Manager sees ONLY own).
+   * Fetch recording counts grouped by leadId (Admin sees all; Manager sees own + team Counsellors; Counsellor sees ONLY own).
    */
   async getRecordingCounts(actor: any, leadIds?: string[]) {
+    const allowedIds = await this.getAllowedStaffIds(actor);
     const role = normalizeCanonicalRole(actor?.role);
-    const isAdmin = role === 'SUPER_ADMIN';
 
     const where: any = {};
-    if (!isAdmin && actor?.id) {
-      where.managerId = actor.id;
+    if (allowedIds !== null) {
+      if (role === 'SENIOR_MANAGER') {
+        where.OR = [
+          { managerId: { in: allowedIds } },
+          {
+            AND: [
+              { lead: { assignedManagerId: actor.id } },
+              { manager: { role: { in: ['COUNSELLOR', 'jr_counsellor'] as any } } },
+            ],
+          },
+        ];
+      } else {
+        where.managerId = { in: allowedIds };
+      }
     }
     if (leadIds && leadIds.length > 0) {
       where.leadId = { in: leadIds };
@@ -408,20 +653,31 @@ export class CallsService {
   }
 
   /**
-   * Resolve a recording for protected streaming (verifies Admin or owning Manager).
+   * Resolve a recording for protected streaming (Admin, owning Staff, or owning Manager of Counsellor).
    */
   async getRecordingForStream(recordingId: string, actor: any) {
     const rec = await this.prisma.callRecording.findUnique({
       where: { id: recordingId },
+      include: {
+        lead: { select: { assignedManagerId: true } },
+        manager: { select: { id: true, role: true } },
+      },
     });
     if (!rec) {
       throw new NotFoundException('Call recording not found.');
     }
 
-    const role = normalizeCanonicalRole(actor?.role);
-    const isAdmin = role === 'SUPER_ADMIN';
-    if (!isAdmin && actor?.id && rec.managerId !== actor.id) {
-      throw new ForbiddenException('You can only listen to your own call recordings.');
+    const allowedIds = await this.getAllowedStaffIds(actor);
+    if (allowedIds !== null) {
+      const role = normalizeCanonicalRole(actor?.role);
+      const isDirectAllowed = allowedIds.includes(rec.managerId);
+      const isMyLeadCounsellorCall =
+        role === 'SENIOR_MANAGER' &&
+        rec.lead?.assignedManagerId === actor.id &&
+        String(rec.manager?.role || '').toLowerCase().includes('counsellor');
+      if (!isDirectAllowed && !isMyLeadCounsellorCall) {
+        throw new ForbiddenException('You do not have permission to listen to this call recording.');
+      }
     }
 
     return rec;
