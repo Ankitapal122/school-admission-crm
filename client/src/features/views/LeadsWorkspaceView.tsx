@@ -216,17 +216,6 @@ export function LeadsView({
   const handleSubmitCallFeedback = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!callFeedbackLead) return;
-    if (callFbDurationSec < 30 && !isCallLaterOutcomeSelected) {
-      onShowToast(
-        `Call was only ${callFbDurationSec}s. Minimum 30 seconds talk time is required, OR select "Not Spoken / Call Later" / set a Follow-up Date.`,
-        'warning',
-      );
-      return;
-    }
-    if (!callFbNotes.trim() && !isCallLaterOutcomeSelected) {
-      onShowToast('Please write call feedback notes before submitting.', 'warning');
-      return;
-    }
     setSavingCallFb(true);
     try {
       const isMoveToFollowUp =
@@ -259,8 +248,9 @@ export function LeadsView({
           callFbNotes.trim() ||
           (effectiveCallFbFollowUp
             ? `Next follow-up scheduled for ${new Date(effectiveCallFbFollowUp).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true })}.`
-            : 'Parent not spoken / Call later — moved to Today\'s Follow-up (Lead Follow-up).'),
-        ...(isCallLaterOutcomeSelected ? { enforceMinDuration: false, enforce_min_duration: false } : {}),
+            : `Call logged: ${callFbOutcome}`),
+        enforceMinDuration: false,
+        enforce_min_duration: false,
         ...(trimmedRecLink ? { recordingLink: trimmedRecLink, recording_link: trimmedRecLink } : {}),
         ...(followUpIso ? { nextFollowUpAt: followUpIso } : { clearFollowUp: true }),
       });
@@ -3802,30 +3792,18 @@ export function LeadsView({
                   style={{
                     padding: '9px 12px',
                     borderRadius: '10px',
-                    background: callFbDurationSec >= 30 ? '#F0FDF4' : '#FEF2F2',
-                    border: `1.5px solid ${callFbDurationSec >= 30 ? '#86EFAC' : '#FCA5A5'}`,
-                    color: callFbDurationSec >= 30 ? '#166534' : '#991B1B',
+                    background: '#F0FDF4',
+                    border: '1.5px solid #86EFAC',
+                    color: '#166534',
                     fontSize: '12px',
                     fontWeight: 700,
                   }}
                 >
-                  {callFbDurationSec >= 30 ? (
-                    <>
-                      ✅ Call Duration Recorded:{' '}
-                      <span style={{ fontFamily: 'monospace' }}>
-                        {String(Math.floor(callFbDurationSec / 60)).padStart(2, '0')}:{String(callFbDurationSec % 60).padStart(2, '0')}
-                      </span>{' '}
-                      (Valid 30s+ call — Call Outcome unlocked)
-                    </>
-                  ) : (
-                    <>
-                      ⚠️ Call duration was only{' '}
-                      <span style={{ fontFamily: 'monospace' }}>
-                        {String(Math.floor(callFbDurationSec / 60)).padStart(2, '0')}:{String(callFbDurationSec % 60).padStart(2, '0')}
-                      </span>
-                      . Minimum <strong>30 seconds</strong> talk time is required to select Call Outcome &amp; submit feedback. This lead will remain in <strong>Fresh Lead</strong>!
-                    </>
-                  )}
+                  ✅ Call Duration Recorded:{' '}
+                  <span style={{ fontFamily: 'monospace' }}>
+                    {String(Math.floor(callFbDurationSec / 60)).padStart(2, '0')}:{String(callFbDurationSec % 60).padStart(2, '0')}
+                  </span>{' '}
+                  — All Call Outcomes unlocked
                 </div>
 
                 <div className="form-group" style={{ margin: 0 }}>
@@ -3835,28 +3813,22 @@ export function LeadsView({
                     value={callFbOutcome}
                     onChange={(e) => setCallFbOutcome(e.target.value)}
                   >
-                    <option value="Connected - Interested" disabled={callFbDurationSec < 30}>
-                      Connected - Interested {callFbDurationSec < 30 ? '(Requires ≥ 30s talk)' : ''}
+                    <option value="Connected - Interested">
+                      Connected - Interested
                     </option>
                     <option value="Not Spoken - Call Later (Move to Lead Follow-up)">
                       Not Spoken / Call Later — Move to Today&apos;s Follow-up (Lead Follow-up)
                     </option>
-                    <option
-                      value="Connected - Parent Busy / Not Free Today (Move to Today's Follow-up)"
-                      disabled={callFbDurationSec < 30}
-                    >
+                    <option value="Connected - Parent Busy / Not Free Today (Move to Today's Follow-up)">
                       Connected - Parent Busy / Not Free Today (Move to Today&apos;s Follow-up)
                     </option>
-                    <option
-                      value="Connected - Needs Callback (Move to Today's Follow-up)"
-                      disabled={callFbDurationSec < 30}
-                    >
+                    <option value="Connected - Needs Callback (Move to Today's Follow-up)">
                       Connected - Needs Callback (Move to Today&apos;s Follow-up)
                     </option>
-                    <option value="Not Interested" disabled={callFbDurationSec < 30}>
+                    <option value="Not Interested">
                       Not Interested
                     </option>
-                    <option value="Wrong Number" disabled={callFbDurationSec < 30}>
+                    <option value="Wrong Number">
                       Wrong Number
                     </option>
                   </select>
@@ -4247,21 +4219,14 @@ export function LeadsView({
                 </button>
                 <button
                   type="submit"
-                  disabled={savingCallFb || (callFbDurationSec < 30 && !isCallLaterOutcomeSelected)}
+                  disabled={savingCallFb}
                   className="btn btn-primary"
-                  style={
-                    callFbDurationSec < 30 && !isCallLaterOutcomeSelected
-                      ? { opacity: 0.55, cursor: 'not-allowed' }
-                      : undefined
-                  }
                 >
                   {savingCallFb
                     ? 'Saving...'
                     : isCallLaterOutcomeSelected
                       ? 'Save & Move to Lead Follow-up'
-                      : callFbDurationSec < 30
-                        ? 'Talk ≥ 30s or Select Call Later'
-                        : 'Save Feedback & Notify Manager'}
+                      : 'Save Feedback & Notify Manager'}
                 </button>
               </div>
             </form>
