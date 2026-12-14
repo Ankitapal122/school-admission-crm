@@ -55,7 +55,7 @@ export default function Sidebar({
   }, [currentTab]);
 
   const [leadMenuOpen, setLeadMenuOpen] = React.useState<boolean>(() =>
-    ['leads', 'lead-verification'].includes(currentTab)
+    currentTab === 'lead-verification'
   );
   const [todayLeadsMenuOpen, setTodayLeadsMenuOpen] = React.useState<boolean>(false);
   const [activeTodaySubFilter, setActiveTodaySubFilter] = React.useState<string>('');
@@ -64,15 +64,18 @@ export default function Sidebar({
       const sub = (e as CustomEvent)?.detail || 'fresher';
       setTodayLeadsMenuOpen(true);
       setActiveTodaySubFilter(String(sub));
+      setLeadMenuOpen(false);
     };
     window.addEventListener('crm-open-todays-work', onOpenTodaysWork);
     return () => window.removeEventListener('crm-open-todays-work', onOpenTodaysWork);
   }, []);
   React.useEffect(() => {
-    if (['leads', 'lead-verification'].includes(currentTab)) {
+    if (currentTab === 'lead-verification' || (currentTab === 'leads' && !activeTodaySubFilter)) {
       setLeadMenuOpen(true);
+    } else if (currentTab === 'leads' && activeTodaySubFilter) {
+      setLeadMenuOpen(false);
     }
-  }, [currentTab]);
+  }, [currentTab, activeTodaySubFilter]);
 
   const [studentDetailOpen, setStudentDetailOpen] = React.useState<boolean>(() =>
     currentTab.startsWith('student-detail') ||
@@ -356,7 +359,7 @@ export default function Sidebar({
               </div>
             )}
             <a
-              className={`nav-item ${['leads', 'lead-verification'].includes(currentTab) ? 'active' : ''}`}
+              className={`nav-item ${currentTab === 'lead-verification' || (currentTab === 'leads' && !activeTodaySubFilter) ? 'active' : ''}`}
               onClick={() => setLeadMenuOpen((prev) => !prev)}
               style={{ justifyContent: 'space-between' }}
             >
@@ -434,6 +437,7 @@ export default function Sidebar({
             <a
               className={`nav-item ${currentTab === 'leads' && activeTodaySubFilter ? 'active' : ''}`}
               onClick={() => {
+                setLeadMenuOpen(false);
                 setActiveTodaySubFilter('fresher');
                 try {
                   sessionStorage.setItem('crm_leads_filter', 'fresher');
@@ -734,6 +738,7 @@ export default function Sidebar({
             <a
               className={`nav-item ${currentTab === 'leads' && activeTodaySubFilter ? 'active' : ''}`}
               onClick={() => {
+                setLeadMenuOpen(false);
                 setActiveTodaySubFilter('fresher');
                 try {
                   sessionStorage.setItem('crm_leads_filter', 'fresher');
