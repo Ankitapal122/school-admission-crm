@@ -62,6 +62,11 @@ export function VirtualTourManager({
   );
   const [newZoomUrl, setNewZoomUrl] = useState('');
   const [scheduling, setScheduling] = useState(false);
+  const [selectedLeadDetail, setSelectedLeadDetail] = useState<any | null>(null);
+  const [loadingLeadSchools, setLoadingLeadSchools] = useState(false);
+  const [schoolDropdownOpen, setSchoolDropdownOpen] = useState(false);
+  const [schoolSearchQuery, setSchoolSearchQuery] = useState('');
+  const [showAllAreaSchools, setShowAllAreaSchools] = useState(false);
 
   // Manual Send Google Meet / Zoom Link Modal (Manager)
   const [linkModalTour, setLinkModalTour] = useState<TourItem | null>(null);
@@ -304,6 +309,117 @@ export function VirtualTourManager({
     });
     return matched;
   }, [schools, selectedLeadObj, selectedLeadAreaLabel]);
+
+  // Fetch full lead details (shortlists, WhatsApp logs, remarks) when a lead is selected in Schedule modal
+  useEffect(() => {
+    if (!showScheduleModal || !newLeadId) {
+      setSelectedLeadDetail(null);
+      setSchoolDropdownOpen(false);
+      setSchoolSearchQuery('');
+      setShowAllAreaSchools(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingLeadSchools(true);
+    setShowAllAreaSchools(false);
+    setSchoolSearchQuery('');
+    apiCall(`/leads/${newLeadId}`)
+      .then((res) => {
+        if (cancelled) return;
+        const detail = res?.lead || res?.data?.lead || res?.data || res;
+        setSelectedLeadDetail(detail || null);
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedLeadDetail(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingLeadSchools(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showScheduleModal, newLeadId]);
+
+  // Schools sent on WhatsApp or shortlisted for the selected parent (WhatsApp-sent FIRST, then Shortlisted)
+  const parentSharedSchools = React.useMemo(() => {
+    if (!selectedLeadObj) return [] as Array<{ school: any; tag: string }>;
+    const detail = selectedLeadDetail && selectedLeadDetail.id === selectedLeadObj.id ? selectedLeadDetail : selectedLeadObj;
+    const foundMap = new Map<string, { school: any; tag: string }>();
+
+    const addMatch = (sc: any, tag: string) => {
+      if (!sc?.id) return;
+      if (!foundMap.has(sc.id)) {
+        foundMap.set(sc.id, { school: sc, tag });
+      }
+    };
+
+    // 1. Schools sent on WhatsApp to this parent FIRST (match longest names first & mask matched spans to avoid false substring hits like "Shri Ram Centennial" inside "Viraj Shri Ram Centennial")
+    const waLogs = Array.isArray(detail?.whatsappLogs) ? detail.whatsappLogs : [];
+    const waTextRaw = waLogs
+      .map((w: any) => String(w.messageBody || w.message || ''))
+      .join('\n')
+      .toLowerCase();
+
+    if (waTextRaw.trim()) {
+      let remainingText = waTextRaw;
+      const schoolsByLen = [...schools].sort(
+        (a, b) => String(b.name || '').trim().length - String(a.name || '').trim().length,
+      );
+      for (const sc of schoolsByLen) {
+        const nm = String(sc.name || '').trim().toLowerCase();
+        if (nm.length < 4) continue;
+        const escaped = nm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const rx = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
+        if (rx.test(remainingText)) {
+          addMatch(sc, 'Sent on WhatsApp');
+          remainingText = remainingText.replace(new RegExp(escaped, 'gi'), ' ');
+        }
+      }
+    }
+
+    // 2. Shortlisted schools on the lead
+    const shortlists = Array.isArray(detail?.shortlists) ? detail.shortlists : [];
+    for (const sl of shortlists) {
+      const sc =
+        schools.find((s) => s.id === (sl.schoolId || sl.school?.id)) ||
+        (sl.school?.id ? sl.school : null);
+      if (sc) addMatch(sc, 'Shortlisted');
+    }
+
+    // 3. Applications for this lead
+    const apps = Array.isArray(detail?.applications) ? detail.applications : [];
+    for (const app of apps) {
+      const sc = schools.find((s) => s.id === (app.schoolId || app.school?.id));
+      if (sc) addMatch(sc, 'Shortlisted');
+    }
+
+    return Array.from(foundMap.values());
+  }, [selectedLeadObj, selectedLeadDetail, schools]);
+
+  // Combined ordered list: Top = WhatsApp-sent & Shortlisted schools, Bottom = Remaining schools in parent's selected area
+  const groupedModalSchools = React.useMemo(() => {
+    const q = schoolSearchQuery.trim().toLowerCase();
+    const matchesSearch = (sc: any) =>
+      !q || `${sc.name || ''} ${sc.city || ''} ${sc.state || ''}`.toLowerCase().includes(q);
+
+    const topShared = parentSharedSchools.filter(({ school }) => matchesSearch(school));
+    const sharedIds = new Set(parentSharedSchools.map((p) => p.school.id));
+
+    const areaList = (showAllAreaSchools ? schools : filteredModalSchools)
+      .filter((s) => !sharedIds.has(s.id) && matchesSearch(s))
+      .map((s) => ({ school: s, tag: undefined as string | undefined }));
+
+    return { topShared, areaList, totalCount: topShared.length + areaList.length };
+  }, [parentSharedSchools, showAllAreaSchools, filteredModalSchools, schools, schoolSearchQuery]);
+
+  const selectedModalSchoolObj = React.useMemo(() => {
+    if (!newSchoolId) return null;
+    return (
+      schools.find((s) => s.id === newSchoolId) ||
+      parentSharedSchools.find((p) => p.school.id === newSchoolId)?.school ||
+      null
+    );
+  }, [newSchoolId, schools, parentSharedSchools]);
 
   const handleOpenRescheduleForTour = (tour: TourItem) => {
     setNewLeadId(tour.leadId);
@@ -868,25 +984,282 @@ export function VirtualTourManager({
                   </select>
                 </div>
 
-                <div className="form-group">
-                  <label className="form-label">Select Partner School *</label>
-                  <select
+                <div className="form-group" style={{ position: 'relative', width: '100%' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <label className="form-label" style={{ marginBottom: '4px' }}>
+                      Select Partner School *
+                    </label>
+                    {selectedLeadObj && selectedLeadAreaLabel && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllAreaSchools((v) => !v)}
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: '#2563EB',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          padding: 0,
+                          marginBottom: '4px',
+                        }}
+                      >
+                        {showAllAreaSchools
+                          ? `Show ${selectedLeadAreaLabel} Schools Only`
+                          : `Show All India Schools (${schools.length})`}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Contained In-Box Custom Dropdown (Never overflows outside modal) */}
+                  <button
+                    type="button"
                     className="form-control"
-                    value={newSchoolId}
-                    onChange={(e) => setNewSchoolId(e.target.value)}
+                    onClick={() => setSchoolDropdownOpen((v) => !v)}
+                    style={{
+                      width: '100%',
+                      maxWidth: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      textAlign: 'left',
+                      background: '#FFFFFF',
+                      cursor: 'pointer',
+                      minHeight: '38px',
+                    }}
                   >
-                    <option value="">-- General / To Be Decided --</option>
-                    {filteredModalSchools.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.city}{s.state ? `, ${s.state}` : ''})
-                      </option>
-                    ))}
-                  </select>
-                  {selectedLeadObj && selectedLeadAreaLabel && (
-                    <small style={{ color: filteredModalSchools.length > 0 ? '#15803D' : '#B91C1C', fontSize: '11.5px', fontWeight: 600, display: 'block', marginTop: '4px' }}>
-                      {filteredModalSchools.length > 0
-                        ? `Showing ${filteredModalSchools.length} school(s) matching ${selectedLeadObj.studentName}'s selected area: ${selectedLeadAreaLabel}`
-                        : `No schools found in ${selectedLeadObj.studentName}'s selected area (${selectedLeadAreaLabel}).`}
+                    <span
+                      style={{
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        minWidth: 0,
+                        flex: 1,
+                        color: selectedModalSchoolObj ? '#0F172A' : '#475569',
+                        fontWeight: selectedModalSchoolObj ? 600 : 400,
+                      }}
+                    >
+                      {selectedModalSchoolObj
+                        ? `${selectedModalSchoolObj.name} (${selectedModalSchoolObj.city || ''}${selectedModalSchoolObj.state ? `, ${selectedModalSchoolObj.state}` : ''})`
+                        : '-- General / To Be Decided --'}
+                    </span>
+                    <span style={{ fontSize: '11px', color: '#64748B', flexShrink: 0 }}>
+                      {schoolDropdownOpen ? '▴' : '▾'}
+                    </span>
+                  </button>
+
+                  {schoolDropdownOpen && (
+                    <div
+                      style={{
+                        marginTop: '6px',
+                        width: '100%',
+                        maxWidth: '100%',
+                        boxSizing: 'border-box',
+                        background: '#FFFFFF',
+                        border: '1.5px solid #93C5FD',
+                        borderRadius: '10px',
+                        boxShadow: '0 8px 22px rgba(15, 23, 42, 0.12)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      {(groupedModalSchools.totalCount > 4 || schoolSearchQuery) && (
+                        <div style={{ padding: '8px', borderBottom: '1px solid #F1F5F9', background: '#F8FAFC' }}>
+                          <input
+                            type="text"
+                            className="form-control"
+                            style={{ fontSize: '12px', padding: '6px 10px', width: '100%', boxSizing: 'border-box' }}
+                            placeholder="Search school name or city..."
+                            value={schoolSearchQuery}
+                            onChange={(e) => setSchoolSearchQuery(e.target.value)}
+                          />
+                        </div>
+                      )}
+                      <div style={{ maxHeight: '220px', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNewSchoolId('');
+                            setSchoolDropdownOpen(false);
+                          }}
+                          style={{
+                            width: '100%',
+                            textAlign: 'left',
+                            padding: '9px 12px',
+                            border: 'none',
+                            borderBottom: '1px solid #F1F5F9',
+                            background: !newSchoolId ? '#EFF6FF' : '#FFFFFF',
+                            color: !newSchoolId ? '#1D4ED8' : '#475569',
+                            fontSize: '12.5px',
+                            fontWeight: !newSchoolId ? 700 : 500,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          -- General / To Be Decided --
+                        </button>
+                        {loadingLeadSchools ? (
+                          <div style={{ padding: '12px', fontSize: '12px', color: '#64748B', textAlign: 'center' }}>
+                            Loading parent&apos;s WhatsApp &amp; area schools...
+                          </div>
+                        ) : groupedModalSchools.totalCount === 0 ? (
+                          <div style={{ padding: '12px', fontSize: '12px', color: '#64748B', textAlign: 'center' }}>
+                            No matching schools found.
+                          </div>
+                        ) : (
+                          <>
+                            {groupedModalSchools.topShared.length > 0 && (
+                              <>
+                                <div
+                                  style={{
+                                    padding: '6px 12px',
+                                    background: '#EFF6FF',
+                                    borderBottom: '1px solid #DBEAFE',
+                                    fontSize: '10.5px',
+                                    fontWeight: 800,
+                                    color: '#1D4ED8',
+                                    textTransform: 'uppercase',
+                                    letterSpacing: '0.03em',
+                                  }}
+                                >
+                                  Sent on WhatsApp &amp; Shortlisted ({groupedModalSchools.topShared.length})
+                                </div>
+                                {groupedModalSchools.topShared.map(({ school: s, tag }) => {
+                                  const active = newSchoolId === s.id;
+                                  return (
+                                    <button
+                                      key={`shared-${s.id}`}
+                                      type="button"
+                                      onClick={() => {
+                                        setNewSchoolId(s.id);
+                                        setSchoolDropdownOpen(false);
+                                      }}
+                                      style={{
+                                        width: '100%',
+                                        textAlign: 'left',
+                                        padding: '9px 12px',
+                                        border: 'none',
+                                        borderBottom: '1px solid #F1F5F9',
+                                        background: active ? '#EFF6FF' : '#FFFFFF',
+                                        color: '#0F172A',
+                                        cursor: 'pointer',
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        gap: '3px',
+                                        whiteSpace: 'normal',
+                                        wordBreak: 'break-word',
+                                      }}
+                                    >
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                                        <span style={{ fontSize: '12.5px', fontWeight: active ? 800 : 700, color: active ? '#1D4ED8' : '#0F172A', lineHeight: 1.35 }}>
+                                          {s.name}
+                                        </span>
+                                        {tag && (
+                                          <span
+                                            style={{
+                                              fontSize: '10px',
+                                              fontWeight: 700,
+                                              padding: '2px 6px',
+                                              borderRadius: '999px',
+                                              flexShrink: 0,
+                                              background: tag === 'Sent on WhatsApp' ? '#DBEAFE' : '#DCFCE7',
+                                              color: tag === 'Sent on WhatsApp' ? '#1D4ED8' : '#15803D',
+                                            }}
+                                          >
+                                            {tag}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span style={{ fontSize: '11px', color: '#64748B' }}>
+                                        {s.city || ''}{s.state ? `, ${s.state}` : ''}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </>
+                            )}
+
+                            {groupedModalSchools.areaList.length > 0 && (
+                              <>
+                                <div
+                                  style={{
+                                    padding: '6px 12px',
+                                    background: '#F8FAFC',
+                                    borderBottom: '1px solid #E2E8F0',
+                                    fontSize: '10.5px',
+                                    fontWeight: 800,
+                                    color: '#475569',
+                                    textTransform: 'uppercase',
+                                    letterSpacing: '0.03em',
+                                  }}
+                                >
+                                  {showAllAreaSchools
+                                    ? `All Partner Schools (${groupedModalSchools.areaList.length})`
+                                    : selectedLeadAreaLabel
+                                      ? `More Schools in ${selectedLeadAreaLabel} (${groupedModalSchools.areaList.length})`
+                                      : `All Partner Schools (${groupedModalSchools.areaList.length})`}
+                                </div>
+                                {groupedModalSchools.areaList.map(({ school: s }) => {
+                                  const active = newSchoolId === s.id;
+                                  return (
+                                    <button
+                                      key={`area-${s.id}`}
+                                      type="button"
+                                      onClick={() => {
+                                        setNewSchoolId(s.id);
+                                        setSchoolDropdownOpen(false);
+                                      }}
+                                      style={{
+                                        width: '100%',
+                                        textAlign: 'left',
+                                        padding: '9px 12px',
+                                        border: 'none',
+                                        borderBottom: '1px solid #F1F5F9',
+                                        background: active ? '#EFF6FF' : '#FFFFFF',
+                                        color: '#0F172A',
+                                        cursor: 'pointer',
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        gap: '3px',
+                                        whiteSpace: 'normal',
+                                        wordBreak: 'break-word',
+                                      }}
+                                    >
+                                      <span style={{ fontSize: '12.5px', fontWeight: active ? 800 : 600, color: active ? '#1D4ED8' : '#0F172A', lineHeight: 1.35 }}>
+                                        {s.name}
+                                      </span>
+                                      <span style={{ fontSize: '11px', color: '#64748B' }}>
+                                        {s.city || ''}{s.state ? `, ${s.state}` : ''}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedLeadObj && (
+                    <small
+                      style={{
+                        color: groupedModalSchools.totalCount > 0 ? '#15803D' : '#B91C1C',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        display: 'block',
+                        marginTop: '4px',
+                      }}
+                    >
+                      {loadingLeadSchools
+                        ? `Checking schools shared with ${selectedLeadObj.studentName}...`
+                        : groupedModalSchools.topShared.length > 0
+                          ? `Top: ${groupedModalSchools.topShared.length} WhatsApp/Shortlisted school(s) • Below: ${groupedModalSchools.areaList.length} more school(s) in ${selectedLeadAreaLabel || 'selected area'}`
+                          : selectedLeadAreaLabel
+                            ? groupedModalSchools.areaList.length > 0
+                              ? `Showing ${groupedModalSchools.areaList.length} school(s) in ${selectedLeadObj.studentName}'s selected area (${selectedLeadAreaLabel})`
+                              : `No schools found in ${selectedLeadObj.studentName}'s selected area (${selectedLeadAreaLabel}).`
+                            : `Showing ${groupedModalSchools.areaList.length} partner school(s)`}
                     </small>
                   )}
                 </div>
