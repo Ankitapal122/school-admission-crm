@@ -2024,7 +2024,7 @@ export function LeadsView({
               }}
             >
               <div style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>
-                📅 Lead Follow-up Schedule — Showing leads with scheduled callback dates (completed calls auto-removed)
+                Lead Follow-up Schedule — Showing leads with scheduled callback dates (completed calls auto-removed)
               </div>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                 {(
@@ -3799,7 +3799,7 @@ export function LeadsView({
                     fontWeight: 700,
                   }}
                 >
-                  ✅ Call Duration Recorded:{' '}
+                  Call Duration Recorded:{' '}
                   <span style={{ fontFamily: 'monospace' }}>
                     {String(Math.floor(callFbDurationSec / 60)).padStart(2, '0')}:{String(callFbDurationSec % 60).padStart(2, '0')}
                   </span>{' '}
@@ -3877,7 +3877,7 @@ export function LeadsView({
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
                     <label className="form-label" style={{ fontSize: '12px', fontWeight: 800, color: callFbFollowUpSaved && !callFbFollowUpEditing ? '#166534' : '#1E3A8A', margin: 0 }}>
-                      📅 Next Follow-up Date &amp; Time (When to call parent next)
+                      Next Follow-up Date &amp; Time (When to call parent next)
                     </label>
                     {callFbFollowUpSaved && !callFbFollowUpEditing && (
                       <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#15803D', background: '#DCFCE7', border: '1px solid #86EFAC', borderRadius: '999px', padding: '2px 8px' }}>
@@ -3901,7 +3901,6 @@ export function LeadsView({
                       }}
                     >
                       <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#166534' }}>
-                        🗓️{' '}
                         {new Date(callFbNextFollowUp).toLocaleDateString('en-GB', {
                           day: '2-digit',
                           month: 'short',
@@ -4143,7 +4142,7 @@ export function LeadsView({
                         {formatFeeWithRupee(range)}
                       </option>
                     ))}
-                    <option value="__MANUAL__">✏️ Manual (Enter Custom Amount)</option>
+                    <option value="__MANUAL__">Manual (Enter Custom Amount)</option>
                   </select>
                   {callFbBudgetSelect === '__MANUAL__' && (
                     <input
@@ -4186,7 +4185,7 @@ export function LeadsView({
                 >
                   <div className="form-group" style={{ margin: 0 }}>
                     <label className="form-label" style={{ fontSize: '12px', color: '#0F172A' }}>
-                      🔗 Paste Call Recording Link (Optional — Can Submit Without Link)
+                      Paste Call Recording Link (Optional — Can Submit Without Link)
                     </label>
                     <input
                       type="text"
@@ -4198,7 +4197,7 @@ export function LeadsView({
                   </div>
                   <div className="form-group" style={{ margin: 0 }}>
                     <label className="form-label" style={{ fontSize: '12px', color: '#0F172A' }}>
-                      📎 Or Upload Recording Audio File from Phone (Optional)
+                      Or Upload Recording Audio File from Phone (Optional)
                     </label>
                     <input
                       type="file"
