@@ -3981,13 +3981,57 @@ export function LeadsView({
                         </div>
                         <div>
                           <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>SELECT TIME</div>
-                          <input
-                            type="time"
-                            className="form-control"
-                            value={callFbFollowUpTime}
-                            onChange={(e) => setCallFbFollowUpTime(e.target.value)}
-                            style={{ background: '#FFFFFF', fontSize: '12.5px', fontWeight: 600 }}
-                          />
+                          {(() => {
+                            const [hRaw = '11', mRaw = '00'] = String(callFbFollowUpTime || '11:00').split(':');
+                            const h24 = Math.min(23, Math.max(0, Number(hRaw) || 0));
+                            const curPeriod: 'AM' | 'PM' = h24 >= 12 ? 'PM' : 'AM';
+                            const curHour12 = String(h24 % 12 === 0 ? 12 : h24 % 12).padStart(2, '0');
+                            const curMin = String(Math.min(59, Math.max(0, Number(mRaw) || 0))).padStart(2, '0');
+                            const minuteOptions = Array.from(
+                              new Set(['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55', curMin]),
+                            ).sort();
+                            const updateTimeParts = (newH12: string, newMin: string, newPeriod: 'AM' | 'PM') => {
+                              let hh = Number(newH12) % 12;
+                              if (newPeriod === 'PM') hh += 12;
+                              setCallFbFollowUpTime(`${String(hh).padStart(2, '0')}:${newMin}`);
+                            };
+                            return (
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '5px' }}>
+                                <select
+                                  aria-label="Select Hour"
+                                  className="form-control"
+                                  value={curHour12}
+                                  onChange={(e) => updateTimeParts(e.target.value, curMin, curPeriod)}
+                                  style={{ background: '#FFFFFF', fontSize: '12.5px', fontWeight: 700, padding: '7px 6px' }}
+                                >
+                                  {['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map((hr) => (
+                                    <option key={hr} value={hr}>{hr}</option>
+                                  ))}
+                                </select>
+                                <select
+                                  aria-label="Select Minute"
+                                  className="form-control"
+                                  value={curMin}
+                                  onChange={(e) => updateTimeParts(curHour12, e.target.value, curPeriod)}
+                                  style={{ background: '#FFFFFF', fontSize: '12.5px', fontWeight: 700, padding: '7px 6px' }}
+                                >
+                                  {minuteOptions.map((mn) => (
+                                    <option key={mn} value={mn}>{mn}</option>
+                                  ))}
+                                </select>
+                                <select
+                                  aria-label="Select AM or PM"
+                                  className="form-control"
+                                  value={curPeriod}
+                                  onChange={(e) => updateTimeParts(curHour12, curMin, e.target.value as 'AM' | 'PM')}
+                                  style={{ background: '#FFFFFF', fontSize: '12.5px', fontWeight: 700, padding: '7px 6px' }}
+                                >
+                                  <option value="AM">AM</option>
+                                  <option value="PM">PM</option>
+                                </select>
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
 
