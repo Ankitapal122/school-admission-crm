@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import CrmIcon from '../../components/CrmIcon';
 import CallRecordingsDrawer from '../../components/CallRecordingsDrawer';
 import { apiCall, downloadApiFile } from '../../lib/api';
@@ -74,6 +74,27 @@ export function LeadsView({
   const [adminWorkTab, setAdminWorkTab] = useState<'all' | 'fresher' | 'followups' | 'counsellor_submissions' | 'manager_submissions'>('all');
   const [managerSubTab, setManagerSubTab] = useState<'default' | 'counsellor_submissions'>('default');
   const [loadingFeedbackLogs, setLoadingFeedbackLogs] = useState(false);
+  const tabsRowRef = useRef<HTMLDivElement | null>(null);
+  const isFineHoverDevice = () =>
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+  useEffect(() => {
+    if (!freshHoverOpen && !followUpHoverOpen) return;
+    const handleOutsideClick = (ev: MouseEvent | TouchEvent) => {
+      if (tabsRowRef.current && !tabsRowRef.current.contains(ev.target as Node)) {
+        setFreshHoverOpen(false);
+        setFollowUpHoverOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('touchstart', handleOutsideClick);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('touchstart', handleOutsideClick);
+    };
+  }, [freshHoverOpen, followUpHoverOpen]);
   const isAdminUser = hasRole(effectiveRole, 'SUPER_ADMIN');
   const isManagerUser = hasRole(effectiveRole, 'SENIOR_MANAGER', 'MANAGER') && !isAdminUser;
   const [filteredBucketLeads, setFilteredBucketLeads] = useState<any[] | null>(null);
@@ -777,20 +798,21 @@ export function LeadsView({
   };
 
   return (
-    <div>
+    <div className="todays-work-page-wrap">
       <div className="card">
         {isTodaysWorkView && isAdminUser ? (
-          <div style={{ padding: '16px 20px 14px', borderBottom: '1px solid #F1F5F9' }}>
+          <div className="todays-work-admin-header" style={{ padding: '16px 20px 14px', borderBottom: '1px solid #F1F5F9' }}>
             {/* Top Grid: Left (Title + Workflow Banner + Manager Cards) | Right (Manager Notification & Call Logs) */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 295px', gap: '14px', alignItems: 'start' }}>
+            <div className="todays-work-admin-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 295px', gap: '14px', alignItems: 'start' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 }}>
-                <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '16.5px', fontWeight: 800, color: '#0F172A' }}>
+                <h3 className="card-title todays-work-heading" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '16.5px', fontWeight: 800, color: '#0F172A' }}>
                   <CrmIcon name="calendar" size={18} color="#334155" />
                   <span>Today&apos;s Work - Manager Lead &amp; Call Tracking (Admin View)</span>
                 </h3>
 
                 {/* Yellow Workflow Tracker Strip */}
                 <div
+                  className="todays-work-workflow-bar"
                   style={{
                     background: '#FEF9C3',
                     border: '1px solid #FDE047',
@@ -806,10 +828,11 @@ export function LeadsView({
                 </div>
 
                 {/* Manager Cards + Manager Dropdown & Search */}
-                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'stretch' }}>
+                <div className="todays-work-mgr-cards" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'stretch' }}>
                   {/* All Managers Summary Card */}
                   <button
                     type="button"
+                    className="todays-work-mgr-card"
                     onClick={() => setSelectedManagerFilter('ALL')}
                     style={{
                       textAlign: 'left',
@@ -845,6 +868,7 @@ export function LeadsView({
                       <button
                         key={m.id}
                         type="button"
+                        className="todays-work-mgr-card"
                         onClick={() => setSelectedManagerFilter(active ? 'ALL' : m.id)}
                         style={{
                           textAlign: 'left',
@@ -870,7 +894,7 @@ export function LeadsView({
                   })}
 
                   {/* Manager Dropdown + Search stacked cleanly */}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: '1 1 200px', minWidth: '195px' }}>
+                  <div className="todays-work-search-stack" style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: '1 1 200px', minWidth: '195px' }}>
                     <select
                       className="form-control"
                       style={{ fontSize: '12px', padding: '6px 10px', borderRadius: '8px', borderColor: '#CBD5E1', fontWeight: 600 }}
@@ -898,6 +922,7 @@ export function LeadsView({
 
               {/* Right Card: Manager Notification & Call Logs (Live Activity) */}
               <div
+                className="todays-work-activity-card"
                 style={{
                   background: '#FFFFFF',
                   border: '1px solid #E2E8F0',
@@ -925,12 +950,14 @@ export function LeadsView({
             </div>
 
             {/* 6 Admin Filter Tabs Row (Exact Image Order) */}
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginTop: '12px' }}>
+            <div ref={tabsRowRef} className="todays-work-tabs-row" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginTop: '12px' }}>
               <button
                 type="button"
                 onClick={() => {
                   setAdminWorkTab('all');
                   setStatusFilter('fresher');
+                  setFreshHoverOpen(false);
+                  setFollowUpHoverOpen(false);
                 }}
                 style={{
                   padding: '6px 14px',
@@ -946,21 +973,34 @@ export function LeadsView({
                 All Leads ({scopedLeadsForCounts.length})
               </button>
 
-              {/* Fresh Lead Hover Dropdown */}
+              {/* Fresh Lead Hover & Tap Dropdown */}
               <div
+                className="todays-work-dropdown-wrap"
                 style={{ position: 'relative', display: 'inline-block' }}
                 onMouseEnter={() => {
+                  if (!isFineHoverDevice()) return;
                   setFreshHoverOpen(true);
                   setFollowUpHoverOpen(false);
                 }}
-                onMouseLeave={() => setFreshHoverOpen(false)}
+                onMouseLeave={() => {
+                  if (!isFineHoverDevice()) return;
+                  setFreshHoverOpen(false);
+                }}
               >
                 <button
                   type="button"
                   onClick={() => {
+                    const wasFresherTab = adminWorkTab === 'fresher';
                     setAdminWorkTab('fresher');
                     setStatusFilter('fresher');
-                    setFreshSubFilter('all');
+                    setFollowUpHoverOpen(false);
+                    if (isFineHoverDevice()) {
+                      setFreshSubFilter('all');
+                      setFreshHoverOpen(true);
+                    } else {
+                      if (!wasFresherTab) setFreshSubFilter('all');
+                      setFreshHoverOpen((prev) => (wasFresherTab ? !prev : true));
+                    }
                   }}
                   style={{
                     padding: '6px 14px',
@@ -971,17 +1011,17 @@ export function LeadsView({
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '5px',
-                    border: adminWorkTab === 'fresher' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
-                    background: adminWorkTab === 'fresher' ? '#2563EB' : '#FFFFFF',
-                    color: adminWorkTab === 'fresher' ? '#FFFFFF' : '#1E293B',
+                    border: adminWorkTab === 'fresher' ? (freshSubFilter !== 'all' ? '1.5px solid #BFDBFE' : '1.5px solid #2563EB') : '1px solid #E2E8F0',
+                    background: adminWorkTab === 'fresher' ? (freshSubFilter !== 'all' ? '#EFF6FF' : '#2563EB') : '#FFFFFF',
+                    color: adminWorkTab === 'fresher' ? (freshSubFilter !== 'all' ? '#1D4ED8' : '#FFFFFF') : '#1E293B',
                   }}
                 >
                   <span>Fresh Lead</span>
                   <span style={{ fontSize: '11px', opacity: 0.85 }}>▾</span>
                 </button>
                 {freshHoverOpen && (
-                  <div style={{ position: 'absolute', top: '100%', left: 0, paddingTop: '8px', zIndex: 60, minWidth: '270px' }}>
-                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '14px', boxShadow: '0 14px 36px rgba(15,23,42,0.14)', padding: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <div className="todays-work-popover" style={{ position: 'absolute', top: '100%', left: 0, paddingTop: '8px', zIndex: 250, minWidth: '270px' }}>
+                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '14px', boxShadow: '0 14px 36px rgba(15,23,42,0.16)', padding: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                       {(
                         [
                           { key: 'new', label: 'New Lead (Today)', sub: 'Leads received today', count: fresherCounts.todayCount, icon: 'calendar', iconColor: '#2563EB', badgeBg: '#DBEAFE', badgeText: '#1D4ED8', activeBg: '#EFF6FF' },
@@ -1012,26 +1052,90 @@ export function LeadsView({
                           </span>
                         </button>
                       ))}
+                      <div style={{ borderTop: '1px solid #F1F5F9', marginTop: '4px', paddingTop: '6px' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAdminWorkTab('fresher');
+                            setStatusFilter('fresher');
+                            setFreshSubFilter('all');
+                            setFreshHoverOpen(false);
+                          }}
+                          style={{ width: '100%', background: 'transparent', border: 'none', padding: '6px 8px', fontSize: '12.5px', fontWeight: 700, color: '#2563EB', cursor: 'pointer', textAlign: 'center', borderRadius: '8px' }}
+                        >
+                          View All {fresherCounts.total} Fresh Leads →
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
               </div>
 
-              {/* Today's Follow-up Hover Dropdown */}
+              {/* Removable Active Chip for Admin Fresh Lead Sub-filter */}
+              {adminWorkTab === 'fresher' && freshSubFilter !== 'all' && (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ color: '#94A3B8', fontSize: '13px', fontWeight: 700 }}>→</span>
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '6px 11px',
+                      borderRadius: '9px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      background: '#EFF6FF',
+                      color: '#1D4ED8',
+                      border: '1.5px solid #BFDBFE',
+                    }}
+                  >
+                    <span>
+                      {freshSubFilter === 'new'
+                        ? 'New Lead'
+                        : freshSubFilter === 'yesterday'
+                          ? 'Yesterday Lead'
+                          : 'Old Lead'}
+                    </span>
+                    <button
+                      type="button"
+                      title="Remove filter"
+                      onClick={() => setFreshSubFilter('all')}
+                      style={{ background: 'transparent', border: 'none', color: '#1D4ED8', fontWeight: 800, fontSize: '13px', cursor: 'pointer', padding: '0 2px', lineHeight: 1 }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                </div>
+              )}
+
+              {/* Today's Follow-up Hover & Tap Dropdown */}
               <div
+                className="todays-work-dropdown-wrap"
                 style={{ position: 'relative', display: 'inline-block' }}
                 onMouseEnter={() => {
+                  if (!isFineHoverDevice()) return;
                   setFollowUpHoverOpen(true);
                   setFreshHoverOpen(false);
                 }}
-                onMouseLeave={() => setFollowUpHoverOpen(false)}
+                onMouseLeave={() => {
+                  if (!isFineHoverDevice()) return;
+                  setFollowUpHoverOpen(false);
+                }}
               >
                 <button
                   type="button"
                   onClick={() => {
+                    const wasFollowUpTab = adminWorkTab === 'followups';
                     setAdminWorkTab('followups');
                     setStatusFilter('followups');
-                    setFollowUpSubFilter('all');
+                    setFreshHoverOpen(false);
+                    if (isFineHoverDevice()) {
+                      setFollowUpSubFilter('all');
+                      setFollowUpHoverOpen(true);
+                    } else {
+                      if (!wasFollowUpTab) setFollowUpSubFilter('all');
+                      setFollowUpHoverOpen((prev) => (wasFollowUpTab ? !prev : true));
+                    }
                   }}
                   style={{
                     padding: '6px 14px',
@@ -1042,17 +1146,17 @@ export function LeadsView({
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '5px',
-                    border: adminWorkTab === 'followups' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
-                    background: adminWorkTab === 'followups' ? '#2563EB' : '#FFFFFF',
-                    color: adminWorkTab === 'followups' ? '#FFFFFF' : '#1E293B',
+                    border: adminWorkTab === 'followups' ? (followUpSubFilter !== 'all' ? '1.5px solid #BFDBFE' : '1.5px solid #2563EB') : '1px solid #E2E8F0',
+                    background: adminWorkTab === 'followups' ? (followUpSubFilter !== 'all' ? '#EFF6FF' : '#2563EB') : '#FFFFFF',
+                    color: adminWorkTab === 'followups' ? (followUpSubFilter !== 'all' ? '#1D4ED8' : '#FFFFFF') : '#1E293B',
                   }}
                 >
                   <span>Today&apos;s Follow-up</span>
                   <span style={{ fontSize: '11px', opacity: 0.85 }}>▾</span>
                 </button>
                 {followUpHoverOpen && (
-                  <div style={{ position: 'absolute', top: '100%', left: 0, paddingTop: '8px', zIndex: 60, minWidth: '280px' }}>
-                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '14px', boxShadow: '0 14px 36px rgba(15,23,42,0.14)', padding: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <div className="todays-work-popover todays-work-popover-followup" style={{ position: 'absolute', top: '100%', left: 0, paddingTop: '8px', zIndex: 250, minWidth: '280px' }}>
+                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '14px', boxShadow: '0 14px 36px rgba(15,23,42,0.16)', padding: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                       {(
                         [
                           { key: 'lead', label: 'Lead Follow-up', sub: 'Connected calls & parent follow-ups', count: followUpCounts.leadCount, icon: 'phone', iconColor: '#2563EB', badgeBg: '#DBEAFE', badgeText: '#1D4ED8', activeBg: '#EFF6FF' },
@@ -1084,16 +1188,71 @@ export function LeadsView({
                           </span>
                         </button>
                       ))}
+                      <div style={{ borderTop: '1px solid #F1F5F9', marginTop: '4px', paddingTop: '6px' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAdminWorkTab('followups');
+                            setStatusFilter('followups');
+                            setFollowUpSubFilter('all');
+                            setFollowUpHoverOpen(false);
+                          }}
+                          style={{ width: '100%', background: 'transparent', border: 'none', padding: '6px 8px', fontSize: '12.5px', fontWeight: 700, color: '#2563EB', cursor: 'pointer', textAlign: 'center', borderRadius: '8px' }}
+                        >
+                          View All {followUpCounts.total} Follow-ups →
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
               </div>
+
+              {/* Removable Active Chip for Admin Follow-up Sub-filter */}
+              {adminWorkTab === 'followups' && followUpSubFilter !== 'all' && (
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <span style={{ color: '#94A3B8', fontSize: '13px', fontWeight: 700 }}>→</span>
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '6px 11px',
+                      borderRadius: '9px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      background: '#EFF6FF',
+                      color: '#1D4ED8',
+                      border: '1.5px solid #BFDBFE',
+                    }}
+                  >
+                    <span>
+                      {followUpSubFilter === 'lead'
+                        ? 'Lead Follow-up'
+                        : followUpSubFilter === 'visit'
+                          ? 'School Visiting'
+                          : followUpSubFilter === 'fees'
+                            ? 'Fees Record'
+                            : 'Feedback and Comment'}
+                    </span>
+                    <button
+                      type="button"
+                      title="Remove filter"
+                      onClick={() => setFollowUpSubFilter('all')}
+                      style={{ background: 'transparent', border: 'none', color: '#1D4ED8', fontWeight: 800, fontSize: '13px', cursor: 'pointer', padding: '0 2px', lineHeight: 1 }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                </div>
+              )}
 
               <button
                 type="button"
                 onClick={() => {
                   setAdminWorkTab('counsellor_submissions');
                   setStatusFilter('fresher');
+                  setFreshHoverOpen(false);
+                  setFollowUpHoverOpen(false);
                 }}
                 style={{
                   padding: '6px 14px',
@@ -1114,6 +1273,8 @@ export function LeadsView({
                 onClick={() => {
                   setAdminWorkTab('manager_submissions');
                   setStatusFilter('fresher');
+                  setFreshHoverOpen(false);
+                  setFollowUpHoverOpen(false);
                 }}
                 style={{
                   padding: '6px 14px',
@@ -1131,13 +1292,13 @@ export function LeadsView({
             </div>
           </div>
         ) : isTodaysWorkView ? (
-          <div style={{ padding: '16px 20px 14px', borderBottom: '1px solid #F1F5F9' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '10px' }}>
-              <h3 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
+          <div className="todays-work-admin-header" style={{ padding: '16px 20px 14px', borderBottom: '1px solid #F1F5F9' }}>
+            <div className="todays-work-mgr-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '10px' }}>
+              <h3 className="card-title todays-work-heading" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>
                 <CrmIcon name="calendar" size={17} color="#334155" />
                 <span>Today&apos;s Work</span>
               </h3>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <div className="todays-work-mgr-controls" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 {isAdminUser && (
                   <select
                     className="form-control"
@@ -1163,22 +1324,35 @@ export function LeadsView({
                 />
               </div>
             </div>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-              {/* Fresh Lead Button + Rich Hover Popover */}
+            <div ref={tabsRowRef} className="todays-work-tabs-row" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              {/* Fresh Lead Button + Rich Hover & Tap Popover */}
               <div
+                className="todays-work-dropdown-wrap"
                 style={{ position: 'relative', display: 'inline-block' }}
                 onMouseEnter={() => {
+                  if (!isFineHoverDevice()) return;
                   setFreshHoverOpen(true);
                   setFollowUpHoverOpen(false);
                 }}
-                onMouseLeave={() => setFreshHoverOpen(false)}
+                onMouseLeave={() => {
+                  if (!isFineHoverDevice()) return;
+                  setFreshHoverOpen(false);
+                }}
               >
                 <button
                   type="button"
                   onClick={() => {
+                    const wasFresherTab = managerSubTab === 'default' && statusFilter === 'fresher';
                     setManagerSubTab('default');
                     setStatusFilter('fresher');
-                    setFreshSubFilter('all');
+                    setFollowUpHoverOpen(false);
+                    if (isFineHoverDevice()) {
+                      setFreshSubFilter('all');
+                      setFreshHoverOpen(true);
+                    } else {
+                      if (!wasFresherTab) setFreshSubFilter('all');
+                      setFreshHoverOpen((prev) => (wasFresherTab ? !prev : true));
+                    }
                   }}
                   style={{
                     padding: '6px 15px',
@@ -1202,6 +1376,7 @@ export function LeadsView({
 
                 {freshHoverOpen && (
                   <div
+                    className="todays-work-popover"
                     style={{
                       position: 'absolute',
                       top: '100%',
@@ -1363,21 +1538,34 @@ export function LeadsView({
                 </div>
               )}
 
-              {/* Today's Follow-up Button + Rich Hover Popover */}
+              {/* Today's Follow-up Button + Rich Hover & Tap Popover */}
               <div
+                className="todays-work-dropdown-wrap"
                 style={{ position: 'relative', display: 'inline-block' }}
                 onMouseEnter={() => {
+                  if (!isFineHoverDevice()) return;
                   setFollowUpHoverOpen(true);
                   setFreshHoverOpen(false);
                 }}
-                onMouseLeave={() => setFollowUpHoverOpen(false)}
+                onMouseLeave={() => {
+                  if (!isFineHoverDevice()) return;
+                  setFollowUpHoverOpen(false);
+                }}
               >
                 <button
                   type="button"
                   onClick={() => {
+                    const wasFollowUpTab = managerSubTab === 'default' && statusFilter === 'followups';
                     setManagerSubTab('default');
                     setStatusFilter('followups');
-                    setFollowUpSubFilter('all');
+                    setFreshHoverOpen(false);
+                    if (isFineHoverDevice()) {
+                      setFollowUpSubFilter('all');
+                      setFollowUpHoverOpen(true);
+                    } else {
+                      if (!wasFollowUpTab) setFollowUpSubFilter('all');
+                      setFollowUpHoverOpen((prev) => (wasFollowUpTab ? !prev : true));
+                    }
                   }}
                   style={{
                     padding: '6px 15px',
@@ -1401,6 +1589,7 @@ export function LeadsView({
 
                 {followUpHoverOpen && (
                   <div
+                    className="todays-work-popover todays-work-popover-followup"
                     style={{
                       position: 'absolute',
                       top: '100%',
@@ -1571,6 +1760,8 @@ export function LeadsView({
                   onClick={() => {
                     setManagerSubTab('counsellor_submissions');
                     setStatusFilter('fresher');
+                    setFreshHoverOpen(false);
+                    setFollowUpHoverOpen(false);
                   }}
                   style={{
                     padding: '6px 15px',

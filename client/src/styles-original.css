@@ -2543,6 +2543,204 @@ textarea.form-control {
   flex-shrink: 0;
 }
 
+/* ==========================================================================
+   MOBILE RESPONSIVE SYSTEM: TODAY'S WORK & ENTIRE CRM (Desktop > 900px untouched)
+   ========================================================================== */
+.todays-work-page-wrap,
+.main-content,
+.content-body,
+.card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 900px) {
+  .todays-work-admin-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 12px !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .main-content {
+    margin-left: 0 !important;
+    width: 100% !important;
+    max-width: 100vw !important;
+    min-width: 0 !important;
+  }
+
+  .content-body {
+    padding: 10px 8px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: hidden !important;
+  }
+
+  .card {
+    padding: 12px !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .todays-work-page-wrap > .card {
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .todays-work-admin-header {
+    padding: 12px 12px 12px !important;
+  }
+
+  .todays-work-heading {
+    font-size: 14.5px !important;
+    line-height: 1.3 !important;
+    flex-wrap: wrap !important;
+  }
+
+  .todays-work-workflow-bar {
+    font-size: 11.5px !important;
+    line-height: 1.45 !important;
+    padding: 9px 11px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    white-space: normal !important;
+    word-break: break-word !important;
+    overflow-wrap: anywhere !important;
+  }
+
+  .todays-work-mgr-cards {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+
+  .todays-work-mgr-card {
+    min-width: 0 !important;
+    width: 100% !important;
+    padding: 9px 10px !important;
+  }
+
+  .todays-work-search-stack {
+    grid-column: 1 / -1 !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    flex: none !important;
+  }
+
+  .todays-work-search-stack select,
+  .todays-work-search-stack input {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .todays-work-activity-card {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .todays-work-tabs-row {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    margin-top: 10px !important;
+    position: relative !important;
+  }
+
+  .todays-work-dropdown-wrap {
+    position: static !important;
+  }
+
+  .todays-work-tabs-row > button,
+  .todays-work-tabs-row > div > button {
+    font-size: 11.5px !important;
+    padding: 6px 10px !important;
+    white-space: nowrap !important;
+  }
+
+  .todays-work-mgr-header {
+    gap: 8px !important;
+  }
+
+  .todays-work-mgr-controls {
+    width: 100% !important;
+  }
+
+  .todays-work-mgr-controls > select,
+  .todays-work-mgr-controls > input {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .todays-work-popover {
+    position: absolute !important;
+    top: 100% !important;
+    left: 0 !important;
+    right: 0 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    z-index: 250 !important;
+    padding-top: 6px !important;
+  }
+
+  .todays-work-popover-followup {
+    left: 0 !important;
+    right: 0 !important;
+  }
+
+  /* Universal CRM table scroll + card/grid stacking on Mobile */
+  .table-container,
+  .table-responsive {
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+
+  .data-table th,
+  .data-table td {
+    padding: 9px 10px !important;
+    font-size: 12px !important;
+  }
+
+  .crm-grid-2,
+  .crm-grid-3,
+  .lead-form-grid-2,
+  .lead-form-grid-3,
+  .lead-report-grid,
+  .lead-submodal-split {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .lead-info-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .lead-info-grid-3 {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .todays-work-mgr-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+
+  .todays-work-mgr-card {
+    padding: 8px 9px !important;
+  }
+
+  .todays-work-popover-followup {
+    left: 0 !important;
+    right: 0 !important;
+  }
+}
+
+
 
 
 

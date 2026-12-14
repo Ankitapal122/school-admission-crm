@@ -5639,7 +5639,7 @@ export function SchoolsView({
                       </h4>
                       <button type="button" onClick={() => setShowSendLeadModal(false)} style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: '16px' }}>×</button>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                       <input className="form-control" required placeholder="Student Name *" value={newLeadForm.studentName} onChange={(e) => setNewLeadForm((p) => ({ ...p, studentName: e.target.value }))} />
                       <select className="form-control" value={newLeadForm.classGrade} onChange={(e) => setNewLeadForm((p) => ({ ...p, classGrade: e.target.value }))}>
                         {['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12'].map((c) => (
