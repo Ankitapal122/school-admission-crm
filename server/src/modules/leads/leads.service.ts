@@ -492,9 +492,9 @@ export class LeadsService implements OnModuleInit {
       this.prisma.lead.findMany({
         where,
         include: {
-          assignedCounsellor: { select: { id: true, fullName: true, employeeId: true } },
-          assignedManager: { select: { id: true, fullName: true } },
-          createdBy: { select: { id: true, fullName: true } },
+          assignedCounsellor: { select: { id: true, fullName: true, employeeId: true, role: true } },
+          assignedManager: { select: { id: true, fullName: true, role: true } },
+          createdBy: { select: { id: true, fullName: true, role: true } },
         },
         orderBy: { createdAt: 'desc' },
         skip: query.format === 'excel' || query.format === 'csv' ? 0 : skip,

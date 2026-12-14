@@ -25,7 +25,9 @@ export function LeadsView({
   onRefresh: () => void;
   onShowToast: (m: string, t?: 'success' | 'danger' | 'warning') => void;
 }) {
-  const { user } = useAuthStore();
+  const { user, previewRole, previewUser } = useAuthStore();
+  const effectiveRole = previewRole || user?.role;
+  const effectiveUserId = previewUser?.id || user?.id;
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
   const [recordingCounts, setRecordingCounts] = useState<Record<string, number>>({});
   const [recordingDrawerLead, setRecordingDrawerLead] = useState<any | null>(null);
@@ -63,35 +65,17 @@ export function LeadsView({
   const [followUpSubFilter, setFollowUpSubFilter] = useState<'all' | 'lead' | 'visit' | 'fees' | 'feedback'>('all');
   const [followUpHoverOpen, setFollowUpHoverOpen] = useState(false);
   const [feedbackCallLogs, setFeedbackCallLogs] = useState<any[]>([]);
+  const [workTours, setWorkTours] = useState<any[]>([]);
+  const [workAdmissions, setWorkAdmissions] = useState<any[]>([]);
+  const [visitSubFilter, setVisitSubFilter] = useState<'all' | 'missed' | 'upcoming'>('all');
+  const [feeSubFilter, setFeeSubFilter] = useState<'all' | 'full' | 'installment' | 'pending'>('all');
   const [reportManagers, setReportManagers] = useState<any[]>([]);
   const [selectedManagerFilter, setSelectedManagerFilter] = useState<string>('ALL');
-  const [adminWorkTab, setAdminWorkTab] = useState<'all' | 'fresher' | 'followups' | 'submissions' | 'unanswered' | 'logs'>('all');
-  const [reassignLead, setReassignLead] = useState<any | null>(null);
-  const [reassignTargetMgrId, setReassignTargetMgrId] = useState<string>('');
-  const [savingReassign, setSavingReassign] = useState(false);
+  const [adminWorkTab, setAdminWorkTab] = useState<'all' | 'fresher' | 'followups' | 'counsellor_submissions' | 'manager_submissions'>('all');
+  const [managerSubTab, setManagerSubTab] = useState<'default' | 'counsellor_submissions'>('default');
   const [loadingFeedbackLogs, setLoadingFeedbackLogs] = useState(false);
-  const isAdminUser = hasRole(user?.role, 'SUPER_ADMIN');
-
-  const handleConfirmReassignManager = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!reassignLead || !reassignTargetMgrId) return;
-    setSavingReassign(true);
-    try {
-      await apiCall(`/leads/${reassignLead.id}`, 'PUT', {
-        version: reassignLead.version ?? 1,
-        assignedManagerId: reassignTargetMgrId,
-      });
-      const mgrObj = allManagersList.find((m) => m.id === reassignTargetMgrId);
-      onShowToast(`Lead ${reassignLead.leadNumber || reassignLead.studentName} re-assigned to ${mgrObj?.fullName || 'Manager'}!`, 'success');
-      setReassignLead(null);
-      setReassignTargetMgrId('');
-      onRefresh();
-    } catch (err: any) {
-      onShowToast(err?.message || 'Failed to re-assign manager.', 'danger');
-    } finally {
-      setSavingReassign(false);
-    }
-  };
+  const isAdminUser = hasRole(effectiveRole, 'SUPER_ADMIN');
+  const isManagerUser = hasRole(effectiveRole, 'SENIOR_MANAGER', 'MANAGER') && !isAdminUser;
   const [filteredBucketLeads, setFilteredBucketLeads] = useState<any[] | null>(null);
   const [selectedLead, setSelectedLead] = useState<any | null>(null);
   const [editingLead, setEditingLead] = useState<any | null>(null);
@@ -307,15 +291,36 @@ export function LeadsView({
   useEffect(() => {
     if (!isTodaysWorkView) return;
     setLoadingFeedbackLogs(true);
-    apiCall('/calls/todays-call-report')
-      .then((res) => {
-        const data = res?.data || res || {};
+    Promise.all([
+      apiCall('/calls/todays-call-report').catch(() => null),
+      apiCall('/admissions/tours/upcoming').catch(() => null),
+      apiCall('/admissions').catch(() => null),
+    ])
+      .then(([callRes, tourRes, admRes]) => {
+        const data = callRes?.data || callRes || {};
         setFeedbackCallLogs(Array.isArray(data.calls) ? data.calls : []);
         if (Array.isArray(data.managers)) setReportManagers(data.managers);
+
+        const rawTours = Array.isArray(tourRes)
+          ? tourRes
+          : Array.isArray(tourRes?.data)
+            ? tourRes.data
+            : Array.isArray(tourRes?.tours)
+              ? tourRes.tours
+              : [];
+        setWorkTours(rawTours);
+
+        const rawAdms = Array.isArray(admRes?.admissions)
+          ? admRes.admissions
+          : Array.isArray(admRes?.data)
+            ? admRes.data
+            : Array.isArray(admRes)
+              ? admRes
+              : [];
+        setWorkAdmissions(rawAdms);
       })
-      .catch(() => {})
       .finally(() => setLoadingFeedbackLogs(false));
-  }, [isTodaysWorkView, leads]);
+  }, [isTodaysWorkView, leads, effectiveRole, effectiveUserId]);
 
   const allManagersList = useMemo(() => {
     const map = new Map<string, { id: string; fullName: string; role?: string }>();
@@ -430,19 +435,120 @@ export function LeadsView({
     return { total: todayCount + yesterdayCount + oldCount, todayCount, yesterdayCount, oldCount };
   }, [scopedLeadsForCounts, startOfTodayMs]);
 
+  const isLeadManagerSubmitted = (l: any) => {
+    if (String(l.source || '').toLowerCase() === 'whatsapp_unknown') return false;
+    const cRole = String(l.createdBy?.role || l.createdByRole || '').toUpperCase();
+    if (cRole.includes('MANAGER') && !cRole.includes('ADMIN')) return true;
+    const creatorId = l.createdById || l.createdBy?.id;
+    if (
+      creatorId &&
+      allManagersList.some(
+        (m) => m.id === creatorId && !String(m.role || '').toUpperCase().includes('COUNSELLOR'),
+      )
+    ) {
+      return true;
+    }
+    if (
+      !cRole &&
+      !l.assignedCounsellorId &&
+      !l.assignedCounsellor?.id &&
+      Boolean(l.assignedManagerId || l.assignedManager?.id)
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  const isLeadCounsellorSubmitted = (l: any) => {
+    if (String(l.source || '').toLowerCase() === 'whatsapp_unknown') return false;
+    return !isLeadManagerSubmitted(l);
+  };
+
   const isLeadCallFollowUp = (l: any) => {
     const st = String(l.status || l.stage || '').toLowerCase();
     if (st === 'merged' || st === 'expired' || st === 'suspended') return false;
     const lastOut = String(l.lastCallOutcome || '').toLowerCase();
-    return (
+    const leadCalls = feedbackCallLogs.filter((c: any) => c.leadId === l.id);
+    const hasConnectedCall = leadCalls.some((c: any) => {
+      const out = String(c.outcome || '').toLowerCase();
+      const missed = out.includes('not_picked') || out.includes('switched_off') || out.includes('wrong_number');
+      return !missed || Number(c.durationSeconds || 0) >= 30;
+    });
+    const lastOutMissed =
+      lastOut === 'not_picked' || lastOut === 'switched_off' || lastOut === 'wrong_number';
+    if (
       st === 'follow_up' ||
+      st === 'contacted' ||
+      st === 'qualified' ||
+      st === 'shortlisted' ||
+      st === 'applied' ||
+      st === 'conference_call' ||
+      st === 'test_interview' ||
+      st === 'visit_registration' ||
+      st === 'selected' ||
+      st === 'admission_done' ||
       st.includes('follow') ||
       st.includes('callback') ||
-      lastOut === 'callback_later' ||
-      lastOut === 'busy' ||
-      Boolean(l.nextFollowUpAt)
-    );
+      Boolean(l.nextFollowUpAt) ||
+      hasConnectedCall ||
+      (Boolean(lastOut) && !lastOutMissed)
+    ) {
+      return true;
+    }
+    return false;
   };
+
+  const scopedToursList = useMemo(() => {
+    const activeMgrId = isAdminUser
+      ? selectedManagerFilter !== 'ALL'
+        ? selectedManagerFilter
+        : null
+      : isManagerUser
+        ? effectiveUserId
+        : null;
+    const leadIdSet = new Set(scopedLeadsForCounts.map((l: any) => l.id));
+    return workTours.filter((t: any) => {
+      const tSt = String(t.status || '').toUpperCase();
+      if (tSt === 'CANCELLED') return false;
+      if (activeMgrId) {
+        const mgrMatch = t.managerId === activeMgrId || t.lead?.assignedManagerId === activeMgrId;
+        if (!mgrMatch && !leadIdSet.has(t.leadId)) return false;
+      } else if (!isAdminUser && leadIdSet.size > 0 && !leadIdSet.has(t.leadId)) {
+        return false;
+      }
+      return true;
+    });
+  }, [workTours, scopedLeadsForCounts, isAdminUser, isManagerUser, selectedManagerFilter, effectiveUserId]);
+
+  const isTourMissedNoShow = (t: any) => {
+    const st = String(t.status || '').toUpperCase();
+    if (st === 'NO_SHOW' || st === 'MISSED' || st === 'NOT_VISITED') return true;
+    if (st === 'COMPLETED' || st === 'CANCELLED') return false;
+    const schedMs = t.scheduledAt ? new Date(t.scheduledAt).getTime() : 0;
+    return schedMs > 0 && schedMs < Date.now();
+  };
+
+  const scopedAdmissionsList = useMemo(() => {
+    const activeMgrId = isAdminUser
+      ? selectedManagerFilter !== 'ALL'
+        ? selectedManagerFilter
+        : null
+      : isManagerUser
+        ? effectiveUserId
+        : null;
+    const leadIdSet = new Set(scopedLeadsForCounts.map((l: any) => l.id));
+    return workAdmissions.filter((adm: any) => {
+      if (String(adm.status || '').toLowerCase() === 'cancelled') return false;
+      const admLeadId = adm.leadId?.id || adm.leadId?._id || (typeof adm.leadId === 'string' ? adm.leadId : '');
+      const admMgrId = adm.managerId || adm.assignedManager?.id || adm.assignedManager?._id;
+      if (activeMgrId) {
+        if (admMgrId !== activeMgrId && !leadIdSet.has(admLeadId)) return false;
+      } else if (!isAdminUser && leadIdSet.size > 0 && !leadIdSet.has(admLeadId)) {
+        return false;
+      }
+      return true;
+    });
+  }, [workAdmissions, scopedLeadsForCounts, isAdminUser, isManagerUser, selectedManagerFilter, effectiveUserId]);
 
   const isLeadSchoolVisit = (l: any) => {
     const st = String(l.status || l.stage || '').toLowerCase();
@@ -450,6 +556,7 @@ export function LeadsView({
     return (
       st.includes('visit') ||
       st.includes('tour') ||
+      scopedToursList.some((t: any) => t.leadId === l.id) ||
       (Array.isArray(l.tours) && l.tours.length > 0) ||
       (Array.isArray(l.schoolTours) && l.schoolTours.length > 0) ||
       Number(l._count?.tours || l._count?.schoolTours || 0) > 0
@@ -465,6 +572,7 @@ export function LeadsView({
       st.includes('enroll') ||
       st.includes('payment') ||
       st.includes('installment') ||
+      scopedAdmissionsList.some((a: any) => (a.leadId?.id || a.leadId?._id || a.leadId) === l.id) ||
       (Array.isArray(l.admissions) && l.admissions.length > 0) ||
       Number(l._count?.admissions || 0) > 0
     );
@@ -472,25 +580,24 @@ export function LeadsView({
 
   const followUpCounts = useMemo(() => {
     let leadCount = 0;
-    let visitCount = 0;
-    let feesCount = 0;
     let total = 0;
     scopedLeadsForCounts.forEach((l: any) => {
       const isCall = isLeadCallFollowUp(l);
       const isVisit = isLeadSchoolVisit(l);
       const isFees = isLeadFeesRecord(l);
       if (isCall) leadCount++;
-      if (isVisit) visitCount++;
-      if (isFees) feesCount++;
       if (isCall || isVisit || isFees) total++;
     });
+    const missedVisits = scopedToursList.filter((t: any) => isTourMissedNoShow(t)).length;
+    const visitCount = Math.max(scopedToursList.length, scopedLeadsForCounts.filter((l: any) => isLeadSchoolVisit(l)).length);
+    const feesCount = Math.max(scopedAdmissionsList.length, scopedLeadsForCounts.filter((l: any) => isLeadFeesRecord(l)).length);
     const scopedFeedback =
       isAdminUser && selectedManagerFilter !== 'ALL'
         ? feedbackCallLogs.filter((c: any) => c.callerId === selectedManagerFilter)
         : feedbackCallLogs;
     const feedbackCount = scopedFeedback.length;
-    return { total: total + feedbackCount, leadCount, visitCount, feesCount, feedbackCount };
-  }, [scopedLeadsForCounts, feedbackCallLogs, isAdminUser, selectedManagerFilter]);
+    return { total: total + feedbackCount, leadCount, visitCount, missedVisits, feesCount, feedbackCount };
+  }, [scopedLeadsForCounts, scopedToursList, scopedAdmissionsList, feedbackCallLogs, isAdminUser, selectedManagerFilter]);
 
   const displayLeads = useMemo(() => {
     return baseList.filter((l: any) => {
@@ -515,39 +622,45 @@ export function LeadsView({
           if (followUpSubFilter === 'visit' && !isLeadSchoolVisit(l)) return false;
           if (followUpSubFilter === 'fees' && !isLeadFeesRecord(l)) return false;
           if (followUpSubFilter === 'all' && !(isLeadCallFollowUp(l) || isLeadSchoolVisit(l) || isLeadFeesRecord(l))) return false;
-        } else if (adminWorkTab === 'submissions') {
+        } else if (adminWorkTab === 'counsellor_submissions') {
           if (st === 'merged' || st === 'expired' || st === 'suspended') return false;
-          if (String(l.source || '').toLowerCase() === 'whatsapp_unknown') return false;
-        } else if (adminWorkTab === 'unanswered') {
-          if (!isLeadUnansweredFresh(l)) return false;
+          if (!isLeadCounsellorSubmitted(l)) return false;
+        } else if (adminWorkTab === 'manager_submissions') {
+          if (st === 'merged' || st === 'expired' || st === 'suspended') return false;
+          if (!isLeadManagerSubmitted(l)) return false;
         }
       } else {
-        if (statusFilter === 'fresher') {
-          if (!(st === 'new' || st === 'new_lead')) return false;
-          if (freshSubFilter !== 'all') {
-            const age = getFresherAgeInfo(l);
-            if (age.bucket !== freshSubFilter) return false;
-          }
-        }
-        if (statusFilter === 'today' && !(createdMs >= startOfTodayMs)) return false;
-        if (statusFilter === 'new' && !(st === 'new' || st === 'new_lead')) return false;
-        if (statusFilter === 'old' && !(createdMs > 0 && createdMs < startOfTodayMs)) return false;
-        if (statusFilter === 'followups') {
+        if (isTodaysWorkView && managerSubTab === 'counsellor_submissions') {
           if (st === 'merged' || st === 'expired' || st === 'suspended') return false;
-          if (followUpSubFilter === 'lead' && !isLeadCallFollowUp(l)) return false;
-          if (followUpSubFilter === 'visit' && !isLeadSchoolVisit(l)) return false;
-          if (followUpSubFilter === 'fees' && !isLeadFeesRecord(l)) return false;
-          if (
-            followUpSubFilter === 'all' &&
-            !(isLeadCallFollowUp(l) || isLeadSchoolVisit(l) || isLeadFeesRecord(l))
-          ) {
+          if (!isLeadCounsellorSubmitted(l)) return false;
+        } else {
+          if (statusFilter === 'fresher') {
+            if (!(st === 'new' || st === 'new_lead')) return false;
+            if (freshSubFilter !== 'all') {
+              const age = getFresherAgeInfo(l);
+              if (age.bucket !== freshSubFilter) return false;
+            }
+          }
+          if (statusFilter === 'today' && !(createdMs >= startOfTodayMs)) return false;
+          if (statusFilter === 'new' && !(st === 'new' || st === 'new_lead')) return false;
+          if (statusFilter === 'old' && !(createdMs > 0 && createdMs < startOfTodayMs)) return false;
+          if (statusFilter === 'followups') {
+            if (st === 'merged' || st === 'expired' || st === 'suspended') return false;
+            if (followUpSubFilter === 'lead' && !isLeadCallFollowUp(l)) return false;
+            if (followUpSubFilter === 'visit' && !isLeadSchoolVisit(l)) return false;
+            if (followUpSubFilter === 'fees' && !isLeadFeesRecord(l)) return false;
+            if (
+              followUpSubFilter === 'all' &&
+              !(isLeadCallFollowUp(l) || isLeadSchoolVisit(l) || isLeadFeesRecord(l))
+            ) {
+              return false;
+            }
+          }
+          if (statusFilter === 'active' && (st === 'merged' || st === 'expired' || st === 'suspended')) {
             return false;
           }
+          if (statusFilter === 'merged' && st !== 'merged') return false;
         }
-        if (statusFilter === 'active' && (st === 'merged' || st === 'expired' || st === 'suspended')) {
-          return false;
-        }
-        if (statusFilter === 'merged' && st !== 'merged') return false;
       }
       if (!searchTerm.trim()) return true;
       const q = searchTerm.toLowerCase();
@@ -560,7 +673,7 @@ export function LeadsView({
         String(l.city || '').toLowerCase().includes(q)
       );
     });
-  }, [baseList, statusFilter, freshSubFilter, followUpSubFilter, searchTerm, isTodaysWorkView, isAdminUser, selectedManagerFilter, adminWorkTab, feedbackCallLogs]);
+  }, [baseList, statusFilter, freshSubFilter, followUpSubFilter, searchTerm, isTodaysWorkView, isAdminUser, selectedManagerFilter, adminWorkTab, managerSubTab, feedbackCallLogs, scopedToursList, scopedAdmissionsList]);
 
   const primaryLeadObj = leads.find((l) => l.id === mergePrimaryId);
   const secondaryLeadObj = leads.find((l) => l.id === mergeSecondaryId);
@@ -923,9 +1036,9 @@ export function LeadsView({
                     <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '14px', boxShadow: '0 14px 36px rgba(15,23,42,0.14)', padding: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                       {(
                         [
-                          { key: 'lead', label: 'Lead Follow-up', sub: 'Call follow-ups & inquiries', count: followUpCounts.leadCount, icon: 'phone', iconColor: '#2563EB', badgeBg: '#DBEAFE', badgeText: '#1D4ED8', activeBg: '#EFF6FF' },
-                          { key: 'visit', label: 'School Visiting', sub: 'Scheduled campus & school visits', count: followUpCounts.visitCount, icon: 'school', iconColor: '#D97706', badgeBg: '#FEF3C7', badgeText: '#B45309', activeBg: '#FFFBEB' },
-                          { key: 'fees', label: 'Fees Record', sub: 'Installments & payment follow-ups', count: followUpCounts.feesCount, icon: 'rupee', iconColor: '#16A34A', badgeBg: '#DCFCE7', badgeText: '#15803D', activeBg: '#F0FDF4' },
+                          { key: 'lead', label: 'Lead Follow-up', sub: 'Connected calls & parent follow-ups', count: followUpCounts.leadCount, icon: 'phone', iconColor: '#2563EB', badgeBg: '#DBEAFE', badgeText: '#1D4ED8', activeBg: '#EFF6FF' },
+                          { key: 'visit', label: 'School Visiting', sub: 'Missed (no-show) & scheduled visits', count: followUpCounts.visitCount, icon: 'school', iconColor: '#D97706', badgeBg: '#FEF3C7', badgeText: '#B45309', activeBg: '#FFFBEB' },
+                          { key: 'fees', label: 'Fees Record', sub: 'Full fees, installments & date/time', count: followUpCounts.feesCount, icon: 'rupee', iconColor: '#16A34A', badgeBg: '#DCFCE7', badgeText: '#15803D', activeBg: '#F0FDF4' },
                           { key: 'feedback', label: 'Feedback and Comment', sub: 'Parent feedback & remarks', count: followUpCounts.feedbackCount, icon: 'message-square', iconColor: '#7C3AED', badgeBg: '#F3E8FF', badgeText: '#7C3AED', activeBg: '#FAF5FF' },
                         ] as const
                       ).map((opt) => (
@@ -960,7 +1073,7 @@ export function LeadsView({
               <button
                 type="button"
                 onClick={() => {
-                  setAdminWorkTab('submissions');
+                  setAdminWorkTab('counsellor_submissions');
                   setStatusFilter('fresher');
                 }}
                 style={{
@@ -969,18 +1082,18 @@ export function LeadsView({
                   fontSize: '12.5px',
                   fontWeight: 700,
                   cursor: 'pointer',
-                  border: adminWorkTab === 'submissions' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
-                  background: adminWorkTab === 'submissions' ? '#2563EB' : '#FFFFFF',
-                  color: adminWorkTab === 'submissions' ? '#FFFFFF' : '#1E293B',
+                  border: adminWorkTab === 'counsellor_submissions' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
+                  background: adminWorkTab === 'counsellor_submissions' ? '#2563EB' : '#FFFFFF',
+                  color: adminWorkTab === 'counsellor_submissions' ? '#FFFFFF' : '#1E293B',
                 }}
               >
-                Counsellor Submissions
+                Counsellor Submissions ({scopedLeadsForCounts.filter((l: any) => isLeadCounsellorSubmitted(l)).length})
               </button>
 
               <button
                 type="button"
                 onClick={() => {
-                  setAdminWorkTab('unanswered');
+                  setAdminWorkTab('manager_submissions');
                   setStatusFilter('fresher');
                 }}
                 style={{
@@ -989,32 +1102,12 @@ export function LeadsView({
                   fontSize: '12.5px',
                   fontWeight: 700,
                   cursor: 'pointer',
-                  border: adminWorkTab === 'unanswered' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
-                  background: adminWorkTab === 'unanswered' ? '#2563EB' : '#FFFFFF',
-                  color: adminWorkTab === 'unanswered' ? '#FFFFFF' : '#1E293B',
+                  border: adminWorkTab === 'manager_submissions' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
+                  background: adminWorkTab === 'manager_submissions' ? '#2563EB' : '#FFFFFF',
+                  color: adminWorkTab === 'manager_submissions' ? '#FFFFFF' : '#1E293B',
                 }}
               >
-                Unanswered / Retained as Fresh ({scopedLeadsForCounts.filter((l: any) => isLeadUnansweredFresh(l)).length})
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setAdminWorkTab('logs');
-                  setStatusFilter('fresher');
-                }}
-                style={{
-                  padding: '6px 14px',
-                  borderRadius: '9px',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  border: adminWorkTab === 'logs' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
-                  background: adminWorkTab === 'logs' ? '#2563EB' : '#FFFFFF',
-                  color: adminWorkTab === 'logs' ? '#FFFFFF' : '#1E293B',
-                }}
-              >
-                Manager Activity Logs
+                Manager Submissions ({scopedLeadsForCounts.filter((l: any) => isLeadManagerSubmitted(l)).length})
               </button>
             </div>
           </div>
@@ -1064,6 +1157,7 @@ export function LeadsView({
                 <button
                   type="button"
                   onClick={() => {
+                    setManagerSubTab('default');
                     setStatusFilter('fresher');
                     setFreshSubFilter('all');
                   }}
@@ -1076,10 +1170,10 @@ export function LeadsView({
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '6px',
-                    border: statusFilter === 'fresher' ? (freshSubFilter !== 'all' ? '1.5px solid #BFDBFE' : '1.5px solid #2563EB') : '1.5px solid #E2E8F0',
-                    background: statusFilter === 'fresher' ? (freshSubFilter !== 'all' ? '#EFF6FF' : '#2563EB') : '#FFFFFF',
-                    color: statusFilter === 'fresher' ? (freshSubFilter !== 'all' ? '#1D4ED8' : '#FFFFFF') : '#1E293B',
-                    boxShadow: statusFilter === 'fresher' && freshSubFilter === 'all' ? '0 2px 6px rgba(37, 99, 235, 0.22)' : 'none',
+                    border: managerSubTab === 'default' && statusFilter === 'fresher' ? (freshSubFilter !== 'all' ? '1.5px solid #BFDBFE' : '1.5px solid #2563EB') : '1.5px solid #E2E8F0',
+                    background: managerSubTab === 'default' && statusFilter === 'fresher' ? (freshSubFilter !== 'all' ? '#EFF6FF' : '#2563EB') : '#FFFFFF',
+                    color: managerSubTab === 'default' && statusFilter === 'fresher' ? (freshSubFilter !== 'all' ? '#1D4ED8' : '#FFFFFF') : '#1E293B',
+                    boxShadow: managerSubTab === 'default' && statusFilter === 'fresher' && freshSubFilter === 'all' ? '0 2px 6px rgba(37, 99, 235, 0.22)' : 'none',
                     transition: 'all 0.15s ease',
                   }}
                 >
@@ -1123,6 +1217,7 @@ export function LeadsView({
                             key={opt.key}
                             type="button"
                             onClick={() => {
+                              setManagerSubTab('default');
                               setStatusFilter('fresher');
                               setFreshSubFilter(opt.key);
                               setFreshHoverOpen(false);
@@ -1177,6 +1272,7 @@ export function LeadsView({
                         <button
                           type="button"
                           onClick={() => {
+                            setManagerSubTab('default');
                             setStatusFilter('fresher');
                             setFreshSubFilter('all');
                             setFreshHoverOpen(false);
@@ -1260,6 +1356,7 @@ export function LeadsView({
                 <button
                   type="button"
                   onClick={() => {
+                    setManagerSubTab('default');
                     setStatusFilter('followups');
                     setFollowUpSubFilter('all');
                   }}
@@ -1272,10 +1369,10 @@ export function LeadsView({
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '6px',
-                    border: statusFilter === 'followups' ? (followUpSubFilter !== 'all' ? '1.5px solid #BFDBFE' : '1.5px solid #2563EB') : '1.5px solid #E2E8F0',
-                    background: statusFilter === 'followups' ? (followUpSubFilter !== 'all' ? '#EFF6FF' : '#2563EB') : '#FFFFFF',
-                    color: statusFilter === 'followups' ? (followUpSubFilter !== 'all' ? '#1D4ED8' : '#FFFFFF') : '#1E293B',
-                    boxShadow: statusFilter === 'followups' && followUpSubFilter === 'all' ? '0 2px 6px rgba(37, 99, 235, 0.22)' : 'none',
+                    border: managerSubTab === 'default' && statusFilter === 'followups' ? (followUpSubFilter !== 'all' ? '1.5px solid #BFDBFE' : '1.5px solid #2563EB') : '1.5px solid #E2E8F0',
+                    background: managerSubTab === 'default' && statusFilter === 'followups' ? (followUpSubFilter !== 'all' ? '#EFF6FF' : '#2563EB') : '#FFFFFF',
+                    color: managerSubTab === 'default' && statusFilter === 'followups' ? (followUpSubFilter !== 'all' ? '#1D4ED8' : '#FFFFFF') : '#1E293B',
+                    boxShadow: managerSubTab === 'default' && statusFilter === 'followups' && followUpSubFilter === 'all' ? '0 2px 6px rgba(37, 99, 235, 0.22)' : 'none',
                     transition: 'all 0.15s ease',
                   }}
                 >
@@ -1308,18 +1405,19 @@ export function LeadsView({
                     >
                       {(
                         [
-                          { key: 'lead', label: 'Lead Follow-up', sub: 'Call follow-ups & inquiries', count: followUpCounts.leadCount, icon: 'phone', iconColor: '#2563EB', badgeBg: '#DBEAFE', badgeText: '#1D4ED8', activeBg: '#EFF6FF' },
-                          { key: 'visit', label: 'School Visiting', sub: 'Scheduled campus & school visits', count: followUpCounts.visitCount, icon: 'school', iconColor: '#D97706', badgeBg: '#FEF3C7', badgeText: '#B45309', activeBg: '#FFFBEB' },
-                          { key: 'fees', label: 'Fees Record', sub: 'Installments & payment follow-ups', count: followUpCounts.feesCount, icon: 'rupee', iconColor: '#16A34A', badgeBg: '#DCFCE7', badgeText: '#15803D', activeBg: '#F0FDF4' },
+                          { key: 'lead', label: 'Lead Follow-up', sub: 'Connected calls & parent follow-ups', count: followUpCounts.leadCount, icon: 'phone', iconColor: '#2563EB', badgeBg: '#DBEAFE', badgeText: '#1D4ED8', activeBg: '#EFF6FF' },
+                          { key: 'visit', label: 'School Visiting', sub: 'Missed (no-show) & scheduled visits', count: followUpCounts.visitCount, icon: 'school', iconColor: '#D97706', badgeBg: '#FEF3C7', badgeText: '#B45309', activeBg: '#FFFBEB' },
+                          { key: 'fees', label: 'Fees Record', sub: 'Full fees, installments & date/time', count: followUpCounts.feesCount, icon: 'rupee', iconColor: '#16A34A', badgeBg: '#DCFCE7', badgeText: '#15803D', activeBg: '#F0FDF4' },
                           { key: 'feedback', label: 'Feedback and Comment', sub: 'Parent feedback & remarks', count: followUpCounts.feedbackCount, icon: 'message-square', iconColor: '#7C3AED', badgeBg: '#F3E8FF', badgeText: '#7C3AED', activeBg: '#FAF5FF' },
                         ] as const
                       ).map((opt) => {
-                        const isSelected = statusFilter === 'followups' && followUpSubFilter === opt.key;
+                        const isSelected = managerSubTab === 'default' && statusFilter === 'followups' && followUpSubFilter === opt.key;
                         return (
                           <button
                             key={opt.key}
                             type="button"
                             onClick={() => {
+                              setManagerSubTab('default');
                               setStatusFilter('followups');
                               setFollowUpSubFilter(opt.key);
                               setFollowUpHoverOpen(false);
@@ -1445,6 +1543,29 @@ export function LeadsView({
                     </button>
                   </span>
                 </div>
+              )}
+
+              {/* Manager-only Counsellor Submissions Tab (Manager NEVER sees Manager Submissions) */}
+              {isManagerUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManagerSubTab('counsellor_submissions');
+                    setStatusFilter('fresher');
+                  }}
+                  style={{
+                    padding: '6px 15px',
+                    borderRadius: '10px',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    border: managerSubTab === 'counsellor_submissions' ? '1.5px solid #2563EB' : '1.5px solid #E2E8F0',
+                    background: managerSubTab === 'counsellor_submissions' ? '#2563EB' : '#FFFFFF',
+                    color: managerSubTab === 'counsellor_submissions' ? '#FFFFFF' : '#1E293B',
+                  }}
+                >
+                  Counsellor Submissions ({scopedLeadsForCounts.filter((l: any) => isLeadCounsellorSubmitted(l)).length})
+                </button>
               )}
 
               {/* Clear filters link when any sub-filter or search is active */}
@@ -1583,38 +1704,401 @@ export function LeadsView({
         </>
         )}
 
-        {isTodaysWorkView && isAdminUser && adminWorkTab === 'logs' ? (
-          <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <h4 style={{ margin: '0 0 6px', fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
-              Manager Activity Logs (Live Calls &amp; Counsellor Submissions)
-            </h4>
-            {adminLiveActivityItems.length === 0 ? (
-              <div style={{ padding: '28px', textAlign: 'center', color: '#64748B', fontSize: '13px' }}>
-                No manager activity logs yet.
-              </div>
-            ) : (
-              adminLiveActivityItems.map((it, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: '10px',
-                    border: '1px solid #E2E8F0',
-                    background: '#FFFFFF',
-                    fontSize: '12.5px',
-                    color: '#1E293B',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                  }}
-                >
-                  <span style={{ fontWeight: 700, color: '#2563EB', whiteSpace: 'nowrap' }}>{it.timeStr || '—'}</span>
-                  <span>{it.text}</span>
+        {isTodaysWorkView && (isAdminUser ? adminWorkTab === 'followups' : (managerSubTab === 'default' && statusFilter === 'followups')) && followUpSubFilter === 'visit' ? (
+          <div style={{ padding: '14px 18px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
+              <div>
+                <h4 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: '#0F172A' }}>
+                  School Visiting — Missed (Did Not Attend) &amp; Scheduled Visits
+                </h4>
+                <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
+                  Parents who booked a school visit but did not attend appear highlighted so you can immediately follow up &amp; reschedule.
                 </div>
-              ))
-            )}
+              </div>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {([
+                  { key: 'all', label: `All Visits (${scopedToursList.length})` },
+                  { key: 'missed', label: `⚠ Did Not Visit / Missed (${scopedToursList.filter((t: any) => isTourMissedNoShow(t)).length})` },
+                  { key: 'upcoming', label: `📅 Scheduled / Completed (${scopedToursList.filter((t: any) => !isTourMissedNoShow(t)).length})` },
+                ] as const).map((pill) => (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => setVisitSubFilter(pill.key)}
+                    style={{
+                      padding: '5px 11px',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      border: visitSubFilter === pill.key ? '1.5px solid #D97706' : '1px solid #E2E8F0',
+                      background: visitSubFilter === pill.key ? '#FEF3C7' : '#FFFFFF',
+                      color: visitSubFilter === pill.key ? '#92400E' : '#334155',
+                    }}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="table-container">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Lead ID</th>
+                    <th>Student &amp; Parent</th>
+                    <th>School &amp; Visit Mode</th>
+                    <th>Scheduled Date &amp; Time</th>
+                    <th>Attendance / Status</th>
+                    <th>Remarks &amp; Reason</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(() => {
+                    const q = searchTerm.trim().toLowerCase();
+                    const visitRows = scopedToursList
+                      .filter((t: any) => {
+                        const missed = isTourMissedNoShow(t);
+                        if (visitSubFilter === 'missed' && !missed) return false;
+                        if (visitSubFilter === 'upcoming' && missed) return false;
+                        if (!q) return true;
+                        return `${t.lead?.leadNumber || ''} ${t.lead?.studentName || ''} ${t.lead?.parentName || ''} ${t.lead?.parentPhone || ''} ${t.school?.name || t.schoolName || ''}`
+                          .toLowerCase()
+                          .includes(q);
+                      })
+                      .sort((a: any, b: any) => Number(isTourMissedNoShow(b)) - Number(isTourMissedNoShow(a)));
+
+                    if (visitRows.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan={7} style={{ textAlign: 'center', padding: '32px', color: '#64748B' }}>
+                            No school visit or missed-visit records found in this view.
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    return visitRows.map((t: any) => {
+                      const missed = isTourMissedNoShow(t);
+                      const isCompleted = String(t.status || '').toUpperCase() === 'COMPLETED';
+                      const matchedLead = leads.find((l: any) => l.id === t.leadId);
+                      const phone = t.lead?.parentPhone || matchedLead?.parentPhone || matchedLead?.mobile || '';
+                      return (
+                        <tr key={t.id} style={missed ? { background: '#FFFDF7' } : undefined}>
+                          <td style={{ fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap' }}>
+                            {t.lead?.leadNumber || matchedLead?.leadNumber || '—'}
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 700, color: '#0F172A', fontSize: '13px' }}>
+                              {t.lead?.studentName || matchedLead?.studentName || 'Student'}
+                            </div>
+                            <div style={{ fontSize: '11.5px', color: '#64748B' }}>
+                              {t.lead?.parentName || matchedLead?.parentName || 'Parent'} &bull; {phone || 'N/A'}
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ fontWeight: 700, color: '#1E293B', fontSize: '12.5px' }}>
+                              {t.school?.name || t.schoolName || 'School'}
+                            </div>
+                            <span style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>
+                              {t.tourType === 'VISIT_PHYSICAL' ? '🏫 Physical Campus Visit' : '💻 Online Zoom Tour'}
+                            </span>
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap', fontSize: '12px', color: '#334155', fontWeight: 600 }}>
+                            {t.scheduledAt
+                              ? new Date(t.scheduledAt).toLocaleString('en-IN', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  hour12: true,
+                                })
+                              : '—'}
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            {missed ? (
+                              <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800, background: '#FEE2E2', color: '#B91C1C', border: '1px solid #FECACA' }}>
+                                ⚠ Did Not Attend (Missed Visit)
+                              </span>
+                            ) : isCompleted ? (
+                              <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800, background: '#DCFCE7', color: '#15803D', border: '1px solid #BBF7D0' }}>
+                                ✓ Visit Completed
+                              </span>
+                            ) : (
+                              <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800, background: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE' }}>
+                                📅 {t.status || 'SCHEDULED'}
+                              </span>
+                            )}
+                          </td>
+                          <td style={{ maxWidth: '240px', fontSize: '12px', color: '#475569' }}>
+                            {t.postTourFeedback || (missed ? 'Scheduled date passed — call parent to reschedule.' : 'Scheduled visit pending')}
+                          </td>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                              {phone && (
+                                <a
+                                  href={`tel:${phone.replace(/\s+/g, '')}`}
+                                  onClick={() => {
+                                    if (matchedLead) {
+                                      setActiveCallLead({ lead: matchedLead, startedAt: Date.now() });
+                                      setActiveCallSec(0);
+                                    }
+                                  }}
+                                  className="btn btn-sm btn-outline"
+                                  style={{ textDecoration: 'none', fontSize: '11.5px' }}
+                                >
+                                  <CrmIcon name="phone" size={13} /> Call
+                                </a>
+                              )}
+                              {matchedLead && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-primary"
+                                  onClick={() => setSelectedLead(matchedLead)}
+                                >
+                                  Open Dossier
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    });
+                  })()}
+                </tbody>
+              </table>
+            </div>
           </div>
-        ) : statusFilter === 'followups' && followUpSubFilter === 'feedback' ? (
+        ) : isTodaysWorkView && (isAdminUser ? adminWorkTab === 'followups' : (managerSubTab === 'default' && statusFilter === 'followups')) && followUpSubFilter === 'fees' ? (
+          <div style={{ padding: '14px 18px' }}>
+            {(() => {
+              const q = searchTerm.trim().toLowerCase();
+              const enrichedFees = scopedAdmissionsList.map((adm: any) => {
+                const insts = Array.isArray(adm.installments) ? adm.installments : [];
+                const agreed = Number(adm.feeAgreed || adm.confirmedRevenue || 0);
+                const paidInsts = insts.filter((i: any) => String(i.status || '').toUpperCase() === 'PAID');
+                const paidSumFromInst = paidInsts.reduce((s: number, i: any) => s + Number(i.amount || 0), 0);
+                const isSingleFullStatus = ['admitted', 'enrolled', 'fee_paid', 'confirmed'].includes(
+                  String(adm.stage || adm.status || '').toLowerCase(),
+                );
+                const totalPaid = insts.length > 0 ? paidSumFromInst : isSingleFullStatus ? agreed : 0;
+                const totalFee = Math.max(agreed, insts.reduce((s: number, i: any) => s + Number(i.amount || 0), 0));
+                const balance = Math.max(0, totalFee - totalPaid);
+                const isInstallmentPlan = insts.length > 1;
+                const isFullPaid = totalFee > 0 && balance === 0 && (insts.length <= 1 || paidInsts.length === insts.length);
+                const latestPaidObj = [...paidInsts].sort(
+                  (a: any, b: any) => new Date(b.paidAt || b.updatedAt || 0).getTime() - new Date(a.paidAt || a.updatedAt || 0).getTime(),
+                )[0];
+                const lastDate = latestPaidObj?.paidAt || adm.confirmedAt || adm.admissionDate || adm.updatedAt || adm.createdAt;
+                return { adm, insts, paidInsts, totalFee, totalPaid, balance, isInstallmentPlan, isFullPaid, lastDate };
+              });
+
+              const totalCollectedAll = enrichedFees.reduce((s, r) => s + r.totalPaid, 0);
+              const totalPendingAll = enrichedFees.reduce((s, r) => s + r.balance, 0);
+              const fullPaidCount = enrichedFees.filter((r) => r.isFullPaid).length;
+              const installmentCount = enrichedFees.filter((r) => r.isInstallmentPlan).length;
+
+              const feeRows = enrichedFees.filter((r) => {
+                if (feeSubFilter === 'full' && !r.isFullPaid) return false;
+                if (feeSubFilter === 'installment' && !r.isInstallmentPlan) return false;
+                if (feeSubFilter === 'pending' && r.balance <= 0) return false;
+                if (!q) return true;
+                const hay = `${r.adm.admissionNumber || ''} ${r.adm.leadId?.leadId || ''} ${r.adm.studentName || ''} ${r.adm.parentName || ''} ${r.adm.schoolId?.name || ''} ${r.adm.leadId?.parentId?.mobile || ''}`.toLowerCase();
+                return hay.includes(q);
+              });
+
+              return (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                    <div>
+                      <h4 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: '#0F172A' }}>
+                        Fees Record — Complete Fee Structure, Installments &amp; Payment Date/Time
+                      </h4>
+                      <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
+                        Full payment vs Installment breakdown with exact payment date, time, UTR &amp; pending balance.
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span style={{ fontSize: '12px', fontWeight: 700, padding: '4px 10px', borderRadius: '8px', background: '#DCFCE7', color: '#15803D' }}>
+                        Paid: ₹{totalCollectedAll.toLocaleString('en-IN')}
+                      </span>
+                      <span style={{ fontSize: '12px', fontWeight: 700, padding: '4px 10px', borderRadius: '8px', background: '#FEF3C7', color: '#B45309' }}>
+                        Pending: ₹{totalPendingAll.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
+                    {([
+                      { key: 'all', label: `All Fee Records (${enrichedFees.length})` },
+                      { key: 'full', label: `✓ Full Fees Paid (${fullPaidCount})` },
+                      { key: 'installment', label: `📊 Installment Plan (${installmentCount})` },
+                      { key: 'pending', label: `⏳ Balance Pending (${enrichedFees.filter((r) => r.balance > 0).length})` },
+                    ] as const).map((pill) => (
+                      <button
+                        key={pill.key}
+                        type="button"
+                        onClick={() => setFeeSubFilter(pill.key)}
+                        style={{
+                          padding: '5px 11px',
+                          borderRadius: '8px',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          border: feeSubFilter === pill.key ? '1.5px solid #16A34A' : '1px solid #E2E8F0',
+                          background: feeSubFilter === pill.key ? '#DCFCE7' : '#FFFFFF',
+                          color: feeSubFilter === pill.key ? '#15803D' : '#334155',
+                        }}
+                      >
+                        {pill.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="table-container">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Lead ID &amp; App</th>
+                          <th>Student &amp; Parent</th>
+                          <th>School &amp; Fee Plan</th>
+                          <th>Complete Fee Structure &amp; Installment Breakdown</th>
+                          <th>Payment Date &amp; Time</th>
+                          <th>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {feeRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} style={{ textAlign: 'center', padding: '32px', color: '#64748B' }}>
+                              No fee or installment records match your filter.
+                            </td>
+                          </tr>
+                        ) : (
+                          feeRows.map(({ adm, insts, paidInsts, totalFee, totalPaid, balance, isInstallmentPlan, isFullPaid, lastDate }) => {
+                            const leadRefId = adm.leadId?.id || adm.leadId?._id || (typeof adm.leadId === 'string' ? adm.leadId : '');
+                            const matchedLead = leads.find((l: any) => l.id === leadRefId);
+                            const phone = adm.leadId?.parentId?.mobile || matchedLead?.parentPhone || matchedLead?.mobile || '';
+                            return (
+                              <tr key={adm.id}>
+                                <td style={{ whiteSpace: 'nowrap', verticalAlign: 'top' }}>
+                                  <div style={{ fontWeight: 700, color: '#0F172A' }}>{adm.leadId?.leadId || matchedLead?.leadNumber || '—'}</div>
+                                  <div style={{ fontSize: '11px', color: '#2563EB', fontWeight: 700 }}>{adm.admissionNumber || adm.appId || '—'}</div>
+                                </td>
+                                <td style={{ verticalAlign: 'top' }}>
+                                  <div style={{ fontWeight: 700, color: '#0F172A', fontSize: '13px' }}>{adm.studentName || adm.leadId?.studentName}</div>
+                                  <div style={{ fontSize: '11.5px', color: '#64748B' }}>
+                                    {adm.parentName || adm.leadId?.parentId?.name || 'Parent'} {phone ? `• ${phone}` : ''}
+                                  </div>
+                                  <div style={{ fontSize: '11px', color: '#475569' }}>{adm.admissionClass || 'Class'}</div>
+                                </td>
+                                <td style={{ verticalAlign: 'top' }}>
+                                  <div style={{ fontWeight: 700, color: '#1E293B', fontSize: '12.5px' }}>{adm.schoolId?.name || 'School'}</div>
+                                  <span
+                                    style={{
+                                      display: 'inline-block',
+                                      marginTop: '4px',
+                                      padding: '2px 8px',
+                                      borderRadius: '999px',
+                                      fontSize: '11px',
+                                      fontWeight: 800,
+                                      background: isFullPaid ? '#DCFCE7' : isInstallmentPlan ? '#EFF6FF' : '#FEF3C7',
+                                      color: isFullPaid ? '#15803D' : isInstallmentPlan ? '#1D4ED8' : '#B45309',
+                                    }}
+                                  >
+                                    {isFullPaid
+                                      ? '✓ Full Payment Completed'
+                                      : isInstallmentPlan
+                                        ? `📊 Installment Plan (${paidInsts.length}/${insts.length} Paid)`
+                                        : '⏳ Payment Pending / Partial'}
+                                  </span>
+                                </td>
+                                <td style={{ minWidth: '300px', verticalAlign: 'top' }}>
+                                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', fontSize: '11.5px', fontWeight: 700, marginBottom: '6px' }}>
+                                    <span style={{ color: '#0F172A' }}>Total: ₹{totalFee.toLocaleString('en-IN')}</span>
+                                    <span style={{ color: '#15803D' }}>Paid: ₹{totalPaid.toLocaleString('en-IN')}</span>
+                                    <span style={{ color: balance > 0 ? '#DC2626' : '#15803D' }}>
+                                      Due: ₹{balance.toLocaleString('en-IN')}
+                                    </span>
+                                  </div>
+                                  {insts.length > 0 ? (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                      {insts.map((inst: any, i: number) => {
+                                        const isP = String(inst.status || '').toUpperCase() === 'PAID';
+                                        const dt = inst.paidAt || inst.dueDate;
+                                        return (
+                                          <div
+                                            key={inst.id || i}
+                                            style={{
+                                              display: 'flex',
+                                              justifyContent: 'space-between',
+                                              alignItems: 'center',
+                                              gap: '8px',
+                                              padding: '4px 8px',
+                                              borderRadius: '7px',
+                                              background: isP ? '#F0FDF4' : '#F8FAFC',
+                                              border: isP ? '1px solid #BBF7D0' : '1px solid #E2E8F0',
+                                              fontSize: '11px',
+                                            }}
+                                          >
+                                            <div>
+                                              <strong style={{ color: '#0F172A' }}>{inst.title || `Installment #${inst.installmentNumber}`}</strong>
+                                              <span style={{ color: '#64748B', marginLeft: '6px' }}>
+                                                {dt ? new Date(dt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }) : ''}
+                                              </span>
+                                              {inst.utrNumber && <span style={{ color: '#475569', marginLeft: '5px' }}>({inst.paymentMode || 'UTR'}: {inst.utrNumber})</span>}
+                                            </div>
+                                            <div style={{ whiteSpace: 'nowrap', fontWeight: 800, color: isP ? '#15803D' : '#B45309' }}>
+                                              ₹{Number(inst.amount || 0).toLocaleString('en-IN')} ({isP ? 'PAID' : inst.status || 'PENDING'})
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  ) : (
+                                    <div style={{ fontSize: '11.5px', color: '#475569', padding: '5px 8px', borderRadius: '7px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                                      {isFullPaid ? 'Single Lump-Sum Full Payment Completed' : 'Full Fee Structure Agreed'} — ₹{totalFee.toLocaleString('en-IN')}
+                                      {adm.receiptNumber ? ` • Receipt: ${adm.receiptNumber}` : ''}
+                                    </div>
+                                  )}
+                                </td>
+                                <td style={{ whiteSpace: 'nowrap', fontSize: '11.5px', color: '#334155', verticalAlign: 'top', fontWeight: 600 }}>
+                                  {lastDate
+                                    ? new Date(lastDate).toLocaleString('en-IN', {
+                                        day: '2-digit',
+                                        month: 'short',
+                                        year: 'numeric',
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                        hour12: true,
+                                      })
+                                    : '—'}
+                                </td>
+                                <td style={{ whiteSpace: 'nowrap', verticalAlign: 'top' }}>
+                                  {matchedLead && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm btn-primary"
+                                      onClick={() => setSelectedLead(matchedLead)}
+                                    >
+                                      Open Dossier
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              );
+            })()}
+          </div>
+        ) : isTodaysWorkView && (isAdminUser ? adminWorkTab === 'followups' : (managerSubTab === 'default' && statusFilter === 'followups')) && followUpSubFilter === 'feedback' ? (
           <div className="table-container">
             <table className="data-table">
               <thead>
@@ -1890,16 +2374,6 @@ export function LeadsView({
                                 style={{ padding: '4px 9px', borderRadius: '7px', border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#1E293B', fontSize: '11px', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
                               >
                                 Open Dossier
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setReassignLead(l);
-                                  setReassignTargetMgrId(l.assignedManagerId || allManagersList[0]?.id || '');
-                                }}
-                                style={{ padding: '4px 9px', borderRadius: '7px', border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#1E293B', fontSize: '11px', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
-                              >
-                                ⇄ Re-assign Manager
                               </button>
                             </div>
                           </div>
@@ -2741,50 +3215,6 @@ export function LeadsView({
                   disabled={busyAction}
                 >
                   {busyAction ? 'Processing...' : reasonModal.action === 'delete' ? 'Permanently Delete' : 'Confirm'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Re-assign Manager Modal (Admin Only) */}
-      {reassignLead && (
-        <div className="modal-overlay" style={{ zIndex: 2500 }} onClick={() => setReassignLead(null)}>
-          <div className="modal-content" style={{ maxWidth: '420px' }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>
-                ⇄ Re-assign Manager — {reassignLead.studentName}
-              </h3>
-              <button type="button" className="btn btn-sm btn-outline" onClick={() => setReassignLead(null)}>
-                <CrmIcon name="x" size={16} />
-              </button>
-            </div>
-            <form onSubmit={handleConfirmReassignManager}>
-              <div className="modal-body">
-                <div className="form-group">
-                  <label className="form-label">Select Manager *</label>
-                  <select
-                    className="form-control"
-                    required
-                    value={reassignTargetMgrId}
-                    onChange={(e) => setReassignTargetMgrId(e.target.value)}
-                  >
-                    <option value="">-- Choose Manager --</option>
-                    {allManagersList.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.fullName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-sm btn-outline" onClick={() => setReassignLead(null)}>
-                  Cancel
-                </button>
-                <button type="submit" disabled={savingReassign || !reassignTargetMgrId} className="btn btn-sm btn-primary">
-                  {savingReassign ? 'Saving...' : 'Confirm Re-assign'}
                 </button>
               </div>
             </form>
