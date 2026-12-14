@@ -615,7 +615,7 @@ export function LeadsView({
     // 1. If Manager explicitly logged callback_later / busy, show in Lead Follow-up
     if (lastOut === 'callback_later' || lastOut === 'busy') return true;
     // 2. If Manager has called/worked the lead AND set a Next Follow-up Date & Time in feedback, show in Lead Follow-up
-    if (hasLoggedCall && Boolean(l.nextFollowUpAt)) return true;
+    if (hasLoggedCall && Boolean(l.nextFollowUpAt || l.nextFollowUpDate)) return true;
     // 3. If Manager finished talking (interested / not_interested / wrong_number) with NO nextFollowUpAt, hide from Lead Follow-up
     if (lastOut === 'interested' || lastOut === 'not_interested' || lastOut === 'wrong_number') {
       return false;

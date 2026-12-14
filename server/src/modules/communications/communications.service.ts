@@ -893,16 +893,20 @@ export class CommunicationsService {
     const parentWhom = body.parentWhom || body.parent_whom || 'Father';
     const parentName = body.parentName || body.parent_name || lead.parentName || lead.fatherName || lead.motherName || 'Parent';
 
+    const rawNextFollowUp =
+      body.nextFollowUpDate || body.next_follow_up_at || body.nextFollowUpAt;
     const isFollowUpOutcome =
       outcome === 'callback_later' ||
       outcome === 'busy' ||
-      Boolean(body.next_follow_up_at || body.nextFollowUpAt);
+      Boolean(rawNextFollowUp);
     const shouldClearFollowUp = Boolean(body.clearFollowUp || body.clear_follow_up) && !isFollowUpOutcome;
-    const nextFollowUpDate = body.next_follow_up_at || body.nextFollowUpAt
-      ? new Date(body.next_follow_up_at || body.nextFollowUpAt)
-      : isFollowUpOutcome
-        ? now
-        : undefined;
+    const parsedFollowUp = rawNextFollowUp ? new Date(rawNextFollowUp) : null;
+    const nextFollowUpDate =
+      parsedFollowUp && !Number.isNaN(parsedFollowUp.getTime())
+        ? parsedFollowUp
+        : isFollowUpOutcome
+          ? now
+          : undefined;
 
     await this.prisma.lead.update({
       where: { id: lead.id },
@@ -916,9 +920,9 @@ export class CommunicationsService {
         ...(budgetMax ? { budgetMax, annualBudget: `₹${(budgetMax / 100000).toFixed(1)} Lakhs` } : {}),
         ...(body.recording_consent ? { dpdpConsent: true, dpdpConsentAt: now } : {}),
         ...(nextFollowUpDate
-          ? { nextFollowUpAt: nextFollowUpDate }
+          ? { nextFollowUpDate }
           : shouldClearFollowUp
-            ? { nextFollowUpAt: null }
+            ? { nextFollowUpDate: null }
             : {}),
         ...(isFollowUpOutcome
           ? { status: 'contacted' }
