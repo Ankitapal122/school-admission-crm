@@ -34,6 +34,17 @@ export class CommissionsController {
     return this.commissionsService.addManualCommission(body, req.user);
   }
 
+  @Get('rates')
+  getCommissionRates() {
+    return this.commissionsService.getPerAdmissionRates();
+  }
+
+  @Post('rates')
+  @Roles('super_admin')
+  saveCommissionRates(@Body() body: any, @Req() req: any) {
+    return this.commissionsService.savePerAdmissionRates(body, req.user);
+  }
+
   @Get()
   getLedgerRoot(@Req() req: any, @Query() query: any) {
     return this.commissionsService.getLedger(req.user, query);

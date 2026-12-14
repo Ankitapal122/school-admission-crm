@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import CrmIcon from '../../components/CrmIcon';
 import CallRecordingsDrawer from '../../components/CallRecordingsDrawer';
@@ -16,6 +16,8 @@ interface LedgerItem {
   leadNumber: string;
   studentName: string;
   schoolName: string;
+  counsellorName?: string;
+  managerName?: string;
   companyAmount: number;
   jrAmount: number;
   srAmount: number;
@@ -40,9 +42,33 @@ export function CommissionsView({
   onRefresh: () => void;
   onShowToast: (m: string, t?: 'success' | 'danger' | 'warning') => void;
 }) {
-  const { user } = useAuthStore();
-  const isAdmin = hasRole(user?.role || user?.rawRole, 'super_admin');
+  const { user, previewRole, previewUser } = useAuthStore();
+  const effectiveRole = previewRole || user?.role || user?.rawRole || '';
+  const isAdmin = hasRole(effectiveRole, 'super_admin');
+  const isManagerView = !isAdmin && hasRole(effectiveRole, 'SENIOR_MANAGER', 'MANAGER');
+  const isCounsellorView = !isAdmin && !isManagerView;
+  const activeUserName = String(previewUser?.fullName || user?.fullName || '').trim().toLowerCase();
   const [ledgerItems, setLedgerItems] = useState<LedgerItem[]>(DEFAULT_LEDGER_ITEMS);
+  const [commissionRates, setCommissionRates] = useState<{
+    counsellorRate: number;
+    managerRate: number;
+    staffRates: Record<string, { role: 'counsellor' | 'manager'; name: string; rate: number }>;
+  }>({ counsellorRate: 5000, managerRate: 2000, staffRates: {} });
+
+  useEffect(() => {
+    apiCall('/commissions/rates', 'GET', null, { skipCache: true })
+      .then((res) => {
+        const r = res?.rates || res?.data || res;
+        if (r && (r.counsellorRate !== undefined || r.managerRate !== undefined)) {
+          setCommissionRates({
+            counsellorRate: Number(r.counsellorRate ?? 5000),
+            managerRate: Number(r.managerRate ?? 2000),
+            staffRates: r.staffRates || {},
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [selectedSchool, setSelectedSchool] = useState('All');
@@ -57,88 +83,138 @@ export function CommissionsView({
   // View Details Modal State
   const [detailsModalItem, setDetailsModalItem] = useState<LedgerItem | null>(null);
 
-  // Manual Commission Credit Modal State (Admin-only)
+  // Manual Multi-Role Split Commission Credit Modal State (Admin-only — Image 2)
   const [showAddModal, setShowAddModal] = useState(false);
-  const [addBeneficiaryType, setAddBeneficiaryType] = useState<'counsellor' | 'manager'>('counsellor');
-  const [addBeneficiaryId, setAddBeneficiaryId] = useState('');
-  const [addManualName, setAddManualName] = useState('');
-  const [addAmount, setAddAmount] = useState('5000');
+  const [splitRows, setSplitRows] = useState<
+    Array<{ id: string; role: 'counsellor' | 'manager'; userId: string; staffName: string; amount: string }>
+  >([]);
   const [addStudentName, setAddStudentName] = useState('');
   const [addSchoolName, setAddSchoolName] = useState('');
   const [addStatus, setAddStatus] = useState<'received' | 'pending' | 'paid_out'>('received');
   const [addNotes, setAddNotes] = useState('');
   const [addBusy, setAddBusy] = useState(false);
+  const [selectedStaffFilter, setSelectedStaffFilter] = useState<string>('ALL');
 
-  const counsellorsList = (users || []).filter((u: any) =>
-    ['counsellor', 'sr_counsellor', 'jr_counsellor'].includes(String(u?.role || '').toLowerCase())
-  );
-  const managersList = (users || []).filter((u: any) =>
-    ['manager', 'branch_manager', 'regional_manager'].includes(String(u?.role || '').toLowerCase())
-  );
+  const counsellorsList = (users || []).filter((u: any) => {
+    const r = String(u?.role || '').toLowerCase();
+    return r.includes('counsellor') && !r.includes('manager') && !r.includes('admin');
+  });
+  const managersList = (users || []).filter((u: any) => {
+    const r = String(u?.role || '').toLowerCase();
+    return r.includes('manager') && !r.includes('admin');
+  });
 
-  const handleOpenAddModal = (initialRole: 'counsellor' | 'manager' = 'counsellor') => {
-    setAddBeneficiaryType(initialRole);
-    setAddAmount(initialRole === 'counsellor' ? '5000' : '2000');
-    const targetList = initialRole === 'counsellor' ? counsellorsList : managersList;
-    if (targetList.length > 0) {
-      setAddBeneficiaryId(targetList[0].id);
-      setAddManualName(targetList[0].name || '');
-    } else {
-      setAddBeneficiaryId('');
-      setAddManualName('');
-    }
-    setAddStudentName('');
-    setAddSchoolName(schools?.[0]?.name || '');
-    setAddStatus('received');
+  const handleOpenAddModal = (_initialRole: 'counsellor' | 'manager' = 'counsellor') => {
+    const firstCou = counsellorsList[0];
+    const firstMgr = managersList[0];
+    setSplitRows([
+      {
+        id: 'counsellor-default',
+        role: 'counsellor',
+        userId: firstCou?.id || 'ALL_COUNSELLORS',
+        staffName: firstCou?.fullName || firstCou?.name || 'All Counsellors',
+        amount: String(
+          (firstCou?.id && commissionRates.staffRates?.[firstCou.id]?.rate) ??
+            commissionRates.counsellorRate ??
+            5000
+        ),
+      },
+      {
+        id: 'manager-default',
+        role: 'manager',
+        userId: firstMgr?.id || 'ALL_MANAGERS',
+        staffName: firstMgr?.fullName || firstMgr?.name || 'All Managers',
+        amount: String(
+          (firstMgr?.id && commissionRates.staffRates?.[firstMgr.id]?.rate) ??
+            commissionRates.managerRate ??
+            2000
+        ),
+      },
+    ]);
     setAddNotes('');
     setShowAddModal(true);
   };
 
-  const handleRoleTypeChange = (newRole: 'counsellor' | 'manager') => {
-    setAddBeneficiaryType(newRole);
-    setAddAmount(newRole === 'counsellor' ? '5000' : '2000');
-    const targetList = newRole === 'counsellor' ? counsellorsList : managersList;
-    if (targetList.length > 0) {
-      setAddBeneficiaryId(targetList[0].id);
-      setAddManualName(targetList[0].name || '');
-    } else {
-      setAddBeneficiaryId('');
-      setAddManualName('');
-    }
+  const handleAddSplitRow = () => {
+    const hasCounsellor = splitRows.some((r) => r.role === 'counsellor');
+    const nextRole: 'counsellor' | 'manager' = hasCounsellor ? 'manager' : 'counsellor';
+    const list = nextRole === 'counsellor' ? counsellorsList : managersList;
+    const pick = list[0];
+    setSplitRows((prev) => [
+      ...prev,
+      {
+        id: `split-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        role: nextRole,
+        userId: pick?.id || '',
+        staffName: pick?.fullName || pick?.name || '',
+        amount: nextRole === 'counsellor' ? '5000' : '2000',
+      },
+    ]);
   };
+
+  const splitTotals = useMemo(() => {
+    let counsellorTotal = 0;
+    let managerTotal = 0;
+    splitRows.forEach((r) => {
+      const val = Math.max(0, Number(r.amount || 0));
+      if (r.role === 'counsellor') counsellorTotal += val;
+      else managerTotal += val;
+    });
+    return {
+      counsellorTotal,
+      managerTotal,
+      grandTotal: counsellorTotal + managerTotal,
+    };
+  }, [splitRows]);
 
   const handleAddCommissionSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const numericAmount = parseFloat(addAmount);
-    if (!numericAmount || numericAmount <= 0) {
-      onShowToast('Please enter a valid positive commission amount.', 'warning');
+    const activeSplits = splitRows
+      .map((r) => {
+        const u = (users || []).find((x: any) => x.id === r.userId);
+        const resolvedName =
+          r.staffName.trim() ||
+          u?.fullName ||
+          u?.name ||
+          (r.role === 'counsellor' ? 'All Counsellors' : 'All Managers');
+        return {
+          role: r.role,
+          userId: r.userId || undefined,
+          staffName: resolvedName,
+          amount: Math.max(0, parseFloat(r.amount || '0') || 0),
+        };
+      })
+      .filter((s) => s.amount >= 0);
+
+    const grandTotal = activeSplits.reduce((acc, s) => acc + s.amount, 0);
+    if (grandTotal <= 0 || activeSplits.length === 0) {
+      onShowToast('Please enter a valid positive commission amount for at least one role.', 'warning');
       return;
     }
 
-    const selectedUser = (users || []).find((u: any) => u.id === addBeneficiaryId);
-    const finalName =
-      selectedUser?.name ||
-      addManualName.trim() ||
-      (addBeneficiaryType === 'counsellor' ? 'Counsellor Staff' : 'Manager Staff');
-
     setAddBusy(true);
     try {
-      await apiCall('/commissions/manual', 'POST', {
-        role: addBeneficiaryType,
-        beneficiaryUserId: addBeneficiaryId || undefined,
-        beneficiaryName: finalName,
-        amount: numericAmount,
-        studentName: addStudentName.trim() || undefined,
-        schoolName: addSchoolName.trim() || undefined,
-        status: addStatus,
+      const res = await apiCall('/commissions/rates', 'POST', {
+        splits: activeSplits,
+        counsellorRate: splitTotals.counsellorTotal,
+        managerRate: splitTotals.managerTotal,
         notes: addNotes.trim() || undefined,
       });
+      const updated = res?.rates || res?.data || {};
+      setCommissionRates({
+        counsellorRate: Number(updated.counsellorRate ?? splitTotals.counsellorTotal),
+        managerRate: Number(updated.managerRate ?? splitTotals.managerTotal),
+        staffRates: updated.staffRates || {},
+      });
 
-      onShowToast(`₹${numericAmount.toLocaleString('en-IN')} commission credited for ${finalName}!`, 'success');
+      onShowToast(
+        `Per-admission commission rates saved! Counsellor: ₹${splitTotals.counsellorTotal.toLocaleString('en-IN')}/adm • Manager: ₹${splitTotals.managerTotal.toLocaleString('en-IN')}/adm (Applies to all school admissions)`,
+        'success'
+      );
       setShowAddModal(false);
       onRefresh();
     } catch (err: any) {
-      onShowToast(err?.message || 'Failed to add commission.', 'danger');
+      onShowToast(err?.message || 'Failed to save commission rates.', 'danger');
     } finally {
       setAddBusy(false);
     }
@@ -162,9 +238,11 @@ export function CommissionsView({
         const schName = c.schoolName || c.school?.name || c.admission?.school?.name || 'Partner School';
 
         const compAmt = Number(c.companyAmount || c.amount || 0);
-        const jr = Number(c.jrAmount ?? Math.round(compAmt * 0.12));
-        const sr = Number(c.srAmount ?? Math.round(compAmt * 0.20));
+        const jr = Number(c.jrAmount ?? 0);
+        const sr = Number(c.srAmount ?? 0);
         const net = status === 'reversed' ? 0 : Math.max(0, compAmt - jr - sr);
+        const cName = c.jrName || (jr > 0 ? (c.counsellorName || c.beneficiaryName || 'Counsellor') : '');
+        const mName = c.srName || (sr > 0 ? (c.managerName || c.beneficiaryName || 'Manager') : '');
 
         return {
           id: c.id || `live-${idx}`,
@@ -172,6 +250,8 @@ export function CommissionsView({
           leadNumber: leadNum,
           studentName: stuName,
           schoolName: schName,
+          counsellorName: cName,
+          managerName: mName,
           companyAmount: compAmt,
           jrAmount: status === 'reversed' ? 0 : jr,
           srAmount: status === 'reversed' ? 0 : sr,
@@ -200,10 +280,84 @@ export function CommissionsView({
     .filter((it) => it.status === 'reversed')
     .reduce((acc, it) => acc + (it.originalAmount || it.companyAmount), 0);
 
+  // Cumulative Manager & Counsellor Total Commission Earnings (Includes ALL active registered Managers & Counsellors + Ledger entries)
+  const staffEarningsSummary = useMemo(() => {
+    const map = new Map<string, { name: string; role: 'Manager' | 'Counsellor'; totalEarned: number; admissions: number }>();
+    let totalManagerPayouts = 0;
+    let totalCounsellorPayouts = 0;
+
+    // 1. Pre-populate ALL active registered Managers & Counsellors from users directory so their names always appear
+    if (!isCounsellorView) {
+      managersList.forEach((m: any) => {
+        const mName = String(m.fullName || m.name || '').trim();
+        if (!mName) return;
+        if (isManagerView && activeUserName && !mName.toLowerCase().includes(activeUserName) && !activeUserName.includes(mName.toLowerCase())) {
+          return;
+        }
+        const key = `mgr:${mName.toLowerCase()}`;
+        if (!map.has(key)) map.set(key, { name: mName, role: 'Manager', totalEarned: 0, admissions: 0 });
+      });
+    }
+    if (!isManagerView) {
+      counsellorsList.forEach((c: any) => {
+        const cName = String(c.fullName || c.name || '').trim();
+        if (!cName) return;
+        if (isCounsellorView && activeUserName && !cName.toLowerCase().includes(activeUserName) && !activeUserName.includes(cName.toLowerCase())) {
+          return;
+        }
+        const key = `cou:${cName.toLowerCase()}`;
+        if (!map.has(key)) map.set(key, { name: cName, role: 'Counsellor', totalEarned: 0, admissions: 0 });
+      });
+    }
+
+    // 2. Accumulate actual admissions & earned commission from ledger entries
+    ledgerItems.forEach((it) => {
+      if (it.status === 'reversed') return;
+      if (it.srAmount > 0 && !isCounsellorView) {
+        const mName = (it.managerName || 'Manager').trim();
+        if (!isManagerView || !activeUserName || mName.toLowerCase().includes(activeUserName) || activeUserName.includes(mName.toLowerCase())) {
+          const key = `mgr:${mName.toLowerCase()}`;
+          if (!map.has(key)) map.set(key, { name: mName, role: 'Manager', totalEarned: 0, admissions: 0 });
+          const entry = map.get(key)!;
+          entry.totalEarned += it.srAmount;
+          entry.admissions += 1;
+          totalManagerPayouts += it.srAmount;
+        }
+      }
+      if (it.jrAmount > 0 && !isManagerView) {
+        const cName = (it.counsellorName || 'Counsellor').trim();
+        if (!isCounsellorView || !activeUserName || cName.toLowerCase().includes(activeUserName) || activeUserName.includes(cName.toLowerCase())) {
+          const key = `cou:${cName.toLowerCase()}`;
+          if (!map.has(key)) map.set(key, { name: cName, role: 'Counsellor', totalEarned: 0, admissions: 0 });
+          const entry = map.get(key)!;
+          entry.totalEarned += it.jrAmount;
+          entry.admissions += 1;
+          totalCounsellorPayouts += it.jrAmount;
+        }
+      }
+    });
+
+    const cards = Array.from(map.values()).sort((a, b) => b.totalEarned - a.totalEarned || a.name.localeCompare(b.name));
+    const maxEarned = Math.max(1, ...cards.map((c) => c.totalEarned));
+    return {
+      cards,
+      maxEarned,
+      totalManagerPayouts,
+      totalCounsellorPayouts,
+      totalStaffPool: totalManagerPayouts + totalCounsellorPayouts,
+    };
+  }, [ledgerItems, managersList, counsellorsList, isManagerView, isCounsellorView, activeUserName]);
+
   // Filter logic
   const filteredLedger = ledgerItems.filter((item) => {
     if (selectedSchool !== 'All' && !item.schoolName.toLowerCase().includes(selectedSchool.toLowerCase())) {
       return false;
+    }
+    if (selectedStaffFilter !== 'ALL') {
+      const target = selectedStaffFilter.toLowerCase();
+      const matchMgr = (item.managerName || '').toLowerCase() === target;
+      const matchCou = (item.counsellorName || '').toLowerCase() === target;
+      if (!matchMgr && !matchCou) return false;
     }
     if (selectedStatus !== 'All') {
       if (selectedStatus.toLowerCase() === 'received' && item.status !== 'received') return false;
@@ -632,18 +786,154 @@ export function CommissionsView({
           )}
         </div>
 
-        {/* Data Table matching Screenshot */}
+        {/* MANAGER & COUNSELLOR TOTAL COMMISSION EARNINGS (CUMULATIVE TOTALS — Role-Scoped) */}
+        <div style={{ marginBottom: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                {isAdmin
+                  ? 'MANAGER & COUNSELLOR TOTAL COMMISSION EARNINGS (CUMULATIVE TOTALS)'
+                  : isManagerView
+                    ? 'MY MANAGER COMMISSION EARNINGS (CUMULATIVE TOTAL)'
+                    : 'MY COUNSELLOR COMMISSION EARNINGS (CUMULATIVE TOTAL)'}
+              </div>
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  padding: '2px 9px',
+                  borderRadius: '999px',
+                  background: '#ECFDF5',
+                  color: '#047857',
+                  border: '1px solid #A7F3D0',
+                }}
+              >
+                {isAdmin
+                  ? `Active Rates (All Schools): Counsellor ₹${commissionRates.counsellorRate.toLocaleString('en-IN')}/adm • Manager ₹${commissionRates.managerRate.toLocaleString('en-IN')}/adm`
+                  : isManagerView
+                    ? `Active Manager Rate: ₹${commissionRates.managerRate.toLocaleString('en-IN')} / Admission (All Schools)`
+                    : `Active Counsellor Rate: ₹${commissionRates.counsellorRate.toLocaleString('en-IN')} / Admission (All Schools)`}
+              </span>
+            </div>
+            {isAdmin && selectedStaffFilter !== 'ALL' && (
+              <button
+                type="button"
+                onClick={() => setSelectedStaffFilter('ALL')}
+                style={{
+                  border: '1px solid #BFDBFE',
+                  background: '#EFF6FF',
+                  color: '#1D4ED8',
+                  borderRadius: '999px',
+                  padding: '3px 10px',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Filtering: {selectedStaffFilter} ×
+              </button>
+            )}
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(205px, 1fr))',
+              gap: '12px',
+            }}
+          >
+            {staffEarningsSummary.cards.map((st) => {
+              const pct = Math.min(100, Math.round((st.totalEarned / staffEarningsSummary.maxEarned) * 100));
+              const isSelected = selectedStaffFilter.toLowerCase() === st.name.toLowerCase();
+              return (
+                <button
+                  key={`${st.role}-${st.name}`}
+                  type="button"
+                  onClick={() => setSelectedStaffFilter(isSelected ? 'ALL' : st.name)}
+                  style={{
+                    textAlign: 'left',
+                    backgroundColor: isSelected ? '#EFF6FF' : '#FFFFFF',
+                    border: isSelected ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
+                    borderRadius: '11px',
+                    padding: '12px 14px',
+                    cursor: 'pointer',
+                    boxShadow: '0 1px 4px rgba(15, 23, 42, 0.04)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                      <span
+                        style={{
+                          width: '30px',
+                          height: '30px',
+                          borderRadius: '8px',
+                          background: st.role === 'Manager' ? '#EEF2FF' : '#EFF6FF',
+                          color: st.role === 'Manager' ? '#4F46E5' : '#2563EB',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <CrmIcon name={st.role === 'Manager' ? 'briefcase' : 'headphones'} size={15} />
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {st.name}
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>{st.role}</div>
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                      <div style={{ fontSize: '15px', fontWeight: 900, color: '#059669' }}>
+                        ₹{st.totalEarned.toLocaleString('en-IN')}
+                      </div>
+                      <div style={{ fontSize: '10px', color: '#64748B', fontWeight: 600 }}>Total Earned</div>
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
+                      {st.admissions} Admission{st.admissions === 1 ? '' : 's'} × ₹
+                      {(st.role === 'Manager' ? commissionRates.managerRate : commissionRates.counsellorRate).toLocaleString('en-IN')}/adm
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ flex: 1, height: '6px', borderRadius: '999px', background: '#E2E8F0', overflow: 'hidden' }}>
+                        <div
+                          style={{
+                            width: `${pct}%`,
+                            height: '100%',
+                            borderRadius: '999px',
+                            background: st.role === 'Manager' ? '#2563EB' : '#0284C7',
+                          }}
+                        />
+                      </div>
+                      <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#059669' }}>{pct}%</span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Data Table matching Image 3 Breakdown (Role-Scoped Columns) */}
         <div style={{ overflowX: 'auto', border: '1px solid #E2E8F0', borderRadius: '8px' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
             <thead>
               <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '2px solid #E2E8F0', color: '#475569' }}>
                 <th style={{ padding: '12px 14px', fontWeight: 800 }}>COM. ID</th>
-                <th style={{ padding: '12px 14px', fontWeight: 800 }}>LEAD</th>
-                <th style={{ padding: '12px 14px', fontWeight: 800 }}>SCHOOL</th>
-                <th style={{ padding: '12px 14px', fontWeight: 800 }}>COMPANY ₹</th>
-                <th style={{ padding: '12px 14px', fontWeight: 800 }}>JR ₹</th>
-                <th style={{ padding: '12px 14px', fontWeight: 800 }}>SR ₹</th>
-                <th style={{ padding: '12px 14px', fontWeight: 800 }}>NET PROFIT</th>
+                <th style={{ padding: '12px 14px', fontWeight: 800 }}>STUDENT &amp; SCHOOL</th>
+                {!isManagerView && <th style={{ padding: '12px 14px', fontWeight: 800 }}>COUNSELLOR &amp; SHARE</th>}
+                {!isCounsellorView && <th style={{ padding: '12px 14px', fontWeight: 800 }}>MANAGER &amp; SHARE</th>}
+                <th style={{ padding: '12px 14px', fontWeight: 800 }}>
+                  {isAdmin ? 'TOTAL COMMISSION' : 'MY COMMISSION'}
+                </th>
+                <th style={{ padding: '12px 14px', fontWeight: 800 }}>
+                  {isAdmin ? 'STAFF TOTAL EARNED' : 'MY TOTAL EARNED'}
+                </th>
                 <th style={{ padding: '12px 14px', fontWeight: 800 }}>STATUS</th>
                 <th style={{ padding: '12px 14px', fontWeight: 800 }}>ACTION</th>
               </tr>
@@ -651,6 +941,19 @@ export function CommissionsView({
             <tbody>
               {filteredLedger.map((item) => {
                 const isReversed = item.status === 'reversed';
+                const rowTotal = isManagerView
+                  ? item.srAmount
+                  : isCounsellorView
+                    ? item.jrAmount
+                    : item.jrAmount + item.srAmount > 0
+                      ? item.jrAmount + item.srAmount
+                      : item.companyAmount;
+                const mgrCard = staffEarningsSummary.cards.find(
+                  (c) => c.role === 'Manager' && c.name.toLowerCase() === (item.managerName || '').toLowerCase()
+                );
+                const couCard = staffEarningsSummary.cards.find(
+                  (c) => c.role === 'Counsellor' && c.name.toLowerCase() === (item.counsellorName || '').toLowerCase()
+                );
                 return (
                   <tr
                     key={item.id}
@@ -660,33 +963,64 @@ export function CommissionsView({
                       transition: 'background-color 0.15s ease',
                     }}
                   >
-                    <td style={{ padding: '12px 14px', fontWeight: 800, color: '#1E3A8A' }}>
+                    <td style={{ padding: '12px 14px', fontWeight: 800, color: '#1E3A8A', whiteSpace: 'nowrap' }}>
                       {item.commissionCode}
                     </td>
-                    <td style={{ padding: '12px 14px', fontWeight: 600, color: '#334155' }}>
-                      {item.leadNumber}
+                    <td style={{ padding: '12px 14px', color: '#0F172A' }}>
+                      <div style={{ fontWeight: 700 }}>{item.studentName} — {item.schoolName}</div>
+                      <div style={{ fontSize: '11px', color: '#64748B' }}>{item.leadNumber} • {item.date || '—'}</div>
                     </td>
-                    <td style={{ padding: '12px 14px', fontWeight: 600, color: '#0F172A' }}>
-                      {item.schoolName}
-                    </td>
+                    {!isManagerView && (
+                      <td style={{ padding: '12px 14px', color: '#334155', whiteSpace: 'nowrap' }}>
+                        {item.jrAmount > 0 ? (
+                          <span>
+                            <strong>{item.counsellorName || 'Counsellor'}</strong>{' '}
+                            <span style={{ color: '#2563EB', fontWeight: 700 }}>(₹{item.jrAmount.toLocaleString('en-IN')})</span>
+                          </span>
+                        ) : (
+                          <span style={{ color: '#94A3B8' }}>—</span>
+                        )}
+                      </td>
+                    )}
+                    {!isCounsellorView && (
+                      <td style={{ padding: '12px 14px', color: '#334155', whiteSpace: 'nowrap' }}>
+                        {item.srAmount > 0 ? (
+                          <span>
+                            <strong>{item.managerName || 'Manager'}</strong>{' '}
+                            <span style={{ color: '#6D28D9', fontWeight: 700 }}>(₹{item.srAmount.toLocaleString('en-IN')})</span>
+                          </span>
+                        ) : (
+                          <span style={{ color: '#94A3B8' }}>—</span>
+                        )}
+                      </td>
+                    )}
                     <td
                       style={{
                         padding: '12px 14px',
-                        fontWeight: 700,
+                        fontWeight: 800,
                         textDecoration: isReversed ? 'line-through' : 'none',
                         color: isReversed ? '#991B1B' : '#0F172A',
+                        whiteSpace: 'nowrap',
                       }}
                     >
-                      ₹{item.companyAmount.toLocaleString('en-IN')}
+                      ₹{rowTotal.toLocaleString('en-IN')}
                     </td>
-                    <td style={{ padding: '12px 14px', color: '#334155' }}>
-                      ₹{item.jrAmount.toLocaleString('en-IN')}
-                    </td>
-                    <td style={{ padding: '12px 14px', color: '#334155' }}>
-                      ₹{item.srAmount.toLocaleString('en-IN')}
-                    </td>
-                    <td style={{ padding: '12px 14px', fontWeight: 700, color: '#16A34A' }}>
-                      ₹{item.netProfit.toLocaleString('en-IN')}
+                    <td style={{ padding: '12px 14px', fontSize: '11.5px', color: '#334155', whiteSpace: 'nowrap' }}>
+                      {!isCounsellorView && mgrCard && (
+                        <div>
+                          <strong style={{ color: '#0F172A' }}>{mgrCard.name}:</strong>{' '}
+                          <span style={{ color: '#059669', fontWeight: 700 }}>₹{mgrCard.totalEarned.toLocaleString('en-IN')}</span>
+                        </div>
+                      )}
+                      {!isManagerView && couCard && (
+                        <div>
+                          <strong style={{ color: '#0F172A' }}>{couCard.name}:</strong>{' '}
+                          <span style={{ color: '#2563EB', fontWeight: 700 }}>₹{couCard.totalEarned.toLocaleString('en-IN')}</span>
+                        </div>
+                      )}
+                      {((isCounsellorView && !couCard) || (isManagerView && !mgrCard) || (isAdmin && !mgrCard && !couCard)) && (
+                        <span style={{ color: '#94A3B8' }}>—</span>
+                      )}
                     </td>
                     <td style={{ padding: '12px 14px' }}>
                       {item.status === 'received' && (
@@ -1123,7 +1457,7 @@ export function CommissionsView({
               fontFamily: 'system-ui, -apple-system, sans-serif',
             }}
           >
-            {/* Modal Header */}
+            {/* Modal Header (Image 2: Multi-Role Admission Split) */}
             <div
               style={{
                 padding: '16px 20px',
@@ -1137,9 +1471,9 @@ export function CommissionsView({
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <div
                   style={{
-                    width: '34px',
-                    height: '34px',
-                    borderRadius: '8px',
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '9px',
                     backgroundColor: '#10B981',
                     color: '#FFFFFF',
                     display: 'flex',
@@ -1147,14 +1481,14 @@ export function CommissionsView({
                     justifyContent: 'center',
                   }}
                 >
-                  <CrmIcon name="rupee" size={17} />
+                  <CrmIcon name="rupee" size={18} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
-                    Credit Staff Commission
+                  <h3 style={{ margin: 0, fontSize: '16.5px', fontWeight: 800, color: '#0F172A' }}>
+                    Set Staff Commission — Per Admission (All Schools)
                   </h3>
-                  <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
-                    Super Admin direct commission payout &amp; ledger entry
+                  <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
+                    Set once by Super Admin — auto-calculates across all school admissions
                   </div>
                 </div>
               </div>
@@ -1175,247 +1509,224 @@ export function CommissionsView({
               </button>
             </div>
 
-            <form onSubmit={handleAddCommissionSubmit} style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {/* Beneficiary Type Switcher (Pills) */}
+            <form onSubmit={handleAddCommissionSubmit} style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {/* Configure Commission per Beneficiary Role (Applies to ALL Schools' Admissions) */}
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '8px' }}>
-                  Commission Beneficiary Role <span style={{ color: '#DC2626' }}>*</span>
-                </label>
-                <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
-                  <button
-                    type="button"
-                    onClick={() => handleRoleTypeChange('counsellor')}
-                    style={{
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                      border: addBeneficiaryType === 'counsellor' ? '2px solid #2563EB' : '1px solid #CBD5E1',
-                      backgroundColor: addBeneficiaryType === 'counsellor' ? '#EFF6FF' : '#FFFFFF',
-                      color: addBeneficiaryType === 'counsellor' ? '#1D4ED8' : '#475569',
-                      fontWeight: 800,
-                      fontSize: '13px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: '4px',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                      <CrmIcon name="headphones" size={15} /> Counsellor
-                    </span>
-                    <span style={{ fontSize: '11px', fontWeight: 600, color: addBeneficiaryType === 'counsellor' ? '#2563EB' : '#94A3B8' }}>
-                      Standard: ₹5,000 / adm
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleRoleTypeChange('manager')}
-                    style={{
-                      padding: '10px 14px',
-                      borderRadius: '10px',
-                      border: addBeneficiaryType === 'manager' ? '2px solid #7C3AED' : '1px solid #CBD5E1',
-                      backgroundColor: addBeneficiaryType === 'manager' ? '#F5F3FF' : '#FFFFFF',
-                      color: addBeneficiaryType === 'manager' ? '#6D28D9' : '#475569',
-                      fontWeight: 800,
-                      fontSize: '13px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: '4px',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                      <CrmIcon name="briefcase" size={15} /> Manager
-                    </span>
-                    <span style={{ fontSize: '11px', fontWeight: 600, color: addBeneficiaryType === 'manager' ? '#7C3AED' : '#94A3B8' }}>
-                      Standard: ₹2,000 / adm
-                    </span>
-                  </button>
+                <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>
+                  Configure Per-Admission Commission Rate (All Schools) <span style={{ color: '#DC2626' }}>*</span>
                 </div>
+                <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px', marginBottom: '10px' }}>
+                  Every confirmed school admission will automatically calculate &amp; credit this commission
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {splitRows.map((row, idx) => {
+                    const isCou = row.role === 'counsellor';
+                    const roleUsers = isCou ? counsellorsList : managersList;
+                    return (
+                      <div
+                        key={row.id}
+                        style={{
+                          borderRadius: '11px',
+                          border: isCou ? '1.5px solid #60A5FA' : '1.5px solid #818CF8',
+                          background: isCou ? '#F0F7FF' : '#F5F3FF',
+                          padding: '12px 14px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+                            <span
+                              style={{
+                                width: '32px',
+                                height: '32px',
+                                borderRadius: '8px',
+                                background: isCou ? '#2563EB' : '#4F46E5',
+                                color: '#FFFFFF',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0,
+                              }}
+                            >
+                              <CrmIcon name={isCou ? 'headphones' : 'briefcase'} size={16} />
+                            </span>
+                            <div style={{ fontSize: '13px', fontWeight: 800, color: isCou ? '#1D4ED8' : '#4338CA' }}>
+                              {isCou ? 'Counsellor (Per Admission)' : 'Manager (Per Admission)'}
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            {idx >= 2 && (
+                              <select
+                                className="form-control"
+                                value={row.role}
+                                onChange={(e) => {
+                                  const nextR = e.target.value as 'counsellor' | 'manager';
+                                  const list = nextR === 'counsellor' ? counsellorsList : managersList;
+                                  setSplitRows((prev) =>
+                                    prev.map((item) =>
+                                      item.id === row.id
+                                        ? {
+                                            ...item,
+                                            role: nextR,
+                                            userId: list[0]?.id || '',
+                                            staffName: list[0]?.fullName || list[0]?.name || '',
+                                            amount: nextR === 'counsellor' ? '5000' : '2000',
+                                          }
+                                        : item
+                                    )
+                                  );
+                                }}
+                                style={{ fontSize: '11px', padding: '3px 8px', width: 'auto', borderRadius: '6px' }}
+                              >
+                                <option value="counsellor">Counsellor</option>
+                                <option value="manager">Manager</option>
+                              </select>
+                            )}
+                            {splitRows.length > 1 && (
+                              <button
+                                type="button"
+                                title="Remove role"
+                                onClick={() => setSplitRows((prev) => prev.filter((item) => item.id !== row.id))}
+                                style={{
+                                  border: 'none',
+                                  background: 'rgba(15,23,42,0.08)',
+                                  color: '#475569',
+                                  width: '22px',
+                                  height: '22px',
+                                  borderRadius: '6px',
+                                  cursor: 'pointer',
+                                  fontWeight: 800,
+                                  lineHeight: 1,
+                                }}
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.8fr) minmax(0, 1fr)', gap: '10px', alignItems: 'end' }}>
+                          <div>
+                            {roleUsers.length > 0 ? (
+                              <select
+                                className="form-control"
+                                value={row.userId}
+                                onChange={(e) => {
+                                  const u = (users || []).find((x: any) => x.id === e.target.value);
+                                  setSplitRows((prev) =>
+                                    prev.map((item) =>
+                                      item.id === row.id
+                                        ? { ...item, userId: e.target.value, staffName: u?.fullName || u?.name || '' }
+                                        : item
+                                    )
+                                  );
+                                }}
+                                style={{ width: '100%', fontSize: '12.5px', padding: '8px 10px', borderRadius: '8px', background: '#FFFFFF' }}
+                              >
+                                {roleUsers.map((u: any) => (
+                                  <option key={u.id} value={u.id}>
+                                    {u.fullName || u.name} ({u.role || 'Staff'}) {u.email ? `— ${u.email}` : ''}
+                                  </option>
+                                ))}
+                                <option value="">-- Other / Manual Name --</option>
+                              </select>
+                            ) : (
+                              <input
+                                type="text"
+                                className="form-control"
+                                placeholder={`Enter ${row.role} name...`}
+                                value={row.staffName}
+                                onChange={(e) =>
+                                  setSplitRows((prev) =>
+                                    prev.map((item) => (item.id === row.id ? { ...item, staffName: e.target.value } : item))
+                                  )
+                                }
+                                style={{ width: '100%', fontSize: '12.5px', padding: '8px 10px', borderRadius: '8px', background: '#FFFFFF' }}
+                              />
+                            )}
+                            {!row.userId && roleUsers.length > 0 && (
+                              <input
+                                type="text"
+                                className="form-control"
+                                placeholder={`Enter ${row.role} name...`}
+                                value={row.staffName}
+                                onChange={(e) =>
+                                  setSplitRows((prev) =>
+                                    prev.map((item) => (item.id === row.id ? { ...item, staffName: e.target.value } : item))
+                                  )
+                                }
+                                style={{ width: '100%', fontSize: '12px', padding: '7px 10px', borderRadius: '8px', marginTop: '6px', background: '#FFFFFF' }}
+                              />
+                            )}
+                          </div>
+
+                          <div>
+                            <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
+                              Commission Amount (₹)
+                            </label>
+                            <div style={{ position: 'relative' }}>
+                              <span style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', fontWeight: 800, color: '#64748B', fontSize: '13.5px' }}>
+                                ₹
+                              </span>
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                className="form-control"
+                                value={row.amount}
+                                onChange={(e) =>
+                                  setSplitRows((prev) =>
+                                    prev.map((item) => (item.id === row.id ? { ...item, amount: e.target.value } : item))
+                                  )
+                                }
+                                style={{ width: '100%', fontSize: '14px', fontWeight: 800, padding: '8px 10px 8px 26px', borderRadius: '8px', background: '#FFFFFF' }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
+                          <span style={{ fontSize: '11px', fontWeight: 700, color: isCou ? '#1D4ED8' : '#4F46E5' }}>
+                            Active Beneficiary ({isCou ? 'Counsellor' : 'Manager'})
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Add Additional Role / Beneficiary Dashed Button */}
+                <button
+                  type="button"
+                  onClick={handleAddSplitRow}
+                  style={{
+                    marginTop: '10px',
+                    width: '100%',
+                    padding: '9px 12px',
+                    borderRadius: '9px',
+                    border: '1.5px dashed #CBD5E1',
+                    background: '#FFFFFF',
+                    color: '#2563EB',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  + Add Additional Role / Beneficiary
+                </button>
               </div>
 
-              {/* Staff Member Select */}
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                  Select {addBeneficiaryType === 'counsellor' ? 'Counsellor' : 'Manager'} Staff <span style={{ color: '#DC2626' }}>*</span>
-                </label>
-                {(addBeneficiaryType === 'counsellor' ? counsellorsList : managersList).length > 0 ? (
-                  <select
-                    className="form-control"
-                    value={addBeneficiaryId}
-                    onChange={(e) => {
-                      setAddBeneficiaryId(e.target.value);
-                      const u = (users || []).find((x: any) => x.id === e.target.value);
-                      if (u) setAddManualName(u.name || '');
-                    }}
-                    style={{ width: '100%', fontSize: '13px', padding: '9px 12px', borderRadius: '8px' }}
-                  >
-                    {(addBeneficiaryType === 'counsellor' ? counsellorsList : managersList).map((u: any) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name} ({u.role || 'Staff'}) {u.email ? `— ${u.email}` : ''}
-                      </option>
-                    ))}
-                    <option value="">-- Other / Manual Name --</option>
-                  </select>
-                ) : (
-                  <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '6px' }}>
-                    No registered {addBeneficiaryType} found in user directory. Enter staff name below:
-                  </div>
-                )}
-
-                {(!addBeneficiaryId || (addBeneficiaryType === 'counsellor' ? counsellorsList : managersList).length === 0) && (
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder={`Enter ${addBeneficiaryType} name...`}
-                    value={addManualName}
-                    onChange={(e) => setAddManualName(e.target.value)}
-                    style={{ width: '100%', fontSize: '13px', padding: '9px 12px', borderRadius: '8px', marginTop: '6px' }}
-                  />
-                )}
-              </div>
-
-              {/* Amount with Quick Chips */}
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                  Commission Amount (₹) <span style={{ color: '#DC2626' }}>*</span>
-                </label>
-                <div style={{ position: 'relative' }}>
-                  <span
-                    style={{
-                      position: 'absolute',
-                      left: '12px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      fontWeight: 800,
-                      color: '#64748B',
-                      fontSize: '15px',
-                    }}
-                  >
-                    ₹
-                  </span>
-                  <input
-                    type="number"
-                    min="1"
-                    step="any"
-                    required
-                    className="form-control"
-                    value={addAmount}
-                    onChange={(e) => setAddAmount(e.target.value)}
-                    style={{
-                      width: '100%',
-                      fontSize: '15px',
-                      fontWeight: 800,
-                      padding: '9px 12px 9px 30px',
-                      borderRadius: '8px',
-                      color: '#0F172A',
-                    }}
-                  />
-                </div>
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px' }}>
-                  {['2000', '5000', '7000', '10000'].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setAddAmount(preset)}
-                      style={{
-                        padding: '4px 10px',
-                        borderRadius: '6px',
-                        border: addAmount === preset ? '1px solid #2563EB' : '1px solid #E2E8F0',
-                        backgroundColor: addAmount === preset ? '#EFF6FF' : '#F8FAFC',
-                        color: addAmount === preset ? '#1D4ED8' : '#475569',
-                        fontSize: '11.5px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      ₹{Number(preset).toLocaleString('en-IN')} {preset === '5000' ? '(Counsellor Std)' : preset === '2000' ? '(Manager Std)' : ''}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Grid: Student Name & School Name */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                    Student / Candidate Name (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder="e.g. Rahul Verma"
-                    value={addStudentName}
-                    onChange={(e) => setAddStudentName(e.target.value)}
-                    style={{ width: '100%', fontSize: '12.5px', padding: '8px 12px', borderRadius: '8px' }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                    School / Institution (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    list="schools-list-datalist"
-                    className="form-control"
-                    placeholder="e.g. GD Goenka School"
-                    value={addSchoolName}
-                    onChange={(e) => setAddSchoolName(e.target.value)}
-                    style={{ width: '100%', fontSize: '12.5px', padding: '8px 12px', borderRadius: '8px' }}
-                  />
-                  <datalist id="schools-list-datalist">
-                    {(schools || []).map((s: any) => (
-                      <option key={s.id || s.name} value={s.name} />
-                    ))}
-                  </datalist>
-                </div>
-              </div>
-
-              {/* Status & Notes */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                    Initial Status <span style={{ color: '#DC2626' }}>*</span>
-                  </label>
-                  <select
-                    className="form-control"
-                    value={addStatus}
-                    onChange={(e) => setAddStatus(e.target.value as any)}
-                    style={{ width: '100%', fontSize: '12.5px', padding: '8px 12px', borderRadius: '8px' }}
-                  >
-                    <option value="received">Received (Ready for Payout)</option>
-                    <option value="paid_out">Paid Out (Already Disbursed)</option>
-                    <option value="pending">Pending (Awaiting School Receipt)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                    Notes / Remarks
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder="e.g. Direct Super Admin incentive bonus"
-                    value={addNotes}
-                    onChange={(e) => setAddNotes(e.target.value)}
-                    style={{ width: '100%', fontSize: '12.5px', padding: '8px 12px', borderRadius: '8px' }}
-                  />
-                </div>
-              </div>
-
-              {/* Info summary card */}
+              {/* Green Live Confirmation Banner */}
               <div
                 style={{
                   backgroundColor: '#F0FDF4',
                   border: '1px solid #BBF7D0',
                   borderRadius: '10px',
-                  padding: '12px 14px',
+                  padding: '11px 14px',
                   fontSize: '12px',
                   color: '#166534',
                   display: 'flex',
@@ -1425,14 +1736,14 @@ export function CommissionsView({
               >
                 <CrmIcon name="check-circle" size={16} />
                 <div>
-                  Crediting <strong>₹{Number(addAmount || 0).toLocaleString('en-IN')}</strong> to{' '}
-                  <strong>{addBeneficiaryType.toUpperCase()}</strong> ({addManualName || 'Staff'}) as{' '}
-                  <span style={{ textTransform: 'uppercase', fontWeight: 700 }}>{addStatus}</span>.
+                  Per-Admission Commission (All Schools): Counsellor ={' '}
+                  <strong>₹{splitTotals.counsellorTotal.toLocaleString('en-IN')}/adm</strong> • Manager ={' '}
+                  <strong>₹{splitTotals.managerTotal.toLocaleString('en-IN')}/adm</strong> (auto-multiplies by total admissions for each staff).
                 </div>
               </div>
 
               {/* Footer Buttons */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '4px' }}>
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
@@ -1441,7 +1752,7 @@ export function CommissionsView({
                     color: '#475569',
                     border: '1px solid #CBD5E1',
                     borderRadius: '8px',
-                    padding: '8px 16px',
+                    padding: '9px 18px',
                     fontSize: '12.5px',
                     fontWeight: 700,
                     cursor: 'pointer',
@@ -1451,24 +1762,23 @@ export function CommissionsView({
                 </button>
                 <button
                   type="submit"
-                  disabled={addBusy}
+                  disabled={addBusy || splitTotals.grandTotal <= 0}
                   style={{
-                    backgroundColor: '#10B981',
+                    backgroundColor: '#1E3A8A',
                     color: '#FFFFFF',
                     border: 'none',
                     borderRadius: '8px',
-                    padding: '8px 20px',
+                    padding: '9px 20px',
                     fontSize: '12.5px',
                     fontWeight: 800,
-                    cursor: addBusy ? 'not-allowed' : 'pointer',
-                    display: 'flex',
+                    cursor: addBusy || splitTotals.grandTotal <= 0 ? 'not-allowed' : 'pointer',
+                    opacity: addBusy || splitTotals.grandTotal <= 0 ? 0.6 : 1,
+                    display: 'inline-flex',
                     alignItems: 'center',
                     gap: '6px',
-                    boxShadow: '0 2px 8px rgba(16, 185, 129, 0.4)',
                   }}
                 >
-                  <CrmIcon name="check" size={15} />
-                  {addBusy ? 'Crediting...' : 'Credit Commission'}
+                  {addBusy ? 'Saving Rates...' : 'Save Commission Rates'}
                 </button>
               </div>
             </form>

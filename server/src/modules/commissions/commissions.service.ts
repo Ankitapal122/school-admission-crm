@@ -46,6 +46,137 @@ export class CommissionsService {
     };
   }
 
+  async getPerAdmissionRates() {
+    const row = await this.prisma.systemSetting.findUnique({
+      where: { key: 'commission_per_admission_rates' },
+    });
+    const val = (row?.value as any) || {};
+    const config = {
+      counsellorRate: Number(val.counsellorRate ?? 5000),
+      managerRate: Number(val.managerRate ?? 2000),
+      staffRates: (val.staffRates && typeof val.staffRates === 'object' ? val.staffRates : {}) as Record<
+        string,
+        { role: 'counsellor' | 'manager'; name: string; rate: number }
+      >,
+      updatedAt: val.updatedAt || null,
+      updatedBy: val.updatedBy || null,
+    };
+    return apiEnvelope(config, undefined, { rates: config });
+  }
+
+  async savePerAdmissionRates(dto: any, user: any) {
+    const rawSplits: Array<{
+      role?: string;
+      userId?: string;
+      staffName?: string;
+      amount?: number;
+    }> = Array.isArray(dto.splits) ? dto.splits : [];
+
+    const existingRow = await this.prisma.systemSetting.findUnique({
+      where: { key: 'commission_per_admission_rates' },
+    });
+    const prev = (existingRow?.value as any) || {};
+    let counsellorRate = Number(dto.counsellorRate ?? prev.counsellorRate ?? 5000);
+    let managerRate = Number(dto.managerRate ?? prev.managerRate ?? 2000);
+    const staffRates: Record<string, { role: 'counsellor' | 'manager'; name: string; rate: number }> = {
+      ...(prev.staffRates && typeof prev.staffRates === 'object' ? prev.staffRates : {}),
+    };
+
+    for (const sp of rawSplits) {
+      const rate = Math.max(0, Number(sp.amount ?? 0));
+      const isMgr = String(sp.role || 'counsellor').toLowerCase().includes('manager');
+      const roleKey: 'counsellor' | 'manager' = isMgr ? 'manager' : 'counsellor';
+      if (isMgr) managerRate = rate;
+      else counsellorRate = rate;
+      if (sp.userId && sp.userId !== 'ALL_COUNSELLORS' && sp.userId !== 'ALL_MANAGERS') {
+        staffRates[sp.userId] = {
+          role: roleKey,
+          name: String(sp.staffName || (isMgr ? 'Manager' : 'Counsellor')).trim(),
+          rate,
+        };
+      }
+    }
+
+    const payload = {
+      counsellorRate,
+      managerRate,
+      staffRates,
+      updatedAt: new Date().toISOString(),
+      updatedBy: user?.fullName || 'Super Admin',
+    };
+
+    await this.prisma.systemSetting.upsert({
+      where: { key: 'commission_per_admission_rates' },
+      update: { value: payload as any },
+      create: { key: 'commission_per_admission_rates', value: payload as any },
+    });
+
+    // Recalculate existing active (non-reversed, non-paid-out) commission ledger rows so totals update immediately across all admissions
+    const openRows = await this.prisma.commission.findMany({
+      where: {
+        deletedAt: null,
+        status: { in: [CommissionStatus.pending, CommissionStatus.received] },
+      },
+      include: {
+        admission: {
+          include: {
+            counsellor: { select: { id: true, fullName: true } },
+            manager: { select: { id: true, fullName: true } },
+          },
+        },
+      },
+    });
+
+    for (const c of openRows) {
+      const cId = c.admission?.counsellorId || c.beneficiaryId || '';
+      const mId = c.admission?.managerId || '';
+      const newJr =
+        Number(c.jrAmount || 0) > 0 || c.jrName
+          ? (cId && staffRates[cId]?.role === 'counsellor' ? staffRates[cId].rate : counsellorRate)
+          : 0;
+      const newSr =
+        Number(c.srAmount || 0) > 0 || c.srName
+          ? (mId && staffRates[mId]?.role === 'manager' ? staffRates[mId].rate : managerRate)
+          : 0;
+      const newTotal = newJr + newSr;
+      if (newTotal > 0) {
+        await this.prisma.commission
+          .update({
+            where: { id: c.id },
+            data: {
+              jrAmount: newJr,
+              srAmount: newSr,
+              amount: newTotal,
+              originalAmount: newTotal,
+            },
+          })
+          .catch(() => {});
+      }
+    }
+
+    await this.prisma.auditLog
+      .create({
+        data: {
+          userId: user?.id || null,
+          userName: user?.fullName || 'Super Admin',
+          userRole: user?.role || 'super_admin',
+          action: 'UPDATE',
+          module: 'commission',
+          entity: 'SystemSetting',
+          entityId: 'commission_per_admission_rates',
+          details: payload,
+          isSpecialFlag: true,
+        },
+      })
+      .catch(() => {});
+
+    return apiEnvelope(
+      payload,
+      `Commission rates saved! Counsellor: ₹${counsellorRate.toLocaleString('en-IN')}/adm • Manager: ₹${managerRate.toLocaleString('en-IN')}/adm (applies to all schools)`,
+      { rates: payload },
+    );
+  }
+
   formatCommission(c: any) {
     const schoolName =
       c.schoolName || c.school?.name || c.admission?.school?.name || 'Partner School';
@@ -172,22 +303,33 @@ export class CommissionsService {
       admission.school?.srCommission || rule?.managerShare || 7000,
     );
 
-    // Strict Business Split as requested:
-    // Counsellor: 10% of total fee
-    // Manager: 15% of total fee
-    // Admin: 20% of total fee
-    // Remaining (55%) stays with School
-    const jrAmount = Math.round((agreedFeeBase * 10) / 100);
-    const srAmount = Math.round((agreedFeeBase * 15) / 100);
-    const netProfit = Math.round((agreedFeeBase * 20) / 100);
-    const companyAmount = jrAmount + srAmount + netProfit; // 45% Agency Commission Total
+    // Use Admin's configured flat per-admission commission rates (applies across ALL schools)
+    const rateRow = await db.systemSetting.findUnique({
+      where: { key: 'commission_per_admission_rates' },
+    });
+    const rateCfg = (rateRow?.value as any) || {};
+    const staffRatesMap = rateCfg.staffRates || {};
+    const defaultCounsellorRate = Number(rateCfg.counsellorRate ?? 5000);
+    const defaultManagerRate = Number(rateCfg.managerRate ?? 2000);
 
-    const jrName = admission.counsellor?.fullName || 'Jr. Counsellor';
     const srManager =
       admission.manager ||
       admission.counsellor?.manager ||
       admission.counsellor?.team?.manager ||
       null;
+
+    const jrAmount =
+      admission.counsellorId && staffRatesMap[admission.counsellorId]?.rate !== undefined
+        ? Number(staffRatesMap[admission.counsellorId].rate)
+        : defaultCounsellorRate;
+    const srAmount =
+      srManager?.id && staffRatesMap[srManager.id]?.rate !== undefined
+        ? Number(staffRatesMap[srManager.id].rate)
+        : defaultManagerRate;
+    const netProfit = 0;
+    const companyAmount = jrAmount + srAmount;
+
+    const jrName = admission.counsellor?.fullName || 'Jr. Counsellor';
     const srName = srManager?.fullName || 'Senior Manager';
     const commissionCode = await this.nextCommissionCode(db);
 
@@ -332,7 +474,28 @@ export class CommissionsService {
       },
     });
 
-    const formatted = rawCommissions.map((c) => this.formatCommission(c));
+    const formatted = rawCommissions.map((c) => {
+      const f = this.formatCommission(c);
+      if (scope.isManager) {
+        return {
+          ...f,
+          jrAmount: 0,
+          jrName: null,
+          counsellorName: '',
+          companyAmount: Number(f.srAmount || 0),
+        };
+      }
+      if (scope.isJr) {
+        return {
+          ...f,
+          srAmount: 0,
+          srName: null,
+          managerName: '',
+          companyAmount: Number(f.jrAmount || 0),
+        };
+      }
+      return f;
+    });
     const positiveRows = formatted.filter((c) => c.parentCommissionId == null);
 
     const totalGenerated = positiveRows
@@ -1012,47 +1175,105 @@ export class CommissionsService {
   }
 
   async addManualCommission(dto: any, user: any) {
-    const targetUserId = dto.beneficiaryId || dto.beneficiaryUserId;
-    let staff: any = null;
-    if (targetUserId) {
-      staff = await this.prisma.user.findUnique({
-        where: { id: targetUserId },
-        include: { team: true },
-      });
+    const rawSplits: Array<{
+      role?: string;
+      userId?: string;
+      staffName?: string;
+      amount?: number;
+    }> = Array.isArray(dto.splits)
+      ? dto.splits.filter((s: any) => Number(s?.amount || 0) > 0)
+      : [];
+
+    const isMultiSplit = rawSplits.length > 0;
+    const allUsers = await this.prisma.user.findMany({ include: { team: true } });
+
+    const resolveStaffUser = (userId?: string, name?: string, roleHint?: string) => {
+      if (userId) {
+        const byId = allUsers.find((u) => u.id === userId);
+        if (byId) return byId;
+      }
+      if (name) {
+        const q = String(name).trim().toLowerCase();
+        const byName = allUsers.find(
+          (u) =>
+            String(u.fullName || '').toLowerCase().includes(q) ||
+            String(u.email || '').toLowerCase().includes(q),
+        );
+        if (byName) return byName;
+      }
+      const isMgrHint = String(roleHint || '').toLowerCase().includes('manager');
+      return (
+        allUsers.find((u) =>
+          isMgrHint
+            ? String(u.role).toLowerCase().includes('manager')
+            : String(u.role).toLowerCase().includes('counsellor'),
+        ) || allUsers[0]
+      );
+    };
+
+    let jrAmount = 0;
+    let srAmount = 0;
+    const jrNames: string[] = [];
+    const srNames: string[] = [];
+    let primaryStaff: any = null;
+    let totalAmount = 0;
+    let finalStaffName = '';
+    let isManagerPrimary = false;
+
+    if (isMultiSplit) {
+      for (const sp of rawSplits) {
+        const amt = Number(sp.amount || 0);
+        if (amt <= 0) continue;
+        const rLow = String(sp.role || 'counsellor').toLowerCase();
+        const isMgr = rLow.includes('manager');
+        const resolved = resolveStaffUser(sp.userId, sp.staffName, rLow);
+        if (!primaryStaff && resolved) {
+          primaryStaff = resolved;
+          isManagerPrimary = isMgr;
+        }
+        const label = String(sp.staffName || resolved?.fullName || (isMgr ? 'Manager' : 'Counsellor')).trim();
+        if (isMgr) {
+          srAmount += amt;
+          if (label && !srNames.includes(label)) srNames.push(label);
+        } else {
+          jrAmount += amt;
+          if (label && !jrNames.includes(label)) jrNames.push(label);
+        }
+      }
+      totalAmount = jrAmount + srAmount;
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Total commission amount must be greater than zero.');
+      }
+      if (!primaryStaff) primaryStaff = allUsers[0];
+      finalStaffName = [...jrNames, ...srNames].join(' & ') || primaryStaff?.fullName || 'Staff';
+    } else {
+      const targetUserId = dto.beneficiaryId || dto.beneficiaryUserId;
+      primaryStaff = resolveStaffUser(
+        targetUserId,
+        dto.beneficiaryName || dto.staffName,
+        dto.role || dto.beneficiaryType,
+      );
+      totalAmount = Number(dto.amount || 0);
+      if (totalAmount <= 0) {
+        throw new BadRequestException('Commission amount must be greater than zero.');
+      }
+      const beneficiaryType = String(dto.role || dto.beneficiaryType || 'counsellor').toLowerCase();
+      isManagerPrimary =
+        beneficiaryType === 'manager' || String(primaryStaff?.role || '').toLowerCase().includes('manager');
+      finalStaffName = dto.beneficiaryName || primaryStaff?.fullName || 'Staff';
+      jrAmount = isManagerPrimary ? 0 : totalAmount;
+      srAmount = isManagerPrimary ? totalAmount : 0;
+      if (jrAmount > 0) jrNames.push(finalStaffName);
+      if (srAmount > 0) srNames.push(finalStaffName);
     }
-    if (!staff && (dto.beneficiaryName || dto.staffName)) {
-      const searchName = String(dto.beneficiaryName || dto.staffName).trim();
-      staff = await this.prisma.user.findFirst({
-        where: {
-          OR: [
-            { fullName: { contains: searchName, mode: 'insensitive' } },
-            { email: { contains: searchName, mode: 'insensitive' } },
-          ],
-        },
-        include: { team: true },
-      });
-    }
-    if (!staff) {
-      const isMgr = String(dto.role || dto.beneficiaryType || '').toLowerCase().includes('manager');
-      const usersList = await this.prisma.user.findMany({ include: { team: true } });
-      staff = usersList.find((u) =>
-        isMgr
-          ? String(u.role).toLowerCase().includes('manager')
-          : String(u.role).toLowerCase().includes('counsellor')
-      ) || usersList[0];
-    }
-    if (!staff) {
+
+    if (!primaryStaff) {
       throw new BadRequestException('No staff user available in the system.');
     }
 
-    const amount = Number(dto.amount || 0);
-    if (amount <= 0) {
-      throw new BadRequestException('Commission amount must be greater than zero.');
-    }
-
-    const beneficiaryType = String(dto.role || dto.beneficiaryType || 'counsellor').toLowerCase();
-    const isManager = beneficiaryType === 'manager' || String(staff.role).toLowerCase().includes('manager');
-    const finalStaffName = dto.beneficiaryName || staff.fullName;
+    const staff = primaryStaff;
+    const amount = totalAmount;
+    const isManager = isManagerPrimary;
 
     // Find or create an admission link
     let admission: any = null;
@@ -1110,10 +1331,14 @@ export class CommissionsService {
       approvedById = user?.id || null;
     }
 
-    const jrAmount = isManager ? 0 : amount;
-    const jrName = isManager ? null : finalStaffName;
-    const srAmount = isManager ? amount : 0;
-    const srName = isManager ? finalStaffName : null;
+    const jrName = jrNames.length > 0 ? jrNames.join(', ') : null;
+    const srName = srNames.length > 0 ? srNames.join(', ') : null;
+    const resolvedBeneficiaryType =
+      jrAmount > 0 && srAmount > 0
+        ? 'MULTI_ROLE_SPLIT'
+        : srAmount > 0
+          ? 'MANAGER_MANUAL'
+          : 'COUNSELLOR_MANUAL';
 
     const created = await this.prisma.commission.create({
       data: {
@@ -1126,7 +1351,7 @@ export class CommissionsService {
         parentName: dto.parentName || admission.parentName || 'Parent',
         beneficiaryId: staff.id,
         beneficiaryName: finalStaffName,
-        beneficiaryType: isManager ? 'MANAGER_MANUAL' : 'COUNSELLOR_MANUAL',
+        beneficiaryType: resolvedBeneficiaryType,
         beneficiaryRole: staff.role,
         teamId: staff.teamId || admission.teamId || null,
         originalAmount: amount,
@@ -1164,8 +1389,13 @@ export class CommissionsService {
         entityId: created.id,
         details: {
           manual: true,
-          beneficiary: staff.fullName,
-          beneficiaryType: isManager ? 'Manager' : 'Counsellor',
+          multiRoleSplit: isMultiSplit,
+          beneficiary: finalStaffName,
+          beneficiaryType: resolvedBeneficiaryType,
+          jrAmount,
+          jrName,
+          srAmount,
+          srName,
           amount,
           status,
           code,
@@ -1178,7 +1408,7 @@ export class CommissionsService {
     const formatted = this.formatCommission(created);
     return apiEnvelope(
       formatted,
-      `Commission of ₹${amount.toLocaleString('en-IN')} added for ${staff.fullName} (${isManager ? 'Manager' : 'Counsellor'})`,
+      `Commission of ₹${amount.toLocaleString('en-IN')} added for ${finalStaffName}`,
       {
         commission: formatted,
       },

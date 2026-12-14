@@ -223,14 +223,21 @@ export default function PwaInstallPrompt() {
         </div>
       )}
 
-      {/* 2. Direct 1-Click App Download & Install Popup (NO 2nd instruction page) */}
+      {/* 2. Direct 1-Click App Download & Install Popup with Not Now Option (Image 3) */}
       {showDownloadCardModal && (
         <div
+          onClick={() => {
+            if (installState === 'idle') {
+              setShowDownloadCardModal(false);
+              const cleanUrl = window.location.origin + window.location.pathname;
+              window.history.replaceState({}, document.title, cleanUrl);
+            }
+          }}
           style={{
             position: 'fixed',
             inset: 0,
             zIndex: 999999,
-            background: 'rgba(15, 23, 42, 0.78)',
+            background: 'rgba(15, 23, 42, 0.72)',
             backdropFilter: 'blur(6px)',
             display: 'flex',
             alignItems: 'center',
@@ -322,40 +329,65 @@ export default function PwaInstallPrompt() {
               </div>
             )}
 
-            {/* 1-Tap Install App Button */}
-            <button
-              type="button"
-              disabled={installState !== 'idle'}
-              onClick={handleDirectInstall}
-              style={{
-                width: '100%',
-                background:
-                  installState === 'installed'
-                    ? 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)'
-                    : 'linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%)',
-                color: '#FFFFFF',
-                border: 'none',
-                padding: '14px 18px',
-                borderRadius: '12px',
-                fontSize: '15px',
-                fontWeight: 800,
-                cursor: installState === 'idle' ? 'pointer' : 'default',
-                boxShadow: '0 8px 20px -4px rgba(37, 99, 235, 0.45)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-              }}
-            >
-              <CrmIcon name={installState === 'installed' ? 'check-circle' : 'smartphone'} size={18} />
-              <span>
-                {installState === 'installed'
-                  ? 'App Installed — Opening Login...'
-                  : installState === 'installing'
-                  ? `Downloading App (${installProgress}%)...`
-                  : 'Install App'}
-              </span>
-            </button>
+            {/* Side-by-Side Not Now + Install App Buttons (Exact Image 3 Layout) */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '4px' }}>
+              <button
+                type="button"
+                disabled={installState === 'installing'}
+                onClick={() => {
+                  setShowDownloadCardModal(false);
+                  const cleanUrl = window.location.origin + window.location.pathname;
+                  window.history.replaceState({}, document.title, cleanUrl);
+                }}
+                style={{
+                  width: '100%',
+                  background: '#FFFFFF',
+                  color: '#1E293B',
+                  border: '1.5px solid #CBD5E1',
+                  padding: '12px 14px',
+                  borderRadius: '12px',
+                  fontSize: '14px',
+                  fontWeight: 700,
+                  cursor: installState === 'installing' ? 'not-allowed' : 'pointer',
+                  opacity: installState === 'installing' ? 0.6 : 1,
+                }}
+              >
+                Not Now
+              </button>
+              <button
+                type="button"
+                disabled={installState !== 'idle'}
+                onClick={handleDirectInstall}
+                style={{
+                  width: '100%',
+                  background:
+                    installState === 'installed'
+                      ? 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)'
+                      : 'linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%)',
+                  color: '#FFFFFF',
+                  border: 'none',
+                  padding: '12px 14px',
+                  borderRadius: '12px',
+                  fontSize: '14px',
+                  fontWeight: 800,
+                  cursor: installState === 'idle' ? 'pointer' : 'default',
+                  boxShadow: '0 8px 20px -4px rgba(37, 99, 235, 0.4)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '7px',
+                }}
+              >
+                <CrmIcon name={installState === 'installed' ? 'check-circle' : 'smartphone'} size={16} />
+                <span>
+                  {installState === 'installed'
+                    ? 'Installed!'
+                    : installState === 'installing'
+                    ? `${installProgress}%...`
+                    : 'Install App'}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       )}
