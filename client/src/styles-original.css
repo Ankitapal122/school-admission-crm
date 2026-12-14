@@ -2514,11 +2514,31 @@ textarea.form-control {
 
   .dash-kpi-grid-4,
   .dash-kpi-grid-5 {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
   }
 
   .dash-kpi-grid-5 > .dash-kpi-card:last-child {
-    grid-column: auto;
+    grid-column: 1 / -1;
+  }
+
+  .dash-kpi-card {
+    padding: 10px 9px !important;
+    gap: 8px !important;
+  }
+
+  .dash-kpi-icon {
+    width: 32px !important;
+    height: 32px !important;
+    border-radius: 9px !important;
+  }
+
+  .dash-kpi-value {
+    font-size: 16px !important;
+  }
+
+  .dash-kpi-label {
+    font-size: 10px !important;
   }
 }
 
@@ -2744,6 +2764,34 @@ textarea.form-control {
    FULL-CRM MOBILE RESPONSIVENESS (All Views, Modals, Tables, Toolbars)
    ========================================================================== */
 @media (max-width: 768px) {
+  /* Manager Dashboard Quick-Access 8 Buttons: compact 2-column grid like Desktop */
+  .dash-mgr-quick-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 7px !important;
+  }
+
+  .dash-mgr-quick-bar > button {
+    padding: 8px 9px !important;
+    font-size: 11px !important;
+    border-radius: 10px !important;
+    gap: 4px !important;
+  }
+
+  .dash-mgr-quick-bar > button > span:first-child {
+    gap: 5px !important;
+  }
+
+  .dash-mgr-quick-bar > button > span:last-child {
+    padding: 2px 5px !important;
+    font-size: 9.5px !important;
+  }
+
+  /* Manager Live Operations Mini-Stats: compact 4-col / 3-col strip like Desktop */
+  .dash-live-ops-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+
   /* Prevent ANY flex/grid child or input across the CRM from causing page overflow */
   .app-layout,
   .main-content,

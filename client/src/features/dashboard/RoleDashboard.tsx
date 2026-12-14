@@ -2194,6 +2194,7 @@ export default function RoleDashboard({
 
           {/* Manager 8 Main Tabs Quick-Access Bar (Phase 2 Specification) */}
           <div
+            className="dash-mgr-quick-bar"
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 215px), 1fr))',
@@ -2541,7 +2542,7 @@ export default function RoleDashboard({
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(118px, 1fr))', gap: '8px', marginBottom: '16px' }}>
+            <div className="dash-live-ops-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(118px, 1fr))', gap: '8px', marginBottom: '16px' }}>
               {[
                 { label: 'New Today', value: srData?.newLeadsToday ?? 0, color: '#2563EB' },
                 { label: 'Pending Verify', value: srData?.pendingVerification ?? pendingVerifyCount, color: '#D97706' },
