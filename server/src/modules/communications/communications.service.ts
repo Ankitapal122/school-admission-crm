@@ -893,7 +893,11 @@ export class CommunicationsService {
     const parentWhom = body.parentWhom || body.parent_whom || 'Father';
     const parentName = body.parentName || body.parent_name || lead.parentName || lead.fatherName || lead.motherName || 'Parent';
 
-    const isFollowUpOutcome = outcome === 'callback_later' || outcome === 'busy';
+    const isFollowUpOutcome =
+      outcome === 'callback_later' ||
+      outcome === 'busy' ||
+      Boolean(body.next_follow_up_at || body.nextFollowUpAt);
+    const shouldClearFollowUp = Boolean(body.clearFollowUp || body.clear_follow_up) && !isFollowUpOutcome;
     const nextFollowUpDate = body.next_follow_up_at || body.nextFollowUpAt
       ? new Date(body.next_follow_up_at || body.nextFollowUpAt)
       : isFollowUpOutcome
@@ -911,7 +915,11 @@ export class CommunicationsService {
         ...(preferredLocation ? { preferredLocation } : {}),
         ...(budgetMax ? { budgetMax, annualBudget: `₹${(budgetMax / 100000).toFixed(1)} Lakhs` } : {}),
         ...(body.recording_consent ? { dpdpConsent: true, dpdpConsentAt: now } : {}),
-        ...(nextFollowUpDate ? { nextFollowUpAt: nextFollowUpDate } : {}),
+        ...(nextFollowUpDate
+          ? { nextFollowUpAt: nextFollowUpDate }
+          : shouldClearFollowUp
+            ? { nextFollowUpAt: null }
+            : {}),
         ...(isFollowUpOutcome
           ? { status: 'contacted' }
           : (lead.status === 'new' || lead.status === 'NEW_LEAD') && durationSec >= 30
