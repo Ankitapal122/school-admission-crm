@@ -302,6 +302,7 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
 
       {/* 5 KPI Summary Cards */}
       <div
+        className="todays-call-kpi-grid"
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))',
@@ -409,6 +410,7 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
 
         {/* Filters Row */}
         <div
+          className="todays-call-filters"
           style={{
             display: 'flex',
             justifyContent: 'space-between',
@@ -421,7 +423,7 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
         >
           <input
             type="text"
-            className="form-control"
+            className="form-control todays-call-search"
             style={{ maxWidth: '300px', fontSize: '13px' }}
             placeholder="Search student, parent, mobile number..."
             value={searchTerm}

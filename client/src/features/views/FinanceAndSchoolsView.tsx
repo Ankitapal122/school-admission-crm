@@ -4597,6 +4597,7 @@ export function SchoolsView({
             onClick={() => setDossierSchool(null)}
           >
             <div
+              className="school-dossier-modal"
               onClick={(e) => e.stopPropagation()}
               style={{
                 maxWidth: '1220px',
@@ -4614,6 +4615,7 @@ export function SchoolsView({
             >
               {/* ==================== HEADER ==================== */}
               <div
+                className="school-dossier-header"
                 style={{
                   padding: '14px 22px',
                   borderBottom: '1px solid #E2E8F0',
@@ -4852,7 +4854,7 @@ export function SchoolsView({
                 ) : (
                   <>
                     {/* ==================== 4 PASTEL KPI CARDS WITH SPARKLINES ==================== */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '12px', marginBottom: '14px' }}>
+                    <div className="school-dossier-kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '12px', marginBottom: '14px' }}>
                       {/* Card 1: Leads Sent */}
                       <div style={{ background: 'linear-gradient(135deg, #EFF6FF 0%, #F5F9FF 100%)', border: '1px solid #BFDBFE', borderRadius: '12px', padding: '14px 16px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
@@ -5040,7 +5042,7 @@ export function SchoolsView({
                             onChange={(e) => setDossierSearch(e.target.value)}
                           />
                         </div>
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <div className="school-dossier-actions" style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                           <button
                             type="button"
                             onClick={handleExportSchoolDispatchCsv}
@@ -5099,7 +5101,7 @@ export function SchoolsView({
                             </button>
                           )}
                         </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '12px', padding: '12px 16px' }}>
+                        <div className="school-dossier-staff-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '12px', padding: '12px 16px' }}>
                           {staffPairs.map((pair, i) => (
                             <div
                               key={i}

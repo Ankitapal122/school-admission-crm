@@ -2740,6 +2740,139 @@ textarea.form-control {
   }
 }
 
+/* ==========================================================================
+   FULL-CRM MOBILE RESPONSIVENESS (All Views, Modals, Tables, Toolbars)
+   ========================================================================== */
+@media (max-width: 768px) {
+  /* Prevent ANY flex/grid child or input across the CRM from causing page overflow */
+  .app-layout,
+  .main-content,
+  .content-body,
+  .content-body > div {
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .content-body input.form-control,
+  .content-body select.form-control,
+  .content-body textarea.form-control {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Page & Card Headers wrap cleanly without squishing */
+  .page-header,
+  .card-header {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  /* Today's Call KPI Grid: clean 2-col layout on mobile */
+  .todays-call-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .todays-call-kpi-grid > .card:last-child:nth-child(odd) {
+    grid-column: 1 / -1 !important;
+  }
+
+  .todays-call-filters {
+    padding: 12px !important;
+  }
+
+  .todays-call-search {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  /* Parent Communication: filter bar & 3-column panels stack cleanly */
+  .comm-toolbar-wrap {
+    padding: 10px !important;
+    gap: 8px !important;
+  }
+
+  .comm-filter-group {
+    width: 100% !important;
+    min-width: 0 !important;
+    flex: 1 1 100% !important;
+  }
+
+  .comm-filter-group > input,
+  .comm-filter-group > select {
+    flex: 1 1 130px !important;
+    width: auto !important;
+    min-width: 0 !important;
+  }
+
+  .comm-3col-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 12px !important;
+  }
+
+  .comm-3col-grid > div {
+    max-height: 420px !important;
+  }
+
+  /* School Dossier Modal & All Custom Overlay Modals */
+  .modal-overlay {
+    padding: 8px !important;
+  }
+
+  .modal-overlay > div,
+  .school-dossier-modal {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 94dvh !important;
+    border-radius: 12px !important;
+  }
+
+  .school-dossier-header {
+    padding: 12px !important;
+  }
+
+  .school-dossier-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .school-dossier-staff-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    padding: 10px !important;
+  }
+
+  .school-dossier-actions {
+    width: 100% !important;
+  }
+
+  .school-dossier-actions > button {
+    flex: 1 1 auto !important;
+    justify-content: center !important;
+  }
+
+  /* Generic scroll guard for tables & Kanban boards */
+  .kanban-board,
+  div[style*="overflow-x: auto"] {
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .school-dossier-kpi-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .comm-filter-group > input,
+  .comm-filter-group > select {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+  }
+}
+
+
 
 
 

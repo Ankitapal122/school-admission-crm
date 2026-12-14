@@ -501,6 +501,92 @@ export class CommunicationsService {
     });
   }
 
+  async deleteParentChatThread(
+    actor: any,
+    payload: { leadId?: string; phone?: string; logIds?: string[] },
+  ) {
+    const canon = normalizeCanonicalRole(actor.role);
+    if (canon !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only Admin has authority to delete parent communication chats.');
+    }
+
+    const leadId = String(payload?.leadId || '').trim();
+    const cleanPhone = String(payload?.phone || '').replace(/\D/g, '').slice(-10);
+    const logIds = Array.isArray(payload?.logIds)
+      ? payload.logIds.map((x) => String(x || '').trim()).filter(Boolean)
+      : [];
+
+    const orClauses: any[] = [];
+    if (leadId) orClauses.push({ leadId });
+    if (cleanPhone.length === 10) {
+      orClauses.push({ recipientMobile: { contains: cleanPhone } });
+    }
+    if (logIds.length > 0) {
+      orClauses.push({ id: { in: logIds } });
+    }
+
+    if (orClauses.length === 0) {
+      throw new BadRequestException('Provide leadId, phone, or logIds to delete chat.');
+    }
+
+    const deleted = await this.prisma.whatsappLog.deleteMany({
+      where: orClauses.length === 1 ? orClauses[0] : { OR: orClauses },
+    });
+
+    await this.prisma.auditLog
+      .create({
+        data: {
+          userId: actor.id,
+          userName: actor.fullName || 'User',
+          userRole: canon,
+          action: 'DELETE',
+          module: 'communications',
+          entity: 'WhatsappLog',
+          entityId: leadId || cleanPhone || logIds[0] || 'thread',
+          newValue: {
+            leadId: leadId || null,
+            phone: cleanPhone || null,
+            deletedCount: deleted.count,
+          },
+        },
+      })
+      .catch(() => {});
+
+    return { deletedCount: deleted.count };
+  }
+
+  async deleteSingleWhatsappLog(actor: any, logId: string) {
+    const canon = normalizeCanonicalRole(actor.role);
+    if (canon !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only Admin has authority to delete communication messages.');
+    }
+
+    const existing = await this.prisma.whatsappLog.findUnique({ where: { id: logId } });
+    if (!existing) throw new NotFoundException('Chat message not found.');
+
+    await this.prisma.whatsappLog.delete({ where: { id: logId } });
+
+    await this.prisma.auditLog
+      .create({
+        data: {
+          userId: actor.id,
+          userName: actor.fullName || 'User',
+          userRole: canon,
+          action: 'DELETE',
+          module: 'communications',
+          entity: 'WhatsappLog',
+          entityId: logId,
+          newValue: {
+            leadId: existing.leadId,
+            recipientMobile: existing.recipientMobile,
+          },
+        },
+      })
+      .catch(() => {});
+
+    return { deleted: true, id: logId };
+  }
+
   async exportParentChatExcel(
     actor: any,
     opts?: { leadId?: string; staffId?: string },

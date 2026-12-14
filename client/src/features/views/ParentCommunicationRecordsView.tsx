@@ -32,6 +32,8 @@ const formatRoleLabel = (role?: string) => {
 };
 
 export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast }) => {
+  const { user, previewRole } = useAuthStore();
+  const isAdminOnly = (previewRole || user?.role) === 'SUPER_ADMIN';
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -43,17 +45,61 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
   const [lifetimeMessages, setLifetimeMessages] = useState<any[] | null>(null);
   const [loadingLifetime, setLoadingLifetime] = useState(false);
   const [exportingExcel, setExportingExcel] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { kind: 'thread'; thread: any }
+    | { kind: 'message'; msg: any; thread: any }
+    | null
+  >(null);
+  const [deletingChat, setDeletingChat] = useState(false);
 
   const loadLogs = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const res = await apiCall('/whatsapp/log');
+      const res = await apiCall('/whatsapp/log', 'GET', null, { skipCache: true });
       const list = Array.isArray(res) ? res : (res?.logs || res?.items || res?.data || []);
       setLogs(list);
     } catch (err: any) {
       if (!silent) onShowToast(err?.message || 'Failed to load parent communication records.', 'danger');
     } finally {
       if (!silent) setLoading(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeletingChat(true);
+    try {
+      if (deleteTarget.kind === 'thread') {
+        const th = deleteTarget.thread;
+        const msgIds = (th.messages || []).map((m: any) => m.id).filter(Boolean);
+        const res = await apiCall('/whatsapp/chat-records/thread', 'DELETE', {
+          leadId: th.leadId || undefined,
+          phone: th.phone || undefined,
+          logIds: msgIds,
+        });
+        const count = res?.deletedCount ?? res?.data?.deletedCount ?? msgIds.length;
+        const deletedSet = new Set(msgIds);
+        setLogs((prev) => prev.filter((lg: any) => !deletedSet.has(lg.id)));
+        if (activeThread?.key === th.key) {
+          setLifetimeMessages(null);
+          setSelectedThreadKey('');
+        }
+        onShowToast(`Parent chat deleted (${count} message${count === 1 ? '' : 's'} removed).`, 'success');
+      } else {
+        const { msg } = deleteTarget;
+        if (msg?.id) {
+          await apiCall(`/whatsapp/log/${msg.id}`, 'DELETE');
+          setLogs((prev) => prev.filter((lg: any) => lg.id !== msg.id));
+          setLifetimeMessages((prev) => (prev ? prev.filter((m: any) => m.id !== msg.id) : prev));
+        }
+        onShowToast('Message deleted from Parent Communication.', 'success');
+      }
+      setDeleteTarget(null);
+      await loadLogs(true);
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to delete chat record.', 'danger');
+    } finally {
+      setDeletingChat(false);
     }
   };
 
@@ -537,6 +583,7 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
 
         {/* Staff / Manager Filter + Search Bar (Scales cleanly to 500+ Managers/Counsellors) */}
         <div
+          className="comm-toolbar-wrap"
           style={{
             display: 'flex',
             gap: '10px',
@@ -558,7 +605,7 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
             onChange={(e) => setSearchQuery(e.target.value)}
           />
 
-          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flex: '1 1 260px', minWidth: '220px' }}>
+          <div className="comm-filter-group" style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', flex: '1 1 260px', minWidth: '220px' }}>
             <input
               type="text"
               className="form-control"
@@ -636,6 +683,7 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
           </div>
         ) : (
           <div
+            className="comm-3col-grid"
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
@@ -689,19 +737,44 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
                           {th.parentName || 'Parent'}
                           {th.studentName ? ` (${th.studentName})` : ''}
                         </strong>
-                        <span
-                          style={{
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            background: '#E2E8F0',
-                            color: '#334155',
-                            padding: '2px 8px',
-                            borderRadius: '999px',
-                            flexShrink: 0,
-                          }}
-                        >
-                          {th.messages.length} msgs
-                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                          <span
+                            style={{
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              background: '#E2E8F0',
+                              color: '#334155',
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                            }}
+                          >
+                            {th.messages.length} msgs
+                          </span>
+                          {isAdminOnly && (
+                            <button
+                              type="button"
+                              title="Delete Parent Chat"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeleteTarget({ kind: 'thread', thread: th });
+                              }}
+                              style={{
+                                width: '26px',
+                                height: '26px',
+                                borderRadius: '7px',
+                                border: '1px solid #FECACA',
+                                background: '#FEF2F2',
+                                color: '#DC2626',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <CrmIcon name="trash" size={13} color="#DC2626" />
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '3px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -789,17 +862,37 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
                       {activeThread.phone || 'Phone N/A'} • {activeThread.messages.length} total message(s)
                     </div>
                   </div>
-                  {activeThread.phone && (
-                    <a
-                      href={`https://wa.me/${activeThread.phone.replace(/\D/g, '')}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn btn-sm btn-success"
-                      style={{ textDecoration: 'none', fontWeight: 700 }}
-                    >
-                      Open WhatsApp
-                    </a>
-                  )}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    {activeThread.phone && (
+                      <a
+                        href={`https://wa.me/${activeThread.phone.replace(/\D/g, '')}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-sm btn-success"
+                        style={{ textDecoration: 'none', fontWeight: 700 }}
+                      >
+                        Open WhatsApp
+                      </a>
+                    )}
+                    {isAdminOnly && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        onClick={() => setDeleteTarget({ kind: 'thread', thread: activeThread })}
+                        style={{
+                          fontWeight: 700,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          background: '#DC2626',
+                          color: '#FFFFFF',
+                          border: 'none',
+                        }}
+                      >
+                        <CrmIcon name="trash" size={13} color="#FFFFFF" /> Delete Chat
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div
@@ -874,18 +967,38 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
                                   ? `${activeThread.parentName || 'Parent'}`
                                   : `${msg._senderRole} / ${msg._senderName}`}
                               </span>
-                              <span
-                                style={{
-                                  fontSize: '9.5px',
-                                  padding: '1px 6px',
-                                  borderRadius: '999px',
-                                  background: isInbound ? '#DBEAFE' : '#BBF7D0',
-                                  color: isInbound ? '#1E40AF' : '#166534',
-                                  textTransform: 'uppercase',
-                                }}
-                              >
-                                {isInbound ? 'PARENT' : (msg.status || 'SENT')}
-                              </span>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <span
+                                  style={{
+                                    fontSize: '9.5px',
+                                    padding: '1px 6px',
+                                    borderRadius: '999px',
+                                    background: isInbound ? '#DBEAFE' : '#BBF7D0',
+                                    color: isInbound ? '#1E40AF' : '#166534',
+                                    textTransform: 'uppercase',
+                                  }}
+                                >
+                                  {isInbound ? 'PARENT' : (msg.status || 'SENT')}
+                                </span>
+                                {isAdminOnly && msg.id && (
+                                  <button
+                                    type="button"
+                                    title="Delete this message"
+                                    onClick={() => setDeleteTarget({ kind: 'message', msg, thread: activeThread })}
+                                    style={{
+                                      border: 'none',
+                                      background: 'transparent',
+                                      cursor: 'pointer',
+                                      padding: '2px',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      opacity: 0.72,
+                                    }}
+                                  >
+                                    <CrmIcon name="trash" size={11.5} color="#DC2626" />
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             <div
                               style={{
@@ -1042,6 +1155,108 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
           </div>
         )}
       </div>
+
+      {/* Delete Confirmation Modal (Admin Only) */}
+      {isAdminOnly && deleteTarget && (
+        <div
+          className="modal-overlay"
+          style={{
+            zIndex: 2300,
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+          onClick={() => !deletingChat && setDeleteTarget(null)}
+        >
+          <div
+            className="modal-content"
+            style={{
+              maxWidth: '430px',
+              width: '100%',
+              background: '#FFFFFF',
+              borderRadius: '14px',
+              border: '1px solid #E2E8F0',
+              boxShadow: '0 20px 40px rgba(15, 23, 42, 0.25)',
+              overflow: 'hidden',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header" style={{ padding: '14px 18px', borderBottom: '1px solid #F1F5F9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h4 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#991B1B', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <CrmIcon name="trash" size={16} color="#DC2626" />
+                <span>{deleteTarget.kind === 'thread' ? 'Delete Parent Chat?' : 'Delete Message?'}</span>
+              </h4>
+              <button
+                type="button"
+                disabled={deletingChat}
+                onClick={() => setDeleteTarget(null)}
+                style={{ border: 'none', background: 'transparent', fontSize: '18px', cursor: 'pointer', color: '#64748B' }}
+              >
+                ×
+              </button>
+            </div>
+            <div className="modal-body" style={{ padding: '16px 18px', fontSize: '13px', color: '#334155', lineHeight: 1.55 }}>
+              {deleteTarget.kind === 'thread' ? (
+                <>
+                  Are you sure you want to permanently delete the entire chat history for{' '}
+                  <strong>{deleteTarget.thread.parentName || 'Parent'}</strong>
+                  {deleteTarget.thread.phone ? ` (${deleteTarget.thread.phone})` : ''} (
+                  <strong>
+                    {deleteTarget.thread.messages?.length || 0}{' '}
+                    {(deleteTarget.thread.messages?.length || 0) === 1 ? 'message' : 'messages'}
+                  </strong>
+                  )?
+                </>
+              ) : (
+                <>
+                  Are you sure you want to permanently delete this message?
+                  <div
+                    style={{
+                      marginTop: '10px',
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      background: '#F8FAFC',
+                      border: '1px solid #E2E8F0',
+                      fontSize: '12px',
+                      color: '#0F172A',
+                      maxHeight: '90px',
+                      overflowY: 'auto',
+                    }}
+                  >
+                    {deleteTarget.msg._body || '(Message content)'}
+                  </div>
+                </>
+              )}
+              <div style={{ marginTop: '8px', fontSize: '11.5px', color: '#DC2626', fontWeight: 600 }}>
+                Note: This action cannot be undone. Deleted chats cannot be recovered.
+              </div>
+            </div>
+            <div className="modal-footer" style={{ padding: '12px 18px', borderTop: '1px solid #F1F5F9', display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                disabled={deletingChat}
+                onClick={() => setDeleteTarget(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                disabled={deletingChat}
+                onClick={handleConfirmDelete}
+                style={{ background: '#DC2626', color: '#FFFFFF', border: 'none', fontWeight: 700 }}
+              >
+                {deletingChat ? 'Deleting...' : 'Delete Permanently'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

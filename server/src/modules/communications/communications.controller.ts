@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Delete,
   Param,
   Body,
   Query,
@@ -282,6 +283,23 @@ export class WhatsappController {
   async getLifetimeLeadChat(@Req() req: any, @Param('leadId') leadId: string) {
     const logs = await this.commService.getLifetimeLeadChat(req.user, leadId);
     return apiEnvelope(logs, undefined, { logs });
+  }
+
+  @Roles('SUPER_ADMIN')
+  @Delete('chat-records/thread')
+  async deleteParentChatThread(
+    @Req() req: any,
+    @Body() body: { leadId?: string; phone?: string; logIds?: string[] },
+  ) {
+    const res = await this.commService.deleteParentChatThread(req.user, body || {});
+    return apiEnvelope(res, `Deleted ${res.deletedCount} chat message(s)`, res);
+  }
+
+  @Roles('SUPER_ADMIN')
+  @Delete('log/:id')
+  async deleteSingleWhatsappLog(@Req() req: any, @Param('id') id: string) {
+    const res = await this.commService.deleteSingleWhatsappLog(req.user, id);
+    return apiEnvelope(res, 'Message deleted', res);
   }
 }
 
