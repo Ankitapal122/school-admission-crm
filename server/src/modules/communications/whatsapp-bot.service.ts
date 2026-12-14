@@ -1081,6 +1081,28 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     const convState = this.conversationStateByJid.get(remoteJid);
 
     // =========================================================================
+    // MANUAL FOLLOW-UP POLICY FOR CRM SUBMITTED LEADS & HANDED-OVER CHATS:
+    // On Lead Submit, only a Thank-You message is sent; all further parent
+    // communication & school sharing is handled manually by Manager/Counsellor.
+    // Incoming replies are still logged to DB (above), without bot auto-replies.
+    // =========================================================================
+    const isSubmittedLeadManualMode =
+      Boolean(lead?.id) &&
+      String(lead.source || '').toLowerCase() !== 'whatsapp_unknown';
+    if (!dryRun && (convState?.stage === 'MANAGER_HANDOVER' || isSubmittedLeadManualMode)) {
+      this.conversationStateByJid.set(remoteJid, {
+        ...(convState || { updatedAt: Date.now() }),
+        stage: 'MANAGER_HANDOVER',
+        leadId: lead?.id || convState?.leadId,
+        updatedAt: Date.now(),
+      });
+      this.logger.log(
+        `[Manual Mode] Logged parent reply from +91${cleanPhone} (${lead?.leadNumber || 'CRM Lead'}); skipping bot auto-reply.`,
+      );
+      return null;
+    }
+
+    // =========================================================================
     // FULL AUTOMATIC WHATSAPP CHAT POLICY (Known & Unknown Parents):
     // 1. Check Custom Auto-Chat Templates saved in Communication Templates (Section 2).
     // 2. If parent asks for a specific school (by name or list number 1/2/3), reply with full school details.
@@ -4013,32 +4035,20 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     const studentName = lead.studentName || 'Student';
     const rawGrade = String(lead.applyingForGrade || (lead as any).admissionClass || '6').trim();
     const classGrade = rawGrade.toLowerCase().startsWith('class') ? rawGrade : `Class ${rawGrade}`;
-    const board = (lead as any).preferredBoard || (lead as any).board || 'CBSE';
-    const locationText =
-      String(lead.preferredLocation || lead.city || (lead as any).state || 'Preferred Location').trim();
     const minB = Number(lead.budgetMin || 300000);
     const maxB = Number(lead.budgetMax || 600000);
-    const budgetText =
-      lead.annualBudget ||
-      `₹${(minB / 100000).toFixed(minB % 100000 === 0 ? 0 : 1)}L – ₹${(maxB / 100000).toFixed(maxB % 100000 === 0 ? 0 : 1)}L`;
 
     const welcomeMsg =
-      `Thank you for connecting with BoardingEdu! 🎓\n` +
-      `Based on your recent admission inquiry, we have recorded your details below:\n` +
-      `👤 Parent Name: ${parentName}\n` +
-      `👦 Student Name: ${studentName}\n` +
-      `📌 Class: ${classGrade}\n` +
-      `📚 Curriculum: ${board}\n` +
-      `📍 Preferred Location: ${locationText}\n` +
-      `💰 Annual Fee Budget: ${budgetText}\n` +
-      `Please confirm if all the above details are correct by replying with "YES" (or let us know if any changes are needed).\n` +
-      `Our academic team is currently shortlisting the best boarding schools matching your preferences. Shortly after your confirmation, our Senior Admission Manager will personally connect with you to share the best school options and guide you through the complete admission process.\n` +
-      `Thank you once again for trusting BoardingEdu with ${studentName}’s future! 🙏\n` +
+      `Thank you for connecting with *BoardingEdu*! 🙏🎓\n\n` +
+      `Dear *${parentName}*,\n` +
+      `Thank you for submitting your admission inquiry for *${studentName}* (${classGrade}).\n\n` +
+      `Our Senior Admission Counsellor/Manager will personally call and assist you shortly with the further process.\n\n` +
+      `Thank you once again for trusting *BoardingEdu*! 🙏\n` +
       `Warm regards,\n` +
-      `Team BoardingEdu`;
+      `*Team BoardingEdu*`;
 
     this.conversationStateByJid.set(remoteJid, {
-      stage: 'AWAITING_YES_FOR_SCHOOLS',
+      stage: 'MANAGER_HANDOVER',
       leadId: lead.id,
       budgetMin: minB,
       budgetMax: maxB,
@@ -4053,9 +4063,9 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         .create({
           data: {
             leadId: lead.id,
-            userName: 'AI WhatsApp Bot',
+            userName: 'System WhatsApp',
             userRole: 'BOT',
-            content: `🤖 Lead Form Confirmation sent on WhatsApp to +91 ${cleanPhone} (${classGrade}, ${board}, ${locationText}, Budget: ${budgetText}).`,
+            content: `🙏 Thank-you WhatsApp message sent to +91 ${cleanPhone} on lead submit (Manual follow-up mode).`,
           },
         })
         .catch(() => {});
@@ -4064,7 +4074,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     return {
       sent: canSendLive,
       connected: this.isBotConnected(),
-      stage: 'AWAITING_YES_FOR_SCHOOLS',
+      stage: 'MANAGER_HANDOVER',
       phone: cleanPhone,
       message: welcomeMsg,
     };

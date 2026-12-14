@@ -3954,7 +3954,7 @@ function LeadDetailModal({
 
   // Communications & Verification
   const [waMessage, setWaMessage] = useState(
-    `Hello ${lead.fatherName || lead.parentName || 'Parent'}! Welcome to *BoardingEdu*.\n\nWe have received your admission inquiry for *${lead.studentName}* (${lead.admissionClass || lead.applyingForGrade || 'Class 6'}, Board: ${lead.board || lead.preferredBoard || 'CBSE'}, Budget: ₹${Number(lead.budgetMax || 450000).toLocaleString('en-IN')}).\n\nOur counselling team will share the shortlisted boarding schools, fee structure, and brochures with you right here on WhatsApp. Please reply *YES* to receive the school details!\n\nWarm Regards,\nBoardingEdu – School Admission Counselling Team`
+    `Thank you for connecting with *BoardingEdu*! 🙏🎓\n\nDear *${lead.fatherName || lead.parentName || 'Parent'}*,\nThank you for submitting your admission inquiry for *${lead.studentName}* (${lead.admissionClass || lead.applyingForGrade || 'Class 6'}).\n\nOur counselling team will personally connect with you shortly to assist you further.\n\nWarm Regards,\nBoardingEdu – School Admission Counselling Team`
   );
   const [callOutcome, setCallOutcome] = useState('Connected - Interested');
   const [callNotes, setCallNotes] = useState('');
