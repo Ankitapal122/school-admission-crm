@@ -5447,6 +5447,21 @@ function LeadDetailModal({
   const topClassLabel = String(
     dossierObj?.applyingForGrade || dossierObj?.admissionClass || dossierObj?.classGrade || 'N/A',
   );
+  const topFollowUpHistory: any[] = Array.isArray(dossierObj?.followUpHistory) ? dossierObj.followUpHistory : [];
+  const wasSlotMissed = (slotRaw: any, createdRaw?: any) => {
+    if (!slotRaw) return false;
+    const slotMs = new Date(slotRaw).getTime();
+    if (Number.isNaN(slotMs) || slotMs >= Date.now()) return false;
+    const createdMs = createdRaw ? new Date(createdRaw).getTime() : 0;
+    const calledNearSlot = topCallLogs.some((cl: any) => {
+      const cMs = new Date(cl?.calledAt || cl?.createdAt || 0).getTime();
+      if (Number.isNaN(cMs)) return false;
+      if (createdMs && cMs < createdMs) return false;
+      return cMs >= slotMs - 10 * 60 * 1000 && cMs <= slotMs + 25 * 60 * 1000;
+    });
+    return !calledNearSlot;
+  };
+  const topMissedHistorySlots = topFollowUpHistory.filter((fh: any) => wasSlotMissed(fh.newDate, fh.createdAt));
   const topNextFollowRaw = dossierObj?.nextFollowUpDate || dossierObj?.nextFollowUpAt || lead?.nextFollowUpDate;
   const topNextFollowMs = topNextFollowRaw ? new Date(topNextFollowRaw).getTime() : NaN;
   const topLatestCallMs = topCallLogs[0]?.calledAt ? new Date(topCallLogs[0].calledAt).getTime() : 0;
@@ -5837,6 +5852,40 @@ function LeadDetailModal({
                   </div>
                 </div>
 
+                {/* Missed / Forgotten Scheduled Calls Alert Box inside Call & Reminders */}
+                {(isMissedByManager || topMissedHistorySlots.length > 0) && (
+                  <div
+                    style={{
+                      background: '#FEF2F2',
+                      border: '1.5px solid #FCA5A5',
+                      borderRadius: '12px',
+                      padding: '12px 14px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: '12.5px', color: '#991B1B', textTransform: 'uppercase' }}>
+                        Missed / Forgotten Parent Calls ({Math.max(topMissedHistorySlots.length, isMissedByManager ? 1 : 0)})
+                      </strong>
+                      <span style={{ fontSize: '11px', fontWeight: 800, padding: '2px 9px', borderRadius: '999px', background: '#DC2626', color: '#FFFFFF' }}>
+                        Not Called on Time
+                      </span>
+                    </div>
+                    {isMissedByManager && isValidNext && (
+                      <div style={{ fontSize: '12px', color: '#7F1D1D' }}>
+                        &bull; You were supposed to call the parent on <strong>{fmtDT(nextFollowObj)}</strong>, but did <strong>not call</strong> after the scheduled time.
+                      </div>
+                    )}
+                    {topMissedHistorySlots.slice(0, 5).map((ms: any, i: number) => (
+                      <div key={ms.id || i} style={{ fontSize: '12px', color: '#7F1D1D' }}>
+                        &bull; Scheduled callback on <strong>{fmtDT(ms.newDate)}</strong> (by {ms.user?.fullName || 'Manager'}) was <strong>missed / forgotten</strong> — no call was made at the scheduled time.
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {/* Unanswered / Parent Not Picked Call Attempts Section */}
                 <div style={{ border: '1px solid #FECACA', borderRadius: '12px', overflow: 'hidden', background: '#FFFFFF' }}>
                   <div
@@ -5920,34 +5969,60 @@ function LeadDetailModal({
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
-                      {followUpChanges.map((fh: any, idx: number) => (
-                        <div
-                          key={fh.id || idx}
-                          style={{
-                            padding: '10px 14px',
-                            borderBottom: idx === followUpChanges.length - 1 ? 'none' : '1px solid #F1F5F9',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'flex-start',
-                            gap: '10px',
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <div>
-                            <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>
-                              {fh.oldDate ? `${fmtDT(fh.oldDate)} → ` : 'Scheduled: '}
-                              <span style={{ color: '#1D4ED8' }}>{fmtDT(fh.newDate)}</span>
+                      {followUpChanges.map((fh: any, idx: number) => {
+                        const slotMissed = wasSlotMissed(fh.newDate, fh.createdAt);
+                        return (
+                          <div
+                            key={fh.id || idx}
+                            style={{
+                              padding: '10px 14px',
+                              borderBottom: idx === followUpChanges.length - 1 ? 'none' : '1px solid #F1F5F9',
+                              background: slotMissed ? '#FFF5F5' : '#FFFFFF',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'flex-start',
+                              gap: '10px',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>
+                                <span>
+                                  {fh.oldDate ? `${fmtDT(fh.oldDate)} → ` : 'Scheduled: '}
+                                  <span style={{ color: slotMissed ? '#DC2626' : '#1D4ED8' }}>{fmtDT(fh.newDate)}</span>
+                                </span>
+                                {slotMissed && (
+                                  <span
+                                    style={{
+                                      fontSize: '10.5px',
+                                      fontWeight: 800,
+                                      padding: '2px 8px',
+                                      borderRadius: '999px',
+                                      background: '#FEE2E2',
+                                      color: '#B91C1C',
+                                      border: '1px solid #FCA5A5',
+                                    }}
+                                  >
+                                    Missed — Not Called on Time
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>
+                                Feedback / Reason: {fh.reason || '—'}
+                              </div>
+                              {slotMissed && (
+                                <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#B91C1C', marginTop: '3px' }}>
+                                  You had to call the parent at {fmtDT(fh.newDate)}, but you did not call at the scheduled time.
+                                </div>
+                              )}
                             </div>
-                            <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>
-                              Feedback / Reason: {fh.reason || '—'}
+                            <div style={{ fontSize: '11px', color: '#64748B', textAlign: 'right' }}>
+                              <div>By: <strong>{fh.user?.fullName || 'Manager'}</strong></div>
+                              <div>{fmtDT(fh.createdAt)}</div>
                             </div>
                           </div>
-                          <div style={{ fontSize: '11px', color: '#64748B', textAlign: 'right' }}>
-                            <div>By: <strong>{fh.user?.fullName || 'Manager'}</strong></div>
-                            <div>{fmtDT(fh.createdAt)}</div>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -6440,8 +6515,8 @@ function LeadDetailModal({
                   ))}
                 </div>
 
-                {/* Missed Scheduled Callback Audit Alert (Visible on Student Dossier so Admin sees when Manager fixed a time but didn't call) */}
-                {topMissedScheduledCall && (
+                {/* Missed Scheduled Callback Audit Alert (Visible on Student Dossier so Admin & Manager see when a scheduled call was missed/forgotten) */}
+                {(topMissedScheduledCall || topMissedHistorySlots.length > 0) && (
                   <div
                     style={{
                       background: '#FEF2F2',
@@ -6457,25 +6532,37 @@ function LeadDetailModal({
                   >
                     <div>
                       <div style={{ fontSize: '12px', fontWeight: 800, color: '#991B1B', textTransform: 'uppercase' }}>
-                        Missed Scheduled Call by Manager ({topAssignedMgrName})
+                        Missed / Forgotten Scheduled Call by Manager ({topAssignedMgrName})
                       </div>
-                      <div style={{ fontSize: '12px', color: '#7F1D1D', marginTop: '2px' }}>
-                        Fixed callback time was <strong>{fmtTopDT(topNextFollowRaw)}</strong> — Manager did <strong>not call</strong> the parent after this scheduled time.
-                      </div>
+                      {topMissedScheduledCall && (
+                        <div style={{ fontSize: '12px', color: '#7F1D1D', marginTop: '2px' }}>
+                          You had to call the parent at <strong>{fmtTopDT(topNextFollowRaw)}</strong> — but did <strong>not call</strong> after the scheduled time.
+                        </div>
+                      )}
+                      {!topMissedScheduledCall && topMissedHistorySlots[0] && (
+                        <div style={{ fontSize: '12px', color: '#7F1D1D', marginTop: '2px' }}>
+                          Scheduled call at <strong>{fmtTopDT(topMissedHistorySlots[0].newDate)}</strong> was <strong>missed / not called on time</strong>
+                          {topMissedHistorySlots.length > 1 ? ` (+${topMissedHistorySlots.length - 1} more missed slot${topMissedHistorySlots.length - 1 === 1 ? '' : 's'})` : ''}.
+                        </div>
+                      )}
                     </div>
-                    <span
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('call_reminders')}
                       style={{
                         fontSize: '11px',
                         fontWeight: 800,
-                        padding: '3px 10px',
+                        padding: '4px 10px',
                         borderRadius: '999px',
                         background: '#DC2626',
                         color: '#FFFFFF',
+                        border: 'none',
+                        cursor: 'pointer',
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      Not Called / Overdue
-                    </span>
+                      Not Called / View Details
+                    </button>
                   </div>
                 )}
 
