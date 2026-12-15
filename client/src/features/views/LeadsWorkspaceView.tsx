@@ -3803,16 +3803,8 @@ export function LeadsView({
                 setCallFbBudgetSelect(mappedBudget.select);
                 setCallFbBudget(mappedBudget.manual);
                 setCallFbBoard(l.preferredBoard || l.board || '');
-                setCallFbStates(
-                  l.state
-                    ? String(l.state).split(',').map((s: string) => s.trim()).filter(Boolean)
-                    : [],
-                );
-                setCallFbCities(
-                  l.city
-                    ? String(l.city).split(',').map((s: string) => s.trim()).filter(Boolean)
-                    : [],
-                );
+                setCallFbStates([]);
+                setCallFbCities([]);
                 setCallFbStateSearch('');
                 setCallFbCitySearch('');
                 setCallFbStateOpen(false);
