@@ -134,9 +134,74 @@ export function LeadsView({
   const [callFbBudget, setCallFbBudget] = useState('');
   const [callFbBudgetSelect, setCallFbBudgetSelect] = useState('');
   const [callFbBoard, setCallFbBoard] = useState('');
-  const [callFbState, setCallFbState] = useState('');
-  const [callFbCity, setCallFbCity] = useState('');
+  const [callFbStates, setCallFbStates] = useState<string[]>([]);
+  const [callFbCities, setCallFbCities] = useState<string[]>([]);
+  const [callFbStateSearch, setCallFbStateSearch] = useState('');
+  const [callFbCitySearch, setCallFbCitySearch] = useState('');
+  const [callFbStateOpen, setCallFbStateOpen] = useState(false);
+  const [callFbCityOpen, setCallFbCityOpen] = useState(false);
+  const callFbStateRef = React.useRef<HTMLDivElement | null>(null);
+  const callFbCityRef = React.useRef<HTMLDivElement | null>(null);
   const [callFbRecordingLink, setCallFbRecordingLink] = useState('');
+
+  useEffect(() => {
+    if (!callFbStateOpen && !callFbCityOpen) return;
+    const onDocDown = (ev: MouseEvent) => {
+      if (callFbStateRef.current && !callFbStateRef.current.contains(ev.target as Node)) {
+        setCallFbStateOpen(false);
+      }
+      if (callFbCityRef.current && !callFbCityRef.current.contains(ev.target as Node)) {
+        setCallFbCityOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
+  }, [callFbStateOpen, callFbCityOpen]);
+
+  const toggleCallFbState = (st: string) => {
+    const clean = st.trim();
+    if (!clean) return;
+    const stateCities = callFbLocationOptions.stateToCities[clean] || [];
+    const alreadySelected = callFbStates.includes(clean);
+    if (alreadySelected) {
+      setCallFbStates((prev) => prev.filter((x) => x !== clean));
+      if (stateCities.length > 0) {
+        const lowerSet = new Set(stateCities.map((c) => c.toLowerCase()));
+        setCallFbCities((prev) => prev.filter((c) => !lowerSet.has(c.toLowerCase())));
+      }
+    } else {
+      setCallFbStates((prev) => [...prev, clean]);
+      if (stateCities.length > 0) {
+        setCallFbCities((prev) => {
+          const next = [...prev];
+          for (const ct of stateCities) {
+            if (!next.some((existing) => existing.toLowerCase() === ct.toLowerCase())) {
+              next.push(ct);
+            }
+          }
+          return next;
+        });
+      }
+    }
+    setCallFbStateSearch('');
+  };
+
+  const toggleCallFbCity = (ct: string) => {
+    const clean = ct.trim();
+    if (!clean) return;
+    setCallFbCities((prev) => {
+      const exists = prev.includes(clean);
+      if (!exists) {
+        const matchedSt = callFbLocationOptions.cityToState[clean.toLowerCase()];
+        if (matchedSt) {
+          setCallFbStates((sp) => (sp.includes(matchedSt) ? sp : [...sp, matchedSt]));
+        }
+        return [...prev, clean];
+      }
+      return prev.filter((x) => x !== clean);
+    });
+    setCallFbCitySearch('');
+  };
 
   const callFbLocationOptions = useMemo(() => {
     const stateToCities: Record<string, string[]> = {};
@@ -333,10 +398,12 @@ export function LeadsView({
           : callFbBudgetSelect
             ? parseFeeRangeToBudgetMax(callFbBudgetSelect)
             : undefined;
+      const statesJoined = callFbStates.join(', ');
+      const citiesJoined = callFbCities.join(', ');
       const resolvedPreferredLocation =
-        callFbCity && callFbState
-          ? `${callFbCity} (${callFbState})`
-          : callFbCity || callFbState || undefined;
+        citiesJoined && statesJoined
+          ? `${citiesJoined} (${statesJoined})`
+          : citiesJoined || statesJoined || undefined;
       await apiCall('/calls/log', 'POST', {
         lead_id: callFeedbackLead.id,
         outcome: callFbOutcome,
@@ -345,8 +412,8 @@ export function LeadsView({
         budgetMax: resolvedBudgetMax,
         preferredBoard: callFbBoard || undefined,
         preferredLocation: resolvedPreferredLocation,
-        city: callFbCity || undefined,
-        state: callFbState || undefined,
+        city: citiesJoined || undefined,
+        state: statesJoined || undefined,
         notes:
           callFbNotes.trim() ||
           (effectiveCallFbFollowUp
@@ -378,8 +445,12 @@ export function LeadsView({
       setCallFbBudget('');
       setCallFbBudgetSelect('');
       setCallFbBoard('');
-      setCallFbState('');
-      setCallFbCity('');
+      setCallFbStates([]);
+      setCallFbCities([]);
+      setCallFbStateSearch('');
+      setCallFbCitySearch('');
+      setCallFbStateOpen(false);
+      setCallFbCityOpen(false);
       setCallFbRecordingLink('');
       setCallFbRecordingFile(null);
       setCallFbNextFollowUp('');
@@ -3732,8 +3803,20 @@ export function LeadsView({
                 setCallFbBudgetSelect(mappedBudget.select);
                 setCallFbBudget(mappedBudget.manual);
                 setCallFbBoard(l.preferredBoard || l.board || '');
-                setCallFbState(l.state || '');
-                setCallFbCity(l.city || '');
+                setCallFbStates(
+                  l.state
+                    ? String(l.state).split(',').map((s: string) => s.trim()).filter(Boolean)
+                    : [],
+                );
+                setCallFbCities(
+                  l.city
+                    ? String(l.city).split(',').map((s: string) => s.trim()).filter(Boolean)
+                    : [],
+                );
+                setCallFbStateSearch('');
+                setCallFbCitySearch('');
+                setCallFbStateOpen(false);
+                setCallFbCityOpen(false);
                 setCallFbRecordingLink('');
                 setCallFbRecordingFile(null);
                 setCallFbNextFollowUp('');
@@ -4440,54 +4523,301 @@ export function LeadsView({
                   </select>
                 </div>
 
-                <div className="form-group" style={{ margin: 0 }}>
-                  <label className="form-label">Updated Location — State &amp; City (Optional)</label>
-                  <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
-                    <select
-                      aria-label="Updated Preferred State"
-                      className="form-control"
-                      value={callFbState}
-                      onChange={(e) => {
-                        const nextSt = e.target.value;
-                        setCallFbState(nextSt);
-                        if (nextSt && callFbCity) {
-                          const citiesInSt = callFbLocationOptions.stateToCities[nextSt] || [];
-                          if (!citiesInSt.some((c) => c.toLowerCase() === callFbCity.toLowerCase())) {
-                            setCallFbCity('');
-                          }
-                        }
+                <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
+                  {/* Preferred Admission State(s) — Exact Lead Form Style */}
+                  <div className="form-group" ref={callFbStateRef} style={{ position: 'relative', margin: 0 }}>
+                    <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                      <span>Preferred Admission State(s)</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#2563EB', background: '#EFF6FF', padding: '2px 7px', borderRadius: '999px' }}>
+                          {callFbStates.length} {callFbStates.length === 1 ? 'state' : 'states'}
+                        </span>
+                        {callFbStates.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCallFbStates([]);
+                              setCallFbCities([]);
+                            }}
+                            style={{ border: 'none', background: 'transparent', color: '#DC2626', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </span>
+                    </label>
+                    <div
+                      onClick={() => setCallFbStateOpen(true)}
+                      style={{
+                        minHeight: '40px',
+                        maxHeight: '110px',
+                        overflowY: 'auto',
+                        padding: '5px 9px',
+                        border: callFbStateOpen ? '1.5px solid #2563EB' : '1px solid #CBD5E1',
+                        borderRadius: '8px',
+                        background: '#FFFFFF',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: '5px',
+                        cursor: 'text',
+                        boxShadow: callFbStateOpen ? '0 0 0 3px rgba(37, 99, 235, 0.12)' : 'none',
                       }}
                     >
-                      <option value="">-- Select State --</option>
-                      {callFbLocationOptions.states.map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
+                      {callFbStates.map((st) => (
+                        <span
+                          key={st}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            background: '#F1F5F9',
+                            border: '1px solid #CBD5E1',
+                            color: '#1E293B',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              toggleCallFbState(st);
+                            }}
+                            style={{ border: 'none', background: 'transparent', color: '#64748B', cursor: 'pointer', padding: 0, lineHeight: 1, fontSize: '13px', fontWeight: 700 }}
+                          >
+                            ×
+                          </button>
+                          <span>{st}</span>
+                        </span>
                       ))}
-                    </select>
-                    <select
-                      aria-label="Updated Preferred City"
-                      className="form-control"
-                      value={callFbCity}
-                      onChange={(e) => {
-                        const nextCt = e.target.value;
-                        setCallFbCity(nextCt);
-                        if (nextCt && !callFbState) {
-                          const matchedSt = callFbLocationOptions.cityToState[nextCt.toLowerCase()];
-                          if (matchedSt) setCallFbState(matchedSt);
-                        }
+                      <input
+                        type="text"
+                        value={callFbStateSearch}
+                        onFocus={() => setCallFbStateOpen(true)}
+                        onChange={(e) => {
+                          setCallFbStateSearch(e.target.value);
+                          setCallFbStateOpen(true);
+                        }}
+                        placeholder={callFbStates.length === 0 ? 'Search & select states...' : 'Add more states...'}
+                        style={{ flex: 1, minWidth: '100px', border: 'none', outline: 'none', fontSize: '12.5px', padding: '3px 2px', background: 'transparent' }}
+                      />
+                    </div>
+                    {callFbStateOpen && (() => {
+                      const q = callFbStateSearch.trim().toLowerCase();
+                      const list = callFbLocationOptions.states.filter((st) => !q || st.toLowerCase().includes(q));
+                      return (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            top: '100%',
+                            left: 0,
+                            right: 0,
+                            marginTop: '4px',
+                            background: '#FFFFFF',
+                            border: '1px solid #CBD5E1',
+                            borderRadius: '10px',
+                            boxShadow: '0 10px 25px rgba(15, 23, 42, 0.14)',
+                            maxHeight: '190px',
+                            overflowY: 'auto',
+                            zIndex: 70,
+                          }}
+                        >
+                          {list.length === 0 ? (
+                            <div style={{ padding: '9px 11px', fontSize: '12px', color: '#64748B', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <span>No state found</span>
+                              {callFbStateSearch.trim() && (
+                                <button type="button" className="btn btn-sm btn-primary" onClick={() => toggleCallFbState(callFbStateSearch.trim())}>
+                                  + Add &quot;{callFbStateSearch.trim()}&quot;
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            list.map((st) => {
+                              const picked = callFbStates.includes(st);
+                              return (
+                                <div
+                                  key={st}
+                                  onMouseDown={(ev) => {
+                                    ev.preventDefault();
+                                    toggleCallFbState(st);
+                                  }}
+                                  style={{
+                                    padding: '7px 11px',
+                                    fontSize: '12.5px',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    background: picked ? '#EFF6FF' : '#FFFFFF',
+                                    color: picked ? '#1D4ED8' : '#1E293B',
+                                    fontWeight: picked ? 700 : 500,
+                                    borderBottom: '1px solid #F1F5F9',
+                                  }}
+                                >
+                                  <span>{st}</span>
+                                  {picked && <span style={{ fontSize: '11.5px', fontWeight: 700 }}>✓ Selected</span>}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Preferred Admission City(s) — Exact Lead Form Style */}
+                  <div className="form-group" ref={callFbCityRef} style={{ position: 'relative', margin: 0 }}>
+                    <label className="form-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                      <span>Preferred Admission City(s)</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#059669', background: '#ECFDF5', padding: '2px 7px', borderRadius: '999px' }}>
+                          {callFbCities.length} {callFbCities.length === 1 ? 'city' : 'cities'}
+                        </span>
+                        {callFbCities.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setCallFbCities([])}
+                            style={{ border: 'none', background: 'transparent', color: '#DC2626', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </span>
+                    </label>
+                    <div
+                      onClick={() => setCallFbCityOpen(true)}
+                      style={{
+                        minHeight: '40px',
+                        maxHeight: '110px',
+                        overflowY: 'auto',
+                        padding: '5px 9px',
+                        border: callFbCityOpen ? '1.5px solid #2563EB' : '1px solid #CBD5E1',
+                        borderRadius: '8px',
+                        background: '#FFFFFF',
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: '5px',
+                        cursor: 'text',
+                        boxShadow: callFbCityOpen ? '0 0 0 3px rgba(37, 99, 235, 0.12)' : 'none',
                       }}
                     >
-                      <option value="">-- Select City --</option>
-                      {(callFbState
-                        ? callFbLocationOptions.stateToCities[callFbState] || []
-                        : callFbLocationOptions.allCities
-                      ).map((ct) => (
-                        <option key={ct} value={ct}>
-                          {ct}
-                        </option>
+                      {callFbCities.map((ct) => (
+                        <span
+                          key={ct}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            background: '#ECFDF5',
+                            border: '1px solid #A7F3D0',
+                            color: '#065F46',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                          }}
+                        >
+                          <button
+                            type="button"
+                            onClick={(ev) => {
+                              ev.stopPropagation();
+                              toggleCallFbCity(ct);
+                            }}
+                            style={{ border: 'none', background: 'transparent', color: '#047857', cursor: 'pointer', padding: 0, lineHeight: 1, fontSize: '13px', fontWeight: 700 }}
+                          >
+                            ×
+                          </button>
+                          <span>{ct}</span>
+                        </span>
                       ))}
-                    </select>
+                      <input
+                        type="text"
+                        value={callFbCitySearch}
+                        onFocus={() => setCallFbCityOpen(true)}
+                        onChange={(e) => {
+                          setCallFbCitySearch(e.target.value);
+                          setCallFbCityOpen(true);
+                        }}
+                        placeholder={callFbCities.length === 0 ? 'Search & select cities...' : 'Add more cities...'}
+                        style={{ flex: 1, minWidth: '100px', border: 'none', outline: 'none', fontSize: '12.5px', padding: '3px 2px', background: 'transparent' }}
+                      />
+                    </div>
+                    {callFbCityOpen && (() => {
+                      const q = callFbCitySearch.trim().toLowerCase();
+                      const pool =
+                        callFbStates.length > 0
+                          ? Array.from(
+                              new Set(
+                                callFbStates.flatMap((st) => callFbLocationOptions.stateToCities[st] || []),
+                              ),
+                            ).sort((a, b) => a.localeCompare(b))
+                          : callFbLocationOptions.allCities;
+                      const list = pool.filter((ct) => !q || ct.toLowerCase().includes(q));
+                      return (
+                        <div
+                          style={{
+                            position: 'absolute',
+                            top: '100%',
+                            left: 0,
+                            right: 0,
+                            marginTop: '4px',
+                            background: '#FFFFFF',
+                            border: '1px solid #CBD5E1',
+                            borderRadius: '10px',
+                            boxShadow: '0 10px 25px rgba(15, 23, 42, 0.14)',
+                            maxHeight: '190px',
+                            overflowY: 'auto',
+                            zIndex: 70,
+                          }}
+                        >
+                          {list.length === 0 ? (
+                            <div style={{ padding: '9px 11px', fontSize: '12px', color: '#64748B', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <span>No city found</span>
+                              {callFbCitySearch.trim() && (
+                                <button type="button" className="btn btn-sm btn-primary" onClick={() => toggleCallFbCity(callFbCitySearch.trim())}>
+                                  + Add &quot;{callFbCitySearch.trim()}&quot;
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            list.map((ct) => {
+                              const picked = callFbCities.includes(ct);
+                              const stLbl = callFbLocationOptions.cityToState[ct.toLowerCase()];
+                              return (
+                                <div
+                                  key={ct}
+                                  onMouseDown={(ev) => {
+                                    ev.preventDefault();
+                                    toggleCallFbCity(ct);
+                                  }}
+                                  style={{
+                                    padding: '7px 11px',
+                                    fontSize: '12.5px',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    background: picked ? '#ECFDF5' : '#FFFFFF',
+                                    color: picked ? '#047857' : '#1E293B',
+                                    fontWeight: picked ? 700 : 500,
+                                    borderBottom: '1px solid #F1F5F9',
+                                  }}
+                                >
+                                  <span>
+                                    {ct} {stLbl ? <span style={{ fontSize: '11px', color: '#64748B' }}>({stLbl})</span> : null}
+                                  </span>
+                                  {picked && <span style={{ fontSize: '11.5px', fontWeight: 700 }}>✓ Selected</span>}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 
