@@ -147,7 +147,20 @@ export default function LeadReportModal({
   const [showWaAddSchool, setShowWaAddSchool] = useState(false);
   const [waSchoolSearch, setWaSchoolSearch] = useState('');
   const [waStateFilter, setWaStateFilter] = useState(leadPreferredAreaRaw ? 'LEAD_AREA' : 'ALL');
+  const [waStateDropdownOpen, setWaStateDropdownOpen] = useState(false);
+  const waStateDropdownRef = React.useRef<HTMLDivElement | null>(null);
   const [waPartnerFilter, setWaPartnerFilter] = useState<'ALL' | 'PARTNER' | 'NON_PARTNER'>('ALL');
+
+  useEffect(() => {
+    if (!waStateDropdownOpen) return;
+    const onOut = (ev: MouseEvent) => {
+      if (waStateDropdownRef.current && !waStateDropdownRef.current.contains(ev.target as Node)) {
+        setWaStateDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOut);
+    return () => document.removeEventListener('mousedown', onOut);
+  }, [waStateDropdownOpen]);
   const [locationInvalidReason, setLocationInvalidReason] = useState<string | null>(null);
 
   // School Call & WhatsApp (Send Parent/Student Details to School) Modal State
@@ -3433,30 +3446,120 @@ export default function LeadReportModal({
                               borderColor: '#93C5FD',
                             }}
                           />
-                          <select
-                            className="form-control form-control-sm"
-                            value={waStateFilter}
-                            onChange={(e) => setWaStateFilter(e.target.value)}
-                            style={{
-                              flex: '0 1 160px',
-                              fontSize: '11.5px',
-                              borderRadius: '8px',
-                              borderColor: '#93C5FD',
-                              fontWeight: 600,
-                            }}
-                          >
-                            {leadPreferredAreaRaw && (
-                          <option value="LEAD_AREA">
-                            Lead Area: {leadPreferredAreaRaw} ({leadAreaSchoolsCount})
-                          </option>
-                        )}
-                        <option value="ALL">All States ({masterSchoolsList.length})</option>
-                            {allSchoolStates.map((st) => (
-                              <option key={st} value={st}>
-                                {st}
-                              </option>
-                            ))}
-                          </select>
+                          {/* Contained Custom State Dropdown inside WhatsApp Modal (Never Overflows) */}
+                          <div ref={waStateDropdownRef} style={{ position: 'relative', flex: '0 1 175px', minWidth: '150px' }}>
+                            <button
+                              type="button"
+                              className="form-control form-control-sm"
+                              onClick={() => setWaStateDropdownOpen((o) => !o)}
+                              style={{
+                                width: '100%',
+                                fontSize: '11.5px',
+                                borderRadius: '8px',
+                                borderColor: '#93C5FD',
+                                fontWeight: 600,
+                                background: '#FFFFFF',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '5px',
+                                cursor: 'pointer',
+                                textAlign: 'left',
+                              }}
+                            >
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {waStateFilter === 'LEAD_AREA' && leadPreferredAreaRaw
+                                  ? `Lead Area (${leadAreaSchoolsCount})`
+                                  : waStateFilter === 'ALL'
+                                    ? `All States (${masterSchoolsList.length})`
+                                    : waStateFilter}
+                              </span>
+                              <span style={{ fontSize: '9px', color: '#64748B', flexShrink: 0 }}>▼</span>
+                            </button>
+                            {waStateDropdownOpen && (
+                              <div
+                                style={{
+                                  position: 'absolute',
+                                  top: 'calc(100% + 4px)',
+                                  left: 0,
+                                  width: '100%',
+                                  minWidth: '190px',
+                                  maxWidth: '240px',
+                                  maxHeight: '210px',
+                                  overflowY: 'auto',
+                                  background: '#FFFFFF',
+                                  border: '1px solid #CBD5E1',
+                                  borderRadius: '10px',
+                                  boxShadow: '0 10px 25px rgba(15, 23, 42, 0.16)',
+                                  zIndex: 90,
+                                }}
+                              >
+                                {leadPreferredAreaRaw && (
+                                  <div
+                                    onMouseDown={(ev) => {
+                                      ev.preventDefault();
+                                      setWaStateFilter('LEAD_AREA');
+                                      setWaStateDropdownOpen(false);
+                                    }}
+                                    style={{
+                                      padding: '7px 10px',
+                                      fontSize: '11.5px',
+                                      cursor: 'pointer',
+                                      background: waStateFilter === 'LEAD_AREA' ? '#EFF6FF' : '#FFFFFF',
+                                      color: waStateFilter === 'LEAD_AREA' ? '#1D4ED8' : '#1E293B',
+                                      fontWeight: waStateFilter === 'LEAD_AREA' ? 700 : 600,
+                                      borderBottom: '1px solid #F1F5F9',
+                                      wordBreak: 'break-word',
+                                    }}
+                                  >
+                                    Lead Area: {leadPreferredAreaRaw.length > 30 ? `${leadPreferredAreaRaw.slice(0, 30)}...` : leadPreferredAreaRaw} ({leadAreaSchoolsCount})
+                                  </div>
+                                )}
+                                <div
+                                  onMouseDown={(ev) => {
+                                    ev.preventDefault();
+                                    setWaStateFilter('ALL');
+                                    setWaStateDropdownOpen(false);
+                                  }}
+                                  style={{
+                                    padding: '7px 10px',
+                                    fontSize: '11.5px',
+                                    cursor: 'pointer',
+                                    background: waStateFilter === 'ALL' ? '#EFF6FF' : '#FFFFFF',
+                                    color: waStateFilter === 'ALL' ? '#1D4ED8' : '#1E293B',
+                                    fontWeight: waStateFilter === 'ALL' ? 700 : 500,
+                                    borderBottom: '1px solid #F1F5F9',
+                                  }}
+                                >
+                                  All States ({masterSchoolsList.length})
+                                </div>
+                                {allSchoolStates.map((st) => {
+                                  const active = waStateFilter === st;
+                                  return (
+                                    <div
+                                      key={st}
+                                      onMouseDown={(ev) => {
+                                        ev.preventDefault();
+                                        setWaStateFilter(st);
+                                        setWaStateDropdownOpen(false);
+                                      }}
+                                      style={{
+                                        padding: '7px 10px',
+                                        fontSize: '11.5px',
+                                        cursor: 'pointer',
+                                        background: active ? '#EFF6FF' : '#FFFFFF',
+                                        color: active ? '#1D4ED8' : '#1E293B',
+                                        fontWeight: active ? 700 : 500,
+                                        borderBottom: '1px solid #F1F5F9',
+                                      }}
+                                    >
+                                      {st}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
                           <select
                             className="form-control form-control-sm"
                             value={waPartnerFilter}
