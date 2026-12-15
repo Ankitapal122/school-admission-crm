@@ -117,7 +117,21 @@ export default function LeadReportModal({
   };
 
   const [manualStateFilter, setManualStateFilter] = useState(leadPreferredAreaRaw ? 'LEAD_AREA' : 'ALL');
+  const [manualPartnerFilter, setManualPartnerFilter] = useState<'ALL' | 'PARTNER' | 'NON_PARTNER'>('ALL');
+  const [manualStateDropdownOpen, setManualStateDropdownOpen] = useState(false);
+  const manualStateDropdownRef = React.useRef<HTMLDivElement | null>(null);
   const [addingSchoolId, setAddingSchoolId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!manualStateDropdownOpen) return;
+    const onOutside = (ev: MouseEvent) => {
+      if (manualStateDropdownRef.current && !manualStateDropdownRef.current.contains(ev.target as Node)) {
+        setManualStateDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [manualStateDropdownOpen]);
 
   // WhatsApp Preview & Translation Modal State (Image 2)
   const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
@@ -1188,18 +1202,23 @@ export default function LeadReportModal({
     ? masterSchoolsList.filter((s: any) => matchesLeadPreferredArea(s)).length
     : masterSchoolsList.length;
 
-  // Filtered manual schools for search & state filter
-  const filteredManualSchools = masterSchoolsList.filter((s: any) => {
-    if (manualStateFilter === 'LEAD_AREA') {
-      if (!matchesLeadPreferredArea(s)) return false;
-    } else if (manualStateFilter !== 'ALL' && String(s.state || '').trim().toLowerCase() !== manualStateFilter.toLowerCase()) {
-      return false;
-    }
-    if (!manualSearchQuery.trim()) return true;
-    const tokens = manualSearchQuery.toLowerCase().trim().split(/\s+/);
-    const searchableText = `${s.name || ''} ${s.city || ''} ${s.state || ''} ${s.board || ''} ${s.gender || s.genderType || s.type || ''} ${s.schoolCode || ''} ${s.area || s.locality || ''} ${s.classes || ''} ${s.boardingType || ''}`.toLowerCase();
-    return tokens.every((token) => searchableText.includes(token));
-  });
+  // Filtered manual schools for search, state & partner/tie-up filter (Partner schools sorted first)
+  const filteredManualSchools = masterSchoolsList
+    .filter((s: any) => {
+      const isPartner = Boolean(s.isPartner);
+      if (manualPartnerFilter === 'PARTNER' && !isPartner) return false;
+      if (manualPartnerFilter === 'NON_PARTNER' && isPartner) return false;
+      if (manualStateFilter === 'LEAD_AREA') {
+        if (!matchesLeadPreferredArea(s)) return false;
+      } else if (manualStateFilter !== 'ALL' && String(s.state || '').trim().toLowerCase() !== manualStateFilter.toLowerCase()) {
+        return false;
+      }
+      if (!manualSearchQuery.trim()) return true;
+      const tokens = manualSearchQuery.toLowerCase().trim().split(/\s+/);
+      const searchableText = `${s.name || ''} ${s.city || ''} ${s.state || ''} ${s.board || ''} ${s.gender || s.genderType || s.type || ''} ${s.schoolCode || ''} ${s.area || s.locality || ''} ${s.classes || ''} ${s.boardingType || ''}`.toLowerCase();
+      return tokens.every((token) => searchableText.includes(token));
+    })
+    .sort((a: any, b: any) => (b.isPartner ? 1 : 0) - (a.isPartner ? 1 : 0));
 
   // Handle Direct Call & Log
   const handleLogCallAction = async (e: React.FormEvent) => {
@@ -2052,27 +2071,148 @@ export default function LeadReportModal({
                           </button>
                         )}
                       </div>
-                      <select
-                        className="form-control"
-                        value={manualStateFilter}
-                        onChange={(e) => setManualStateFilter(e.target.value)}
-                        style={{ flex: '0 1 200px', fontSize: '12px', padding: '7px 10px', fontWeight: 600 }}
-                      >
-                        {leadPreferredAreaRaw && (
-                          <option value="LEAD_AREA">
-                            Lead Area: {leadPreferredAreaRaw} ({leadAreaSchoolsCount})
-                          </option>
+                      {/* Contained Custom State Dropdown (Never Overflows Outside Card) */}
+                      <div ref={manualStateDropdownRef} style={{ position: 'relative', flex: '0 1 215px', minWidth: '175px' }}>
+                        <button
+                          type="button"
+                          className="form-control"
+                          onClick={() => setManualStateDropdownOpen((o) => !o)}
+                          style={{
+                            width: '100%',
+                            fontSize: '12px',
+                            padding: '7px 10px',
+                            fontWeight: 600,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '6px',
+                            background: '#FFFFFF',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {manualStateFilter === 'LEAD_AREA' && leadPreferredAreaRaw
+                              ? `Lead Area: ${leadPreferredAreaRaw} (${leadAreaSchoolsCount})`
+                              : manualStateFilter === 'ALL'
+                                ? `All States (${masterSchoolsList.length})`
+                                : `${manualStateFilter} (${masterSchoolsList.filter((s: any) => String(s.state || '').trim() === manualStateFilter).length})`}
+                          </span>
+                          <span style={{ fontSize: '10px', color: '#64748B', flexShrink: 0 }}>▼</span>
+                        </button>
+                        {manualStateDropdownOpen && (
+                          <div
+                            style={{
+                              position: 'absolute',
+                              top: 'calc(100% + 4px)',
+                              right: 0,
+                              width: '100%',
+                              minWidth: '215px',
+                              maxWidth: '270px',
+                              maxHeight: '220px',
+                              overflowY: 'auto',
+                              background: '#FFFFFF',
+                              border: '1px solid #CBD5E1',
+                              borderRadius: '10px',
+                              boxShadow: '0 10px 25px rgba(15, 23, 42, 0.16)',
+                              zIndex: 80,
+                            }}
+                          >
+                            {leadPreferredAreaRaw && (
+                              <div
+                                onMouseDown={(ev) => {
+                                  ev.preventDefault();
+                                  setManualStateFilter('LEAD_AREA');
+                                  setManualStateDropdownOpen(false);
+                                }}
+                                style={{
+                                  padding: '8px 11px',
+                                  fontSize: '12px',
+                                  cursor: 'pointer',
+                                  background: manualStateFilter === 'LEAD_AREA' ? '#EFF6FF' : '#FFFFFF',
+                                  color: manualStateFilter === 'LEAD_AREA' ? '#1D4ED8' : '#1E293B',
+                                  fontWeight: manualStateFilter === 'LEAD_AREA' ? 700 : 600,
+                                  borderBottom: '1px solid #F1F5F9',
+                                }}
+                              >
+                                Lead Area: {leadPreferredAreaRaw} ({leadAreaSchoolsCount})
+                              </div>
+                            )}
+                            <div
+                              onMouseDown={(ev) => {
+                                ev.preventDefault();
+                                setManualStateFilter('ALL');
+                                setManualStateDropdownOpen(false);
+                              }}
+                              style={{
+                                padding: '8px 11px',
+                                fontSize: '12px',
+                                cursor: 'pointer',
+                                background: manualStateFilter === 'ALL' ? '#EFF6FF' : '#FFFFFF',
+                                color: manualStateFilter === 'ALL' ? '#1D4ED8' : '#1E293B',
+                                fontWeight: manualStateFilter === 'ALL' ? 700 : 500,
+                                borderBottom: '1px solid #F1F5F9',
+                              }}
+                            >
+                              All States ({masterSchoolsList.length})
+                            </div>
+                            {allSchoolStates.map((st) => {
+                              const cnt = masterSchoolsList.filter((s: any) => String(s.state || '').trim() === st).length;
+                              const active = manualStateFilter === st;
+                              return (
+                                <div
+                                  key={st}
+                                  onMouseDown={(ev) => {
+                                    ev.preventDefault();
+                                    setManualStateFilter(st);
+                                    setManualStateDropdownOpen(false);
+                                  }}
+                                  style={{
+                                    padding: '7px 11px',
+                                    fontSize: '12px',
+                                    cursor: 'pointer',
+                                    background: active ? '#EFF6FF' : '#FFFFFF',
+                                    color: active ? '#1D4ED8' : '#1E293B',
+                                    fontWeight: active ? 700 : 500,
+                                    borderBottom: '1px solid #F1F5F9',
+                                  }}
+                                >
+                                  {st} ({cnt})
+                                </div>
+                              );
+                            })}
+                          </div>
                         )}
-                        <option value="ALL">All States ({masterSchoolsList.length})</option>
-                        {allSchoolStates.map((st) => {
-                          const cnt = masterSchoolsList.filter((s: any) => String(s.state || '').trim() === st).length;
-                          return (
-                            <option key={st} value={st}>
-                              {st} ({cnt})
-                            </option>
-                          );
-                        })}
-                      </select>
+                      </div>
+                    </div>
+
+                    {/* Tie-up / Non-Tie-up Filter Pills */}
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                      {(
+                        [
+                          { key: 'ALL', label: 'All Schools' },
+                          { key: 'PARTNER', label: 'Partner / Tie-up Only' },
+                          { key: 'NON_PARTNER', label: 'Non-Tie-up Only' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setManualPartnerFilter(opt.key)}
+                          style={{
+                            padding: '4px 10px',
+                            borderRadius: '999px',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            border: manualPartnerFilter === opt.key ? '1.5px solid #2563EB' : '1px solid #CBD5E1',
+                            background: manualPartnerFilter === opt.key ? '#2563EB' : '#FFFFFF',
+                            color: manualPartnerFilter === opt.key ? '#FFFFFF' : '#334155',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
                     </div>
 
                     <div style={{ maxHeight: '380px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', paddingRight: '4px' }}>
@@ -2109,12 +2249,27 @@ export default function LeadReportModal({
                               }}
                             >
                               <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-                                <strong style={{ color: '#0F172A', fontSize: '12.5px' }}>{s.name}</strong>
-                                {s.schoolCode && (
-                                  <span style={{ marginLeft: '6px', fontSize: '10px', color: '#64748B', fontWeight: 700, backgroundColor: '#F1F5F9', padding: '1px 5px', borderRadius: '4px' }}>
-                                    {s.schoolCode}
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                  <strong style={{ color: '#0F172A', fontSize: '12.5px' }}>{s.name}</strong>
+                                  {s.schoolCode && (
+                                    <span style={{ fontSize: '10px', color: '#64748B', fontWeight: 700, backgroundColor: '#F1F5F9', padding: '1px 5px', borderRadius: '4px' }}>
+                                      {s.schoolCode}
+                                    </span>
+                                  )}
+                                  <span
+                                    style={{
+                                      fontSize: '10px',
+                                      fontWeight: 800,
+                                      padding: '2px 7px',
+                                      borderRadius: '999px',
+                                      backgroundColor: s.isPartner ? '#DCFCE7' : '#F1F5F9',
+                                      color: s.isPartner ? '#15803D' : '#64748B',
+                                      border: s.isPartner ? '1px solid #86EFAC' : '1px solid #CBD5E1',
+                                    }}
+                                  >
+                                    {s.isPartner ? 'Partner / Tie-up' : 'Non-Tie-up'}
                                   </span>
-                                )}
+                                </div>
                                 <span style={{ color: '#64748B', fontSize: '11px', display: 'block', marginTop: '2px' }}>
                                   {s.city || 'India'}{s.state ? `, ${s.state}` : ''} • {s.board || 'CBSE'}
                                   {s.gender || s.genderType ? ` • ${s.gender || s.genderType}` : ''}
