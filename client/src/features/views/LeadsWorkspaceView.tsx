@@ -247,6 +247,8 @@ export function LeadsView({
   }, []);
 
   const dueReminderLeads = useMemo(() => {
+    // Only show live Parent Call Reminder popup to Managers (never to Admin)
+    if (isAdminUser) return [];
     return leads
       .filter((l: any) => {
         if (!l || dismissedReminderIds[l.id]) return false;
@@ -262,7 +264,7 @@ export function LeadsView({
         const mb = new Date(b.nextFollowUpDate || b.nextFollowUpAt).getTime();
         return ma - mb;
       });
-  }, [leads, reminderNowMs, dismissedReminderIds]);
+  }, [leads, reminderNowMs, dismissedReminderIds, isAdminUser]);
 
   const missedFollowUpsByManager = useMemo(() => {
     const map: Record<string, { name: string; count: number; leads: any[] }> = {};
@@ -3854,8 +3856,8 @@ export function LeadsView({
         </div>
       )}
 
-      {/* Live Scheduled Follow-up Reminder Popup */}
-      {dueReminderLeads.length > 0 && (
+      {/* Live Scheduled Follow-up Reminder Popup (Manager Only — Hidden for Admin) */}
+      {!isAdminUser && dueReminderLeads.length > 0 && (
         <div
           style={{
             position: 'fixed',
@@ -5411,36 +5413,158 @@ function LeadDetailModal({
     }
   };
 
+  const dossierObj = fullLeadDetail || lead;
+  const topCallLogs: any[] = Array.isArray(dossierObj?.callLogs) ? dossierObj.callLogs : [];
+  const topWaLogs: any[] = Array.isArray(dossierObj?.whatsappLogs) ? dossierObj.whatsappLogs : [];
+  const topOutboundWa = topWaLogs.filter((w: any) => String(w?.direction || 'outbound').toLowerCase() !== 'inbound');
+  const topIsUnanswered = (cl: any) => {
+    const oc = String(cl?.outcome || '').toLowerCase();
+    const dur = Number(cl?.durationSeconds || 0);
+    if (
+      oc.includes('no_answer') ||
+      oc.includes('not_picked') ||
+      oc.includes('not picked') ||
+      oc.includes('missed') ||
+      oc.includes('busy') ||
+      oc.includes('switched_off') ||
+      oc.includes('switched off') ||
+      oc.includes('callback_later') ||
+      oc.includes('call later') ||
+      oc.includes('not spoken')
+    ) {
+      return true;
+    }
+    return (
+      dur < 30 &&
+      oc !== 'interested' &&
+      !oc.includes('connected - interested') &&
+      oc !== 'not_interested' &&
+      oc !== 'wrong_number'
+    );
+  };
+  const topUnansweredCalls = topCallLogs.filter(topIsUnanswered);
+  const topScore = Number(dossierObj?.leadScore ?? dossierObj?.score ?? 0);
+  const topClassLabel = String(
+    dossierObj?.applyingForGrade || dossierObj?.admissionClass || dossierObj?.classGrade || 'N/A',
+  );
+  const topNextFollowRaw = dossierObj?.nextFollowUpDate || dossierObj?.nextFollowUpAt || lead?.nextFollowUpDate;
+  const topNextFollowMs = topNextFollowRaw ? new Date(topNextFollowRaw).getTime() : NaN;
+  const topLatestCallMs = topCallLogs[0]?.calledAt ? new Date(topCallLogs[0].calledAt).getTime() : 0;
+  const topMissedScheduledCall =
+    !Number.isNaN(topNextFollowMs) &&
+    topNextFollowMs < Date.now() &&
+    topLatestCallMs < topNextFollowMs;
+  const topAssignedMgrName =
+    dossierObj?.assignedManager?.fullName ||
+    dossierObj?.verifiedBy?.fullName ||
+    'Assigned Manager';
+  const topLastActivityRaw =
+    topCallLogs[0]?.calledAt ||
+    topWaLogs[0]?.sentAt ||
+    remarks[0]?.createdAt ||
+    dossierObj?.updatedAt ||
+    dossierObj?.createdAt;
+  const fmtTopDT = (dt: any) => {
+    if (!dt) return '—';
+    const x = new Date(dt);
+    if (Number.isNaN(x.getTime())) return '—';
+    return x.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+  };
+  const studentInitials = String(lead.studentName || 'ST')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0] || '')
+    .join('')
+    .toUpperCase();
+
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
         className="modal-content"
-        style={{ maxWidth: '880px', maxHeight: '90vh', overflowY: 'auto' }}
+        style={{ maxWidth: '1160px', width: '96vw', maxHeight: '93vh', overflowY: 'auto', borderRadius: '14px' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-header">
-          <div>
-            <h3 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--primary-navy)' }}>
-              <CrmIcon name="folder-open" size={16} /> {lead.studentName} ({lead.leadNumber || lead.id?.slice(0, 8)}) &bull; v{lead.version || 1}
-            </h3>
-            <span style={{ fontSize: '12px', color: '#64748B' }}>
-              Score: <strong>{lead.leadScore ?? lead.score ?? 0}</strong> &bull; Class:{' '}
-              {lead.applyingForGrade || lead.admissionClass || lead.classGrade || 'N/A'} &bull; Mobile:{' '}
-              {lead.parentPhone || lead.fatherPhone || lead.mobile || 'N/A'}
-            </span>
+        {/* Top Enterprise Header (Matching Reference Image) */}
+        <div
+          className="modal-header lead-modal-header"
+          style={{
+            padding: '14px 20px',
+            borderBottom: '1px solid #E2E8F0',
+            background: '#FFFFFF',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '12px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <CrmIcon name="folder-open" size={18} color="#1E293B" />
+              <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
+                {lead.studentName} ({lead.leadNumber || lead.id?.slice(0, 8)}) &bull; v{lead.version || 1}
+              </h3>
+              <span
+                style={{
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  padding: '2px 9px',
+                  borderRadius: '999px',
+                  background: '#EFF6FF',
+                  color: '#1D4ED8',
+                  border: '1px solid #BFDBFE',
+                }}
+              >
+                {topClassLabel}
+              </span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '5px', fontSize: '12px', color: '#475569' }}>
+              <span>
+                Score: <strong>{topScore}</strong>{topScore >= 70 ? ' (High Priority)' : ''}
+              </span>
+              <span>
+                Mobile: <strong>{lead.parentPhone || lead.fatherPhone || lead.mobile || 'N/A'}</strong>
+              </span>
+              {topUnansweredCalls.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('call_reminders')}
+                  style={{
+                    fontSize: '11.5px',
+                    fontWeight: 700,
+                    padding: '2px 10px',
+                    borderRadius: '999px',
+                    background: '#FEF3C7',
+                    color: '#92400E',
+                    border: '1px solid #FDE68A',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Unanswered Calls Tracker: {topUnansweredCalls.length} Failed {topUnansweredCalls.length === 1 ? 'Attempt' : 'Attempts'}
+                </button>
+              )}
+            </div>
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             <button
               type="button"
-              className="btn btn-sm btn-primary"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              className="btn btn-sm btn-outline"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', background: '#FFFFFF' }}
               onClick={() => setActiveTab('wa_chat')}
             >
               <CrmIcon name="message-square" size={14} /> WhatsApp Chat History
             </button>
             <a
               href={`tel:${String(lead.parentPhone || lead.fatherPhone || lead.mobile || '').replace(/\s+/g, '')}`}
-              className="btn btn-sm btn-success"
+              className="btn btn-sm btn-primary"
               style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
               onClick={() => {
                 setDossierCallStartedAt(Date.now());
@@ -5450,19 +5574,136 @@ function LeadDetailModal({
             >
               <CrmIcon name="phone" size={14} /> {dossierCallStartedAt ? `On Call (${String(Math.floor(dossierCallElapsedSec / 60)).padStart(2, '0')}:${String(dossierCallElapsedSec % 60).padStart(2, '0')})` : 'Call Parent'}
             </a>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#FFFFFF' }}
+              onClick={() => setActiveTab('remarks')}
+            >
+              + Add Note
+            </button>
             <button className="btn btn-sm btn-outline" onClick={onClose}>
               <CrmIcon name="x" size={16} />
             </button>
           </div>
         </div>
 
+        {/* Hero Profile + 5-Metric Summary Bar (Matching Reference Image) */}
+        <div
+          style={{
+            padding: '12px 20px',
+            background: '#F8FAFC',
+            borderBottom: '1px solid #E2E8F0',
+            display: 'flex',
+            gap: '12px',
+            flexWrap: 'wrap',
+            alignItems: 'stretch',
+          }}
+        >
+          {/* Left Student Profile Mini-Card */}
+          <div
+            style={{
+              background: '#FFFFFF',
+              border: '1px solid #E2E8F0',
+              borderRadius: '12px',
+              padding: '10px 14px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '11px',
+              flex: '1 1 250px',
+              minWidth: '230px',
+            }}
+          >
+            <div
+              style={{
+                width: '44px',
+                height: '44px',
+                borderRadius: '12px',
+                background: '#EFF6FF',
+                border: '1px solid #BFDBFE',
+                color: '#1D4ED8',
+                fontSize: '15px',
+                fontWeight: 800,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              {studentInitials}
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>
+                {lead.studentName} | {topClassLabel} | Score: {topScore}
+              </div>
+              <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '2px' }}>
+                Status: <strong>{String(dossierObj?.status || 'Active Lead').replace(/_/g, ' ')}</strong>
+              </div>
+              <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
+                Last Activity: {fmtTopDT(topLastActivityRaw)}
+              </div>
+            </div>
+          </div>
+
+          {/* Right 5-KPI Strip */}
+          <div
+            style={{
+              background: '#FFFFFF',
+              border: '1px solid #E2E8F0',
+              borderRadius: '12px',
+              padding: '10px 14px',
+              flex: '3 1 540px',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(115px, 1fr))',
+              gap: '10px',
+              alignItems: 'center',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '11px', fontWeight: 600, color: '#64748B' }}>Lead Score</div>
+              <div style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>{topScore}/100</div>
+            </div>
+            <div style={{ borderLeft: '1px solid #F1F5F9', paddingLeft: '10px' }}>
+              <div style={{ fontSize: '11px', fontWeight: 600, color: '#64748B' }}>Schools Sent</div>
+              <div style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>{shortlists.length}</div>
+            </div>
+            <div style={{ borderLeft: '1px solid #F1F5F9', paddingLeft: '10px' }}>
+              <div style={{ fontSize: '11px', fontWeight: 600, color: '#64748B' }}>Unanswered Calls</div>
+              <div style={{ fontSize: '18px', fontWeight: 800, color: topUnansweredCalls.length > 0 ? '#DC2626' : '#0F172A', marginTop: '2px' }}>
+                {topUnansweredCalls.length}
+              </div>
+              <div style={{ fontSize: '10px', color: '#64748B' }}>No Pick-up / Not Picked Up</div>
+            </div>
+            <div style={{ borderLeft: '1px solid #F1F5F9', paddingLeft: '10px' }}>
+              <div style={{ fontSize: '11px', fontWeight: 600, color: '#64748B' }}>WA Messages</div>
+              <div style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>{topOutboundWa.length}</div>
+              <div style={{ fontSize: '10px', color: '#64748B' }}>Total sent to parent</div>
+            </div>
+            <div style={{ borderLeft: '1px solid #F1F5F9', paddingLeft: '10px' }}>
+              <div style={{ fontSize: '11px', fontWeight: 600, color: topMissedScheduledCall ? '#B91C1C' : '#64748B' }}>
+                {topMissedScheduledCall ? 'Missed Scheduled Call' : 'Next Follow-up'}
+              </div>
+              <div style={{ fontSize: '12.5px', fontWeight: 800, color: topMissedScheduledCall ? '#DC2626' : '#0F172A', marginTop: '3px', lineHeight: 1.25 }}>
+                {topNextFollowRaw ? fmtTopDT(topNextFollowRaw) : 'Not Scheduled'}
+              </div>
+              <div style={{ fontSize: '10px', fontWeight: topMissedScheduledCall ? 700 : 500, color: topMissedScheduledCall ? '#B91C1C' : '#64748B', marginTop: '1px' }}>
+                {topMissedScheduledCall
+                  ? 'Not Called by Manager'
+                  : topNextFollowRaw
+                    ? '(Callback Later)'
+                    : 'No pending reminder'}
+              </div>
+            </div>
+          </div>
+        </div>
+
         {/* Sub-Tabs */}
-        <div style={{ display: 'flex', gap: '6px', padding: '10px 20px', borderBottom: '1px solid #E2E8F0', flexWrap: 'wrap', background: '#F8FAFC' }}>
+        <div style={{ display: 'flex', gap: '6px', padding: '10px 20px', borderBottom: '1px solid #E2E8F0', flexWrap: 'wrap', background: '#FFFFFF' }}>
           {(
             [
               ['overview', 'Full Dossier (Complete Record)'],
-              ['call_reminders', `Call & Reminders (${(fullLeadDetail?.callLogs || []).length})`],
-              ['wa_chat', `WhatsApp Chat History (${(fullLeadDetail?.whatsappLogs || []).length})`],
+              ['call_reminders', `Call & Reminders (${topCallLogs.length})`],
+              ['wa_chat', `WhatsApp Chat History (${topWaLogs.length})`],
               ['profile', 'Profile (v' + (lead.version || 1) + ')'],
               ['remarks', `Remarks (${remarks.length})`],
               ['shortlist', `AI Match & Shortlist (${shortlists.length})`],
@@ -5473,8 +5714,18 @@ function LeadDetailModal({
           ).map(([k, lbl]) => (
             <button
               key={k}
-              className={`btn btn-sm ${activeTab === k ? 'btn-navy' : 'btn-outline'}`}
+              type="button"
               onClick={() => setActiveTab(k)}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '8px',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                border: activeTab === k ? '1px solid #2563EB' : '1px solid transparent',
+                background: activeTab === k ? '#2563EB' : 'transparent',
+                color: activeTab === k ? '#FFFFFF' : '#334155',
+              }}
             >
               {lbl}
             </button>
@@ -6187,6 +6438,255 @@ function LeadDetailModal({
                       {st.done ? '✓ ' : ''}{st.label}
                     </div>
                   ))}
+                </div>
+
+                {/* Missed Scheduled Callback Audit Alert (Visible on Student Dossier so Admin sees when Manager fixed a time but didn't call) */}
+                {topMissedScheduledCall && (
+                  <div
+                    style={{
+                      background: '#FEF2F2',
+                      border: '1.5px solid #FCA5A5',
+                      borderRadius: '10px',
+                      padding: '10px 14px',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '10px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '12px', fontWeight: 800, color: '#991B1B', textTransform: 'uppercase' }}>
+                        Missed Scheduled Call by Manager ({topAssignedMgrName})
+                      </div>
+                      <div style={{ fontSize: '12px', color: '#7F1D1D', marginTop: '2px' }}>
+                        Fixed callback time was <strong>{fmtTopDT(topNextFollowRaw)}</strong> — Manager did <strong>not call</strong> the parent after this scheduled time.
+                      </div>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 800,
+                        padding: '3px 10px',
+                        borderRadius: '999px',
+                        background: '#DC2626',
+                        color: '#FFFFFF',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      Not Called / Overdue
+                    </span>
+                  </div>
+                )}
+
+                {/* 0.5 TWO-COLUMN STARTING OVERVIEW GRID (Matching Reference Image) */}
+                <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '14px', alignItems: 'start' }}>
+                  {/* Left Column: Call Attempts & No-Answer Tracker + Call & Feedback Log */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 }}>
+                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '14px' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', textTransform: 'uppercase', letterSpacing: '0.3px' }}>
+                        CALL ATTEMPTS &amp; NO-ANSWER TRACKER (PARENT NOT PICKING UP)
+                      </div>
+                      <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px', marginBottom: '10px' }}>
+                        Parent Unanswered Calls History
+                      </div>
+
+                      <div
+                        style={{
+                          background: '#FFFBEB',
+                          border: '1px solid #FDE68A',
+                          borderRadius: '10px',
+                          padding: '12px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 800, color: '#991B1B' }}>
+                          <span style={{ width: '8px', height: '8px', borderRadius: '999px', background: '#DC2626', display: 'inline-block' }} />
+                          <span>
+                            PARENT UNANSWERED CALLS TRACKER ({topUnansweredCalls.length} Failed {topUnansweredCalls.length === 1 ? 'Attempt' : 'Attempts'})
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#78350F', marginTop: '2px', marginBottom: '10px' }}>
+                          Logs when parent call was not picked up / unanswered
+                        </div>
+
+                        {topUnansweredCalls.length === 0 ? (
+                          <div style={{ background: '#FFFFFF', border: '1px solid #FDE68A', borderRadius: '8px', padding: '10px', fontSize: '12px', color: '#64748B', textAlign: 'center' }}>
+                            No unanswered / not-picked call attempts yet.
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '240px', overflowY: 'auto' }}>
+                            {topUnansweredCalls.slice(0, 8).map((cl: any, idx: number) => (
+                              <div
+                                key={cl.id || idx}
+                                style={{
+                                  background: '#FFFFFF',
+                                  border: '1px solid #FDE68A',
+                                  borderRadius: '8px',
+                                  padding: '9px 11px',
+                                }}
+                              >
+                                <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#0F172A', lineHeight: 1.4 }}>
+                                  Attempt {topUnansweredCalls.length - idx}: {fmtDateTime(cl.calledAt || cl.createdAt)} | Called by{' '}
+                                  {cl.caller?.fullName || 'Manager'} | Status:{' '}
+                                  <span style={{ color: '#DC2626', textTransform: 'uppercase' }}>
+                                    {String(cl.outcome || 'NO ANSWER / NOT PICKED UP').replace(/_/g, ' ')}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '3px' }}>
+                                  Note: &quot;{cl.notes || 'Parent did not pick up — follow-up rescheduled.'}&quot;
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
+                          <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 9px', borderRadius: '6px', background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D' }}>
+                            Total Unanswered Attempts: {topUnansweredCalls.length}
+                          </span>
+                          {topUnansweredCalls[0] && (
+                            <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 9px', borderRadius: '6px', background: '#FEF3C7', color: '#92400E', border: '1px solid #FCD34D' }}>
+                              Last Attempt: {fmtDateTime(topUnansweredCalls[0].calledAt || topUnansweredCalls[0].createdAt)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Call & Feedback Log Preview Card */}
+                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '14px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', textTransform: 'uppercase' }}>
+                          CALL &amp; FEEDBACK LOG ({detailCallLogs.length})
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          style={{ padding: '3px 10px', fontSize: '11.5px' }}
+                          onClick={() => setShowDossierCallForm(true)}
+                        >
+                          + Log Call
+                        </button>
+                      </div>
+                      {detailCallLogs.length === 0 ? (
+                        <div style={{ fontSize: '12px', color: '#64748B' }}>No call feedback logged yet.</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '210px', overflowY: 'auto' }}>
+                          {detailCallLogs.slice(0, 6).map((cl: any, idx: number) => {
+                            const isNoAns = topIsUnanswered(cl);
+                            return (
+                              <div key={cl.id || idx} style={{ paddingBottom: '8px', borderBottom: idx === Math.min(detailCallLogs.length, 6) - 1 ? 'none' : '1px solid #F1F5F9' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: '11.5px' }}>
+                                  <span
+                                    style={{
+                                      fontSize: '10.5px',
+                                      fontWeight: 800,
+                                      padding: '2px 7px',
+                                      borderRadius: '5px',
+                                      background: isNoAns ? '#FEE2E2' : '#DCFCE7',
+                                      color: isNoAns ? '#B91C1C' : '#15803D',
+                                      textTransform: 'uppercase',
+                                    }}
+                                  >
+                                    [{String(cl.outcome || 'LOGGED').replace(/_/g, ' ')}]
+                                  </span>
+                                  <strong style={{ color: '#0F172A' }}>{fmtDateTime(cl.calledAt || cl.createdAt)}</strong>
+                                </div>
+                                <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '3px' }}>
+                                  {cl.notes || 'No remarks.'} &bull; By: <strong>{cl.caller?.fullName || 'Manager'}</strong>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right Column: Schools Sent on WhatsApp + School Visit + Admission & Fees */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0 }}>
+                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '14px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', textTransform: 'uppercase' }}>
+                          SCHOOLS SENT ON WHATSAPP ({shortlists.length})
+                        </span>
+                        <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: '#DCFCE7', color: '#15803D' }}>
+                          {outboundWaLogs.length} WA Sent
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>Shortlisted Schools:</div>
+                      {shortlists.length === 0 ? (
+                        <div style={{ fontSize: '12px', color: '#64748B' }}>No schools shortlisted or sent yet.</div>
+                      ) : (
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                          {shortlists.map((sl: any, idx: number) => (
+                            <span
+                              key={sl.id || idx}
+                              style={{
+                                fontSize: '11.5px',
+                                fontWeight: 700,
+                                padding: '5px 9px',
+                                borderRadius: '8px',
+                                background: '#F8FAFC',
+                                border: '1px solid #E2E8F0',
+                                color: '#0F172A',
+                              }}
+                            >
+                              {idx + 1}. {sl.school?.name || sl.schoolName || 'School'}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {outboundWaLogs[0] && (
+                        <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '8px 10px', fontSize: '11.5px', color: '#334155' }}>
+                          <div style={{ fontSize: '10.5px', color: '#64748B', marginBottom: '2px' }}>
+                            Last WA ({fmtDateTime(outboundWaLogs[0].sentAt || outboundWaLogs[0].createdAt)}):
+                          </div>
+                          <div>{String(outboundWaLogs[0].messageText || outboundWaLogs[0].content || 'School list shared on WhatsApp.').slice(0, 140)}</div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '14px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', textTransform: 'uppercase' }}>
+                          SCHOOL VISIT &amp; SELECTION JOURNEY ({chronologicalTours.length} Visits)
+                        </span>
+                        <span style={{ fontSize: '10.5px', fontWeight: 600, padding: '2px 8px', borderRadius: '6px', background: '#F1F5F9', color: '#475569' }}>
+                          Online Zoom &bull; Offline Campus
+                        </span>
+                      </div>
+                      {chronologicalTours.length === 0 ? (
+                        <div style={{ fontSize: '12px', color: '#64748B' }}>No school visits or online tours scheduled yet.</div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          {chronologicalTours.slice(0, 4).map((tr: any, idx: number) => (
+                            <div key={tr.id || idx} style={{ fontSize: '12px', color: '#1E293B', background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: '8px', padding: '7px 10px' }}>
+                              <strong>{tr.school?.name || tr.schoolName || 'School'}</strong> ({tr.tourType || 'Visit'}) &bull; {fmtDateTime(tr.scheduledAt)} &bull;{' '}
+                              <span style={{ color: '#1D4ED8', fontWeight: 700 }}>{tr.status || 'Scheduled'}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '14px' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', textTransform: 'uppercase', marginBottom: '6px' }}>
+                        ADMISSION CONFIRMATION &amp; FEES
+                      </div>
+                      <div style={{ fontSize: '12px', color: '#334155', lineHeight: 1.55 }}>
+                        <div>
+                          Status:{' '}
+                          <strong style={{ color: hasAdmissionConfirmed ? '#15803D' : '#64748B' }}>
+                            {hasAdmissionConfirmed ? 'Admission Confirmed' : 'No active admission yet.'}
+                          </strong>
+                        </div>
+                        <div>
+                          Total Fees Paid: <strong>₹{Number(totalPaidAmt || 0).toLocaleString('en-IN')}</strong>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* 1. STAFF OWNERSHIP & SUBMISSION RECORD */}
