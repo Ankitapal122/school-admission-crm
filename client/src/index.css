@@ -1095,4 +1095,11 @@ body,
   .crm-grid-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
+  .wa-modal-content {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  .todays-work-admin-header input {
+    max-width: 100% !important;
+  }
 }

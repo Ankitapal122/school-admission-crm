@@ -3348,6 +3348,7 @@ export default function LeadReportModal({
                                     display: 'flex',
                                     justifyContent: 'space-between',
                                     alignItems: 'center',
+                                    flexWrap: 'wrap',
                                     gap: '8px',
                                     width: '100%',
                                     textAlign: 'left',
