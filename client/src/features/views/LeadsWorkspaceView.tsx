@@ -133,14 +133,69 @@ export function LeadsView({
   const leadFormOpts = useLeadFormOptions();
   const [callFbBudget, setCallFbBudget] = useState('');
   const [callFbBudgetSelect, setCallFbBudgetSelect] = useState('');
+  const [callFbBoard, setCallFbBoard] = useState('');
   const [callFbRecordingLink, setCallFbRecordingLink] = useState('');
   const [callFbRecordingFile, setCallFbRecordingFile] = useState<File | null>(null);
   const [callFbNextFollowUp, setCallFbNextFollowUp] = useState('');
   const [callFbFollowUpDate, setCallFbFollowUpDate] = useState('');
   const [callFbFollowUpTime, setCallFbFollowUpTime] = useState('11:00');
+  const [callFbFollowUpMinuteRaw, setCallFbFollowUpMinuteRaw] = useState('00');
   const [callFbFollowUpSaved, setCallFbFollowUpSaved] = useState(false);
   const [callFbFollowUpEditing, setCallFbFollowUpEditing] = useState(false);
   const [leadFollowUpDateFilter, setLeadFollowUpDateFilter] = useState<'all' | 'today' | 'upcoming' | 'overdue'>('all');
+  const [reminderNowMs, setReminderNowMs] = useState<number>(() => Date.now());
+  const [dismissedReminderIds, setDismissedReminderIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const t = setInterval(() => setReminderNowMs(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
+
+  const dueReminderLeads = useMemo(() => {
+    return leads
+      .filter((l: any) => {
+        if (!l || dismissedReminderIds[l.id]) return false;
+        const raw = l.nextFollowUpDate || l.nextFollowUpAt;
+        if (!raw) return false;
+        const ms = new Date(raw).getTime();
+        if (Number.isNaN(ms)) return false;
+        // Show popup from 15 minutes before scheduled time up to 60 minutes after
+        return ms <= reminderNowMs + 15 * 60 * 1000 && ms >= reminderNowMs - 60 * 60 * 1000;
+      })
+      .sort((a: any, b: any) => {
+        const ma = new Date(a.nextFollowUpDate || a.nextFollowUpAt).getTime();
+        const mb = new Date(b.nextFollowUpDate || b.nextFollowUpAt).getTime();
+        return ma - mb;
+      });
+  }, [leads, reminderNowMs, dismissedReminderIds]);
+
+  const missedFollowUpsByManager = useMemo(() => {
+    const map: Record<string, { name: string; count: number; leads: any[] }> = {};
+    let total = 0;
+    for (const l of leads) {
+      const raw = l.nextFollowUpDate || l.nextFollowUpAt;
+      if (!raw) continue;
+      const ms = new Date(raw).getTime();
+      if (Number.isNaN(ms) || ms >= reminderNowMs) continue;
+      // Only count leads that actually had a follow-up set after being called/worked
+      const attempts = Number(l.callAttempts ?? l.call_attempts ?? l._count?.callLogs ?? 0);
+      const outcome = String(l.lastCallOutcome || '').toLowerCase();
+      if (attempts === 0 && !outcome) continue;
+      total += 1;
+      const mgrName =
+        l.assignedManager?.fullName ||
+        l.managerName ||
+        l.assignedCounsellor?.fullName ||
+        'Unassigned Manager';
+      if (!map[mgrName]) map[mgrName] = { name: mgrName, count: 0, leads: [] };
+      map[mgrName].count += 1;
+      map[mgrName].leads.push(l);
+    }
+    return {
+      total,
+      managers: Object.values(map).sort((a, b) => b.count - a.count),
+    };
+  }, [leads, reminderNowMs]);
 
   const parseFeeRangeToBudgetMax = (label: string): number | undefined => {
     const str = String(label || '').trim();
@@ -208,6 +263,14 @@ export function LeadsView({
     callFbNextFollowUp ||
     (callFbFollowUpDate ? `${callFbFollowUpDate}T${callFbFollowUpTime || '11:00'}` : '');
 
+  const isFollowUpOutcomeSelected =
+    callFbOutcome.toLowerCase().includes('call later') ||
+    callFbOutcome.toLowerCase().includes('not spoken') ||
+    callFbOutcome.toLowerCase().includes('not free today') ||
+    callFbOutcome.toLowerCase().includes('callback') ||
+    callFbOutcome.toLowerCase().includes('busy') ||
+    Boolean(effectiveCallFbFollowUp);
+
   const isCallLaterOutcomeSelected =
     callFbOutcome.toLowerCase().includes('call later') ||
     callFbOutcome.toLowerCase().includes('not spoken') ||
@@ -216,14 +279,16 @@ export function LeadsView({
   const handleSubmitCallFeedback = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!callFeedbackLead) return;
+    if (callFbDurationSec < 30 && !isFollowUpOutcomeSelected) {
+      onShowToast(
+        `Call duration was only ${callFbDurationSec}s. Minimum 30 seconds talk time is required to fill feedback (or select "Not Spoken / Call Later" to schedule a reminder).`,
+        'warning',
+      );
+      return;
+    }
     setSavingCallFb(true);
     try {
-      const isMoveToFollowUp =
-        isCallLaterOutcomeSelected ||
-        Boolean(effectiveCallFbFollowUp) ||
-        callFbOutcome.toLowerCase().includes('not free today') ||
-        callFbOutcome.toLowerCase().includes('callback') ||
-        callFbOutcome.toLowerCase().includes('busy');
+      const isMoveToFollowUp = isFollowUpOutcomeSelected;
       const trimmedRecLink = callFbRecordingLink.trim();
       const followUpIso = effectiveCallFbFollowUp
         ? new Date(effectiveCallFbFollowUp).toISOString()
@@ -244,6 +309,7 @@ export function LeadsView({
         duration_seconds: callFbDurationSec,
         isGenuine: isCallLaterOutcomeSelected ? false : callFbGenuine,
         budgetMax: resolvedBudgetMax,
+        preferredBoard: callFbBoard || undefined,
         notes:
           callFbNotes.trim() ||
           (effectiveCallFbFollowUp
@@ -2057,6 +2123,51 @@ export function LeadsView({
             </div>
           )}
 
+        {/* Admin Missed / Ignored Follow-up Calls Tracker */}
+        {isTodaysWorkView &&
+          isAdminUser &&
+          adminWorkTab === 'followups' &&
+          followUpSubFilter === 'lead' &&
+          missedFollowUpsByManager.total > 0 && (
+            <div
+              style={{
+                padding: '10px 18px',
+                background: '#FEF2F2',
+                borderBottom: '1px solid #FECACA',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '10px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ fontSize: '12px', fontWeight: 800, color: '#991B1B' }}>
+                Missed / Ignored Parent Follow-up Calls ({missedFollowUpsByManager.total} Overdue):
+              </div>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                {missedFollowUpsByManager.managers.map((m) => (
+                  <button
+                    key={m.name}
+                    type="button"
+                    onClick={() => setLeadFollowUpDateFilter('overdue')}
+                    style={{
+                      padding: '3px 9px',
+                      borderRadius: '999px',
+                      border: '1px solid #FCA5A5',
+                      background: '#FFFFFF',
+                      color: '#B91C1C',
+                      fontSize: '11.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {m.name}: {m.count} Missed
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
         {isTodaysWorkView && (isAdminUser ? adminWorkTab === 'followups' : (managerSubTab === 'default' && statusFilter === 'followups')) && followUpSubFilter === 'visit' ? (
           <div style={{ padding: '14px 18px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '12px' }}>
@@ -3702,17 +3813,23 @@ export function LeadsView({
                 setActiveCallSec(0);
                 setCallFbDurationSec(finalSec);
                 setCallFeedbackLead(l);
-                setCallFbOutcome('Connected - Interested');
+                setCallFbOutcome(
+                  finalSec >= 30
+                    ? 'Connected - Interested'
+                    : 'Not Spoken - Call Later (Move to Lead Follow-up)',
+                );
                 setCallFbNotes('');
-                setCallFbGenuine(true);
+                setCallFbGenuine(finalSec >= 30);
                 const mappedBudget = mapBudgetNumToFormState(l.budgetMax);
                 setCallFbBudgetSelect(mappedBudget.select);
                 setCallFbBudget(mappedBudget.manual);
+                setCallFbBoard(l.preferredBoard || l.board || '');
                 setCallFbRecordingLink('');
                 setCallFbRecordingFile(null);
                 setCallFbNextFollowUp('');
                 setCallFbFollowUpDate('');
                 setCallFbFollowUpTime('11:00');
+                setCallFbFollowUpMinuteRaw('00');
                 setCallFbFollowUpSaved(false);
                 setCallFbFollowUpEditing(false);
               }}
@@ -3748,6 +3865,132 @@ export function LeadsView({
             >
               Cancel
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Live Scheduled Follow-up Reminder Popup */}
+      {dueReminderLeads.length > 0 && (
+        <div
+          style={{
+            position: 'fixed',
+            top: '72px',
+            right: '16px',
+            zIndex: 2350,
+            maxWidth: '370px',
+            width: 'calc(100vw - 32px)',
+            background: '#FFFFFF',
+            border: '2px solid #2563EB',
+            borderRadius: '14px',
+            boxShadow: '0 20px 40px rgba(15, 23, 42, 0.25)',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              background: '#1E3A8A',
+              color: '#FFFFFF',
+              padding: '9px 14px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <div style={{ fontSize: '12.5px', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <CrmIcon name="bell" size={14} color="#FDE68A" />
+              <span>Parent Call Reminder ({dueReminderLeads.length} Due)</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const next: Record<string, boolean> = { ...dismissedReminderIds };
+                dueReminderLeads.forEach((dl: any) => {
+                  next[dl.id] = true;
+                });
+                setDismissedReminderIds(next);
+              }}
+              style={{
+                border: 'none',
+                background: 'rgba(255,255,255,0.16)',
+                color: '#FFFFFF',
+                borderRadius: '6px',
+                padding: '2px 8px',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+          <div style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '260px', overflowY: 'auto' }}>
+            {dueReminderLeads.slice(0, 3).map((rl: any) => {
+              const dt = new Date(rl.nextFollowUpDate || rl.nextFollowUpAt);
+              const isLate = dt.getTime() < reminderNowMs;
+              const phone = rl.parentPhone || rl.fatherPhone || rl.mobile || '';
+              return (
+                <div
+                  key={rl.id}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: '10px',
+                    background: isLate ? '#FEF2F2' : '#EFF6FF',
+                    border: `1px solid ${isLate ? '#FECACA' : '#BFDBFE'}`,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                    <strong style={{ fontSize: '12.5px', color: '#0F172A' }}>{rl.studentName}</strong>
+                    <span
+                      style={{
+                        fontSize: '10.5px',
+                        fontWeight: 800,
+                        padding: '2px 7px',
+                        borderRadius: '999px',
+                        background: isLate ? '#DC2626' : '#2563EB',
+                        color: '#FFFFFF',
+                      }}
+                    >
+                      {isLate ? 'Overdue' : 'Due Now'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '2px' }}>
+                    Parent: {rl.parentName || rl.fatherName || 'Parent'} • {phone || 'N/A'}
+                  </div>
+                  <div style={{ fontSize: '11.5px', fontWeight: 700, color: isLate ? '#B91C1C' : '#1D4ED8', marginTop: '3px' }}>
+                    Scheduled: {dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })},{' '}
+                    {dt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px', marginTop: '7px', flexWrap: 'wrap' }}>
+                    {phone && (
+                      <a
+                        href={`tel:${String(phone).replace(/\s+/g, '')}`}
+                        onClick={() => {
+                          setActiveCallLead({ lead: rl, startedAt: Date.now() });
+                          setActiveCallSec(0);
+                          setDismissedReminderIds((p) => ({ ...p, [rl.id]: true }));
+                        }}
+                        className="btn btn-sm btn-success"
+                        style={{ padding: '4px 10px', fontSize: '11px', textDecoration: 'none' }}
+                      >
+                        Call Now
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      style={{ padding: '4px 10px', fontSize: '11px' }}
+                      onClick={() => {
+                        setSelectedLead(rl);
+                        setDismissedReminderIds((p) => ({ ...p, [rl.id]: true }));
+                      }}
+                    >
+                      Open Dossier
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -3792,18 +4035,30 @@ export function LeadsView({
                   style={{
                     padding: '9px 12px',
                     borderRadius: '10px',
-                    background: '#F0FDF4',
-                    border: '1.5px solid #86EFAC',
-                    color: '#166534',
+                    background: callFbDurationSec >= 30 ? '#F0FDF4' : '#FEF2F2',
+                    border: `1.5px solid ${callFbDurationSec >= 30 ? '#86EFAC' : '#FCA5A5'}`,
+                    color: callFbDurationSec >= 30 ? '#166534' : '#991B1B',
                     fontSize: '12px',
                     fontWeight: 700,
                   }}
                 >
-                  Call Duration Recorded:{' '}
-                  <span style={{ fontFamily: 'monospace' }}>
-                    {String(Math.floor(callFbDurationSec / 60)).padStart(2, '0')}:{String(callFbDurationSec % 60).padStart(2, '0')}
-                  </span>{' '}
-                  — All Call Outcomes unlocked
+                  {callFbDurationSec >= 30 ? (
+                    <>
+                      Call Duration Recorded:{' '}
+                      <span style={{ fontFamily: 'monospace' }}>
+                        {String(Math.floor(callFbDurationSec / 60)).padStart(2, '0')}:{String(callFbDurationSec % 60).padStart(2, '0')}
+                      </span>{' '}
+                      — Full Feedback Unlocked (30s+ talk time)
+                    </>
+                  ) : (
+                    <>
+                      Call duration was only{' '}
+                      <span style={{ fontFamily: 'monospace' }}>
+                        {String(Math.floor(callFbDurationSec / 60)).padStart(2, '0')}:{String(callFbDurationSec % 60).padStart(2, '0')}
+                      </span>
+                      . Minimum <strong>30 seconds</strong> talk time is required to fill full feedback — or select <strong>Not Spoken / Call Later</strong> to schedule a follow-up reminder.
+                    </>
+                  )}
                 </div>
 
                 <div className="form-group" style={{ margin: 0 }}>
@@ -3813,8 +4068,8 @@ export function LeadsView({
                     value={callFbOutcome}
                     onChange={(e) => setCallFbOutcome(e.target.value)}
                   >
-                    <option value="Connected - Interested">
-                      Connected - Interested
+                    <option value="Connected - Interested" disabled={callFbDurationSec < 30}>
+                      Connected - Interested {callFbDurationSec < 30 ? '(Requires 30s+ talk)' : ''}
                     </option>
                     <option value="Not Spoken - Call Later (Move to Lead Follow-up)">
                       Not Spoken / Call Later — Move to Today&apos;s Follow-up (Lead Follow-up)
@@ -3825,11 +4080,11 @@ export function LeadsView({
                     <option value="Connected - Needs Callback (Move to Today's Follow-up)">
                       Connected - Needs Callback (Move to Today&apos;s Follow-up)
                     </option>
-                    <option value="Not Interested">
-                      Not Interested
+                    <option value="Not Interested" disabled={callFbDurationSec < 30}>
+                      Not Interested {callFbDurationSec < 30 ? '(Requires 30s+ talk)' : ''}
                     </option>
-                    <option value="Wrong Number">
-                      Wrong Number
+                    <option value="Wrong Number" disabled={callFbDurationSec < 30}>
+                      Wrong Number {callFbDurationSec < 30 ? '(Requires 30s+ talk)' : ''}
                     </option>
                   </select>
                   <button
@@ -3920,7 +4175,9 @@ export function LeadsView({
                             const d = new Date(callFbNextFollowUp);
                             if (!Number.isNaN(d.getTime())) {
                               setCallFbFollowUpDate(toLocalDatePart(d));
-                              setCallFbFollowUpTime(toLocalTimePart(d));
+                              const tp = toLocalTimePart(d);
+                              setCallFbFollowUpTime(tp);
+                              setCallFbFollowUpMinuteRaw(tp.split(':')[1] || '00');
                             }
                             setCallFbFollowUpEditing(true);
                           }}
@@ -3980,20 +4237,18 @@ export function LeadsView({
                           />
                         </div>
                         <div>
-                          <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>SELECT TIME</div>
+                          <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#475569', marginBottom: '3px' }}>SELECT TIME (HR : MIN MANUAL : AM/PM)</div>
                           {(() => {
                             const [hRaw = '11', mRaw = '00'] = String(callFbFollowUpTime || '11:00').split(':');
                             const h24 = Math.min(23, Math.max(0, Number(hRaw) || 0));
                             const curPeriod: 'AM' | 'PM' = h24 >= 12 ? 'PM' : 'AM';
                             const curHour12 = String(h24 % 12 === 0 ? 12 : h24 % 12).padStart(2, '0');
                             const curMin = String(Math.min(59, Math.max(0, Number(mRaw) || 0))).padStart(2, '0');
-                            const minuteOptions = Array.from(
-                              new Set(['00', '05', '10', '15', '20', '25', '30', '35', '40', '45', '50', '55', curMin]),
-                            ).sort();
                             const updateTimeParts = (newH12: string, newMin: string, newPeriod: 'AM' | 'PM') => {
                               let hh = Number(newH12) % 12;
                               if (newPeriod === 'PM') hh += 12;
-                              setCallFbFollowUpTime(`${String(hh).padStart(2, '0')}:${newMin}`);
+                              const clampedMin = String(Math.min(59, Math.max(0, Number(newMin) || 0))).padStart(2, '0');
+                              setCallFbFollowUpTime(`${String(hh).padStart(2, '0')}:${clampedMin}`);
                             };
                             return (
                               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '5px' }}>
@@ -4008,17 +4263,29 @@ export function LeadsView({
                                     <option key={hr} value={hr}>{hr}</option>
                                   ))}
                                 </select>
-                                <select
-                                  aria-label="Select Minute"
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  maxLength={2}
+                                  aria-label="Enter Minute (00-59)"
                                   className="form-control"
-                                  value={curMin}
-                                  onChange={(e) => updateTimeParts(curHour12, e.target.value, curPeriod)}
-                                  style={{ background: '#FFFFFF', fontSize: '12.5px', fontWeight: 700, padding: '7px 6px' }}
-                                >
-                                  {minuteOptions.map((mn) => (
-                                    <option key={mn} value={mn}>{mn}</option>
-                                  ))}
-                                </select>
+                                  placeholder="MM"
+                                  value={callFbFollowUpMinuteRaw}
+                                  onChange={(e) => {
+                                    const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                                    setCallFbFollowUpMinuteRaw(digits);
+                                    if (digits !== '') {
+                                      const clamped = Math.min(59, Number(digits));
+                                      updateTimeParts(curHour12, String(clamped).padStart(2, '0'), curPeriod);
+                                    }
+                                  }}
+                                  onBlur={() => {
+                                    const clamped = String(Math.min(59, Math.max(0, Number(callFbFollowUpMinuteRaw) || 0))).padStart(2, '0');
+                                    setCallFbFollowUpMinuteRaw(clamped);
+                                    updateTimeParts(curHour12, clamped, curPeriod);
+                                  }}
+                                  style={{ background: '#FFFFFF', fontSize: '12.5px', fontWeight: 700, padding: '7px 8px', textAlign: 'center' }}
+                                />
                                 <select
                                   aria-label="Select AM or PM"
                                   className="form-control"
@@ -4041,7 +4308,9 @@ export function LeadsView({
                           onClick={() => {
                             const d = new Date(Date.now() + 2 * 60 * 60 * 1000);
                             setCallFbFollowUpDate(toLocalDatePart(d));
-                            setCallFbFollowUpTime(toLocalTimePart(d));
+                            const tp = toLocalTimePart(d);
+                            setCallFbFollowUpTime(tp);
+                            setCallFbFollowUpMinuteRaw(tp.split(':')[1] || '00');
                             if (callFbDurationSec < 30) setCallFbOutcome('Not Spoken - Call Later (Move to Lead Follow-up)');
                           }}
                           style={{ padding: '4px 8px', borderRadius: '6px', border: '1px solid #93C5FD', background: '#FFFFFF', color: '#1D4ED8', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
@@ -4055,7 +4324,8 @@ export function LeadsView({
                             d.setDate(d.getDate() + 1);
                             d.setHours(11, 0, 0, 0);
                             setCallFbFollowUpDate(toLocalDatePart(d));
-                            setCallFbFollowUpTime(toLocalTimePart(d));
+                            setCallFbFollowUpTime('11:00');
+                            setCallFbFollowUpMinuteRaw('00');
                             if (callFbDurationSec < 30) setCallFbOutcome('Not Spoken - Call Later (Move to Lead Follow-up)');
                           }}
                           style={{ padding: '4px 8px', borderRadius: '6px', border: '1px solid #93C5FD', background: '#FFFFFF', color: '#1D4ED8', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
@@ -4069,7 +4339,8 @@ export function LeadsView({
                             d.setDate(d.getDate() + 2);
                             d.setHours(11, 0, 0, 0);
                             setCallFbFollowUpDate(toLocalDatePart(d));
-                            setCallFbFollowUpTime(toLocalTimePart(d));
+                            setCallFbFollowUpTime('11:00');
+                            setCallFbFollowUpMinuteRaw('00');
                             if (callFbDurationSec < 30) setCallFbOutcome('Not Spoken - Call Later (Move to Lead Follow-up)');
                           }}
                           style={{ padding: '4px 8px', borderRadius: '6px', border: '1px solid #93C5FD', background: '#FFFFFF', color: '#1D4ED8', fontSize: '11px', fontWeight: 700, cursor: 'pointer' }}
@@ -4142,6 +4413,49 @@ export function LeadsView({
                     </>
                   )}
 
+                  {/* Time Slot Conflict Warning if another lead is already scheduled at the same date & time */}
+                  {(() => {
+                    const activeSlotStr =
+                      callFbNextFollowUp ||
+                      (callFbFollowUpDate ? `${callFbFollowUpDate}T${callFbFollowUpTime || '11:00'}` : '');
+                    if (!activeSlotStr) return null;
+                    const chosenMs = new Date(activeSlotStr).getTime();
+                    if (Number.isNaN(chosenMs)) return null;
+                    const conflicts = leads.filter((other: any) => {
+                      if (!other || other.id === callFeedbackLead?.id) return false;
+                      const dt = other.nextFollowUpDate || other.nextFollowUpAt;
+                      if (!dt) return false;
+                      const otherMs = new Date(dt).getTime();
+                      if (Number.isNaN(otherMs)) return false;
+                      return Math.abs(otherMs - chosenMs) <= 10 * 60 * 1000;
+                    });
+                    if (conflicts.length === 0) return null;
+                    const chosenDateObj = new Date(chosenMs);
+                    const slotFmt = `${chosenDateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}, ${chosenDateObj.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
+                    return (
+                      <div
+                        style={{
+                          marginTop: '8px',
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          background: '#FEF2F2',
+                          border: '1.5px solid #FCA5A5',
+                          color: '#991B1B',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        Time Slot Conflict ({slotFmt}): Another parent call is already scheduled at this time —{' '}
+                        {conflicts
+                          .slice(0, 3)
+                          .map((c: any) => `${c.studentName} (Parent: ${c.parentName || c.fatherName || 'Parent'}, ${c.leadNumber || ''})`)
+                          .join(', ')}
+                        . Please choose a different time if you want to avoid overlap.
+                      </div>
+                    );
+                  })()}
+
                   <div style={{ fontSize: '11px', color: '#475569', marginTop: '6px' }}>
                     Setting a date &amp; time moves this lead to <strong>Today&apos;s Work → Today&apos;s Follow-up → Lead Follow-up</strong> with the scheduled date badge.
                   </div>
@@ -4198,6 +4512,22 @@ export function LeadsView({
                       onChange={(e) => setCallFbBudget(e.target.value)}
                     />
                   )}
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Updated Board (Synced with Admin Master Boards — Optional)</label>
+                  <select
+                    className="form-control"
+                    value={callFbBoard}
+                    onChange={(e) => setCallFbBoard(e.target.value)}
+                  >
+                    <option value="">-- Keep Current Board ({callFeedbackLead?.preferredBoard || callFeedbackLead?.board || 'Not Set'}) --</option>
+                    {leadFormOpts.boards.map((boardOpt) => (
+                      <option key={boardOpt} value={boardOpt}>
+                        {boardOpt}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className="form-group" style={{ margin: 0 }}>
@@ -4436,7 +4766,7 @@ function LeadDetailModal({
 }) {
   const { user } = useAuthStore();
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'wa_chat' | 'profile' | 'remarks' | 'shortlist' | 'applications' | 'lifecycle' | 'comms'
+    'overview' | 'call_reminders' | 'wa_chat' | 'profile' | 'remarks' | 'shortlist' | 'applications' | 'lifecycle' | 'comms'
   >('overview');
   const [fullLeadDetail, setFullLeadDetail] = useState<any>(null);
   const [loadingFullDetail, setLoadingFullDetail] = useState(true);
@@ -4848,6 +5178,7 @@ function LeadDetailModal({
           {(
             [
               ['overview', 'Full Dossier (Complete Record)'],
+              ['call_reminders', `Call & Reminders (${(fullLeadDetail?.callLogs || []).length})`],
               ['wa_chat', `WhatsApp Chat History (${(fullLeadDetail?.whatsappLogs || []).length})`],
               ['profile', 'Profile (v' + (lead.version || 1) + ')'],
               ['remarks', `Remarks (${remarks.length})`],
@@ -4868,6 +5199,196 @@ function LeadDetailModal({
         </div>
 
         <div className="modal-body">
+          {activeTab === 'call_reminders' && (() => {
+            const d = fullLeadDetail || lead;
+            const callLogsList: any[] = Array.isArray(d?.callLogs) ? d.callLogs : [];
+            const followUpChanges: any[] = Array.isArray(d?.followUpHistory) ? d.followUpHistory : [];
+            const nextFollowRaw = d?.nextFollowUpDate || d?.nextFollowUpAt || lead?.nextFollowUpDate;
+            const nextFollowObj = nextFollowRaw ? new Date(nextFollowRaw) : null;
+            const isValidNext = nextFollowObj && !Number.isNaN(nextFollowObj.getTime());
+            const latestCallMs = callLogsList[0]?.calledAt ? new Date(callLogsList[0].calledAt).getTime() : 0;
+            const isMissedByManager =
+              Boolean(isValidNext) &&
+              nextFollowObj!.getTime() < Date.now() &&
+              latestCallMs < nextFollowObj!.getTime();
+            const fmtDT = (dt: any) => {
+              if (!dt) return '—';
+              const x = new Date(dt);
+              if (Number.isNaN(x.getTime())) return '—';
+              return x.toLocaleString('en-IN', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+              });
+            };
+
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {/* Summary KPI Strip */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' }}>
+                  <div style={{ padding: '12px 14px', borderRadius: '10px', background: '#EFF6FF', border: '1px solid #BFDBFE' }}>
+                    <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#1D4ED8', textTransform: 'uppercase' }}>Total Calls Made</div>
+                    <div style={{ fontSize: '20px', fontWeight: 800, color: '#0F172A', marginTop: '4px' }}>
+                      {callLogsList.length} {callLogsList.length === 1 ? 'Call' : 'Calls'}
+                    </div>
+                  </div>
+                  <div style={{ padding: '12px 14px', borderRadius: '10px', background: '#FFFBEB', border: '1px solid #FDE68A' }}>
+                    <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#B45309', textTransform: 'uppercase' }}>Call Time Changed / Rescheduled</div>
+                    <div style={{ fontSize: '20px', fontWeight: 800, color: '#0F172A', marginTop: '4px' }}>
+                      {followUpChanges.length} {followUpChanges.length === 1 ? 'Time' : 'Times'}
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: '10px',
+                      background: isMissedByManager ? '#FEF2F2' : isValidNext ? '#F0FDF4' : '#F8FAFC',
+                      border: `1px solid ${isMissedByManager ? '#FCA5A5' : isValidNext ? '#86EFAC' : '#E2E8F0'}`,
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '10.5px',
+                        fontWeight: 800,
+                        color: isMissedByManager ? '#B91C1C' : isValidNext ? '#15803D' : '#475569',
+                        textTransform: 'uppercase',
+                      }}
+                    >
+                      {isMissedByManager ? 'Missed / Ignored Reminder' : 'Active Call Reminder'}
+                    </div>
+                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#0F172A', marginTop: '5px' }}>
+                      {isValidNext ? fmtDT(nextFollowObj) : 'No Pending Reminder'}
+                    </div>
+                    {isMissedByManager && (
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#DC2626', marginTop: '3px' }}>
+                        Manager has not called after scheduled time
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Follow-up Reminder Schedule & Reschedule History */}
+                <div style={{ border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden', background: '#FFFFFF' }}>
+                  <div style={{ padding: '10px 14px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>
+                    Reminder &amp; Follow-up Schedule Changes ({followUpChanges.length})
+                  </div>
+                  {followUpChanges.length === 0 ? (
+                    <div style={{ padding: '16px', fontSize: '12.5px', color: '#64748B', textAlign: 'center' }}>
+                      No follow-up reminder changes logged yet.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      {followUpChanges.map((fh: any, idx: number) => (
+                        <div
+                          key={fh.id || idx}
+                          style={{
+                            padding: '10px 14px',
+                            borderBottom: idx === followUpChanges.length - 1 ? 'none' : '1px solid #F1F5F9',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'flex-start',
+                            gap: '10px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>
+                              {fh.oldDate ? `${fmtDT(fh.oldDate)} → ` : 'Scheduled: '}
+                              <span style={{ color: '#1D4ED8' }}>{fmtDT(fh.newDate)}</span>
+                            </div>
+                            <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>
+                              Feedback / Reason: {fh.reason || '—'}
+                            </div>
+                          </div>
+                          <div style={{ fontSize: '11px', color: '#64748B', textAlign: 'right' }}>
+                            <div>By: <strong>{fh.user?.fullName || 'Manager'}</strong></div>
+                            <div>{fmtDT(fh.createdAt)}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Complete Call & Feedback History */}
+                <div style={{ border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden', background: '#FFFFFF' }}>
+                  <div style={{ padding: '10px 14px', background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>
+                    Parent Call History &amp; Written Feedback ({callLogsList.length})
+                  </div>
+                  {callLogsList.length === 0 ? (
+                    <div style={{ padding: '18px', fontSize: '12.5px', color: '#64748B', textAlign: 'center' }}>
+                      No calls logged with this parent yet.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      {callLogsList.map((cl: any, idx: number) => {
+                        const dur = Number(cl.durationSeconds || 0);
+                        const durStr = `${String(Math.floor(dur / 60)).padStart(2, '0')}:${String(dur % 60).padStart(2, '0')}`;
+                        return (
+                          <div
+                            key={cl.id || idx}
+                            style={{
+                              padding: '12px 14px',
+                              borderBottom: idx === callLogsList.length - 1 ? 'none' : '1px solid #F1F5F9',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '6px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: '11px', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', background: '#DBEAFE', color: '#1D4ED8' }}>
+                                  Call #{callLogsList.length - idx}
+                                </span>
+                                <strong style={{ fontSize: '12.5px', color: '#0F172A' }}>
+                                  {cl.caller?.fullName || 'Manager'}
+                                </strong>
+                                <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: '#F1F5F9', color: '#334155', border: '1px solid #CBD5E1' }}>
+                                  {String(cl.outcome || 'Logged').replace(/_/g, ' ')}
+                                </span>
+                                <span style={{ fontSize: '11.5px', fontFamily: 'monospace', fontWeight: 700, color: '#047857' }}>
+                                  Duration: {durStr}
+                                </span>
+                              </div>
+                              <span style={{ fontSize: '11px', color: '#64748B' }}>{fmtDT(cl.calledAt || cl.createdAt)}</span>
+                            </div>
+                            <div
+                              style={{
+                                fontSize: '12.5px',
+                                color: '#1E293B',
+                                background: '#F8FAFC',
+                                border: '1px solid #E2E8F0',
+                                borderRadius: '8px',
+                                padding: '8px 10px',
+                              }}
+                            >
+                              <strong>Feedback:</strong> {cl.notes || 'No written notes.'}
+                            </div>
+                            {cl.recordingLink && (
+                              <div>
+                                <a
+                                  href={cl.recordingLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  style={{ fontSize: '11.5px', fontWeight: 700, color: '#2563EB' }}
+                                >
+                                  Open Call Recording Link
+                                </a>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
           {activeTab === 'overview' && (() => {
             const d = fullLeadDetail || lead;
             const fmtDateTime = (dt: any) => {

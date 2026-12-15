@@ -884,6 +884,9 @@ export class CommunicationsService {
       body.parent_requirements || body.parentRequirements || null;
     const preferredLocation =
       body.preferred_location || body.preferredLocation || null;
+    const preferredBoard = String(
+      body.preferredBoard || body.preferred_board || body.board || '',
+    ).trim() || null;
     const budgetMax =
       body.budget_max !== undefined && body.budget_max !== null
         ? Number(body.budget_max)
@@ -917,6 +920,7 @@ export class CommunicationsService {
         ...(body.parentName ? { parentName: String(body.parentName) } : {}),
         ...(parentRequirements ? { parentRequirements } : {}),
         ...(preferredLocation ? { preferredLocation } : {}),
+        ...(preferredBoard ? { preferredBoard } : {}),
         ...(budgetMax ? { budgetMax, annualBudget: `₹${(budgetMax / 100000).toFixed(1)} Lakhs` } : {}),
         ...(body.recording_consent ? { dpdpConsent: true, dpdpConsentAt: now } : {}),
         ...(nextFollowUpDate
@@ -932,6 +936,22 @@ export class CommunicationsService {
       },
     });
 
+    if (nextFollowUpDate && actor?.id) {
+      try {
+        await this.prisma.followUpHistory.create({
+          data: {
+            leadId: lead.id,
+            oldDate: lead.nextFollowUpDate || null,
+            newDate: nextFollowUpDate,
+            reason:
+              String(body.notes || '').trim() ||
+              `Follow-up scheduled during call (${outcome})`,
+            changedBy: actor.id,
+          },
+        });
+      } catch {}
+    }
+
     const genuineLabel = isGenuine ? 'GENUINE' : 'JUNK/NOT_INTERESTED';
     try {
       await this.prisma.leadRemark.create({
@@ -940,7 +960,7 @@ export class CommunicationsService {
           userId: actor.id,
           userName: actor.fullName,
           userRole: normalizeCanonicalRole(actor.role),
-          content: `📞 Call Feedback with Parent [${parentWhom.toUpperCase()}: ${parentName}] (${outcome.toUpperCase()} - ${genuineLabel}): "${body.notes || 'No remarks'}" | Budget: ₹${budgetMax || lead.budgetMax || 'N/A'} | Req: ${parentRequirements || lead.parentRequirements || 'General'} | Location: ${preferredLocation || lead.preferredLocation || 'Any'}${isGenuine ? ' ➔ Transferred to Manager for WhatsApp / Tour / Fee follow-up' : ''}`,
+          content: `Call Feedback with Parent [${parentWhom.toUpperCase()}: ${parentName}] (${outcome.toUpperCase()} - ${genuineLabel}): "${body.notes || 'No remarks'}" | Board: ${preferredBoard || lead.preferredBoard || 'N/A'} | Budget: ₹${budgetMax || lead.budgetMax || 'N/A'} | Req: ${parentRequirements || lead.parentRequirements || 'General'} | Location: ${preferredLocation || lead.preferredLocation || 'Any'}${nextFollowUpDate ? ` | Next Reminder: ${nextFollowUpDate.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true })}` : ''}${isGenuine ? ' -> Transferred to Manager for WhatsApp / Tour / Fee follow-up' : ''}`,
         },
       });
     } catch {}
