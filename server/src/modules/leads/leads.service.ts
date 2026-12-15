@@ -617,16 +617,11 @@ export class LeadsService implements OnModuleInit {
     const matches = await this.prisma.lead.findMany({
       where: {
         deletedAt: null,
-        status: { notIn: ['merged', 'MERGED'] },
+        status: { notIn: ['merged', 'MERGED', 'disqualified', 'LOST'] },
         ...(body.excludeLeadId ? { id: { not: body.excludeLeadId } } : {}),
         OR: [
           ...(phoneCandidates.length > 0
-            ? [
-                { parentPhone: { in: phoneCandidates } },
-                { alternateMobile: { in: phoneCandidates } },
-                { whatsappNumber: { in: phoneCandidates } },
-                { guardianMobile: { in: phoneCandidates } },
-              ]
+            ? [{ parentPhone: { in: phoneCandidates } }]
             : []),
           ...(emailInput
             ? [{ parentEmail: { equals: emailInput, mode: 'insensitive' as const } }]
@@ -656,16 +651,8 @@ export class LeadsService implements OnModuleInit {
     });
 
     const phoneMatch = matches.find((m) => {
-      if (!tenDigits) return false;
-      const allMPhones = [
-        m.parentPhone,
-        m.alternateMobile,
-        m.whatsappNumber,
-        m.guardianMobile,
-      ]
-        .filter(Boolean)
-        .map((p) => String(p).replace(/\D/g, '').slice(-10));
-      return allMPhones.includes(tenDigits);
+      if (!tenDigits || !m.parentPhone) return false;
+      return String(m.parentPhone).replace(/\D/g, '').slice(-10) === tenDigits;
     });
 
     const emailMatch = matches.find((m) => {
@@ -821,13 +808,12 @@ export class LeadsService implements OnModuleInit {
       this.prisma.lead.findFirst({
         where: {
           deletedAt: null,
-          status: { notIn: allowAfterExpiry ? ['merged', 'MERGED', 'expired'] : ['merged', 'MERGED'] },
-          OR: [
-            { parentPhone: { in: phoneCandidates } },
-            { alternateMobile: { in: phoneCandidates } },
-            { whatsappNumber: { in: phoneCandidates } },
-            { guardianMobile: { in: phoneCandidates } },
-          ],
+          status: {
+            notIn: allowAfterExpiry
+              ? ['merged', 'MERGED', 'disqualified', 'LOST', 'expired']
+              : ['merged', 'MERGED', 'disqualified', 'LOST'],
+          },
+          parentPhone: { in: phoneCandidates },
         },
         select: {
           id: true,
@@ -843,7 +829,11 @@ export class LeadsService implements OnModuleInit {
         ? this.prisma.lead.findFirst({
             where: {
               deletedAt: null,
-              status: { notIn: allowAfterExpiry ? ['merged', 'MERGED', 'expired'] : ['merged', 'MERGED'] },
+              status: {
+                notIn: allowAfterExpiry
+                  ? ['merged', 'MERGED', 'disqualified', 'LOST', 'expired']
+                  : ['merged', 'MERGED', 'disqualified', 'LOST'],
+              },
               parentEmail: { equals: parentEmail, mode: 'insensitive' },
             },
             select: {
@@ -1144,12 +1134,8 @@ export class LeadsService implements OnModuleInit {
           where: {
             id: { not: existing.id },
             deletedAt: null,
-            status: { notIn: ['merged', 'MERGED'] },
-            OR: [
-              { parentPhone: { in: phoneCandidates } },
-              { alternateMobile: { in: phoneCandidates } },
-              { whatsappNumber: { in: phoneCandidates } },
-            ],
+            status: { notIn: ['merged', 'MERGED', 'disqualified', 'LOST'] },
+            parentPhone: { in: phoneCandidates },
           },
           select: { id: true, leadNumber: true, studentName: true },
         });
@@ -2038,6 +2024,7 @@ export class LeadsService implements OnModuleInit {
       await tx.communicationLog.deleteMany({ where: { leadId } });
       await tx.activityConfirmation.deleteMany({ where: { leadId } });
       await tx.whatsappLog.deleteMany({ where: { leadId } });
+      await tx.callRecording.deleteMany({ where: { leadId } });
       await tx.callLog.deleteMany({ where: { leadId } });
       await tx.pendingLoggingQueue.deleteMany({ where: { leadId } });
       await tx.followUpHistory.deleteMany({ where: { leadId } });
