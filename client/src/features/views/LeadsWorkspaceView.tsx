@@ -6177,7 +6177,55 @@ function LeadDetailModal({
                       </li>
                       <li>Lead Verification: <strong>{d.verificationStatus || 'DRAFT'}</strong>{d.verifiedBy?.fullName ? ` (by ${d.verifiedBy.fullName})` : ''}</li>
                       <li>Schools Shortlisted: <strong>{shortlists.length}</strong> &bull; School Visits Handled: <strong>{detailTours.length}</strong></li>
-                      <li>Applications Managed: <strong>{detailApps.length}</strong> &bull; Calls/WA: <strong>{managerCallCount + managerWaCount}</strong></li>
+                      {(() => {
+                        const mgrCalls = detailCallLogs.filter(
+                          (c: any) =>
+                            !c.calledBy ||
+                            c.calledBy !== d.assignedCounsellorId ||
+                            c.caller?.role !== 'COUNSELLOR',
+                        );
+                        const spokenCount = mgrCalls.filter((c: any) => {
+                          const oc = String(c.outcome || '').toLowerCase();
+                          const dur = Number(c.durationSeconds || 0);
+                          return dur >= 30 || oc === 'interested' || oc.includes('connected - interested') || oc === 'not_interested';
+                        }).length;
+                        const retryCount = Math.max(0, mgrCalls.length - spokenCount);
+                        return (
+                          <>
+                            <li>
+                              Parent Calls by Manager:{' '}
+                              <strong style={{ color: '#6B21A8' }}>
+                                {mgrCalls.length} {mgrCalls.length === 1 ? 'Time' : 'Times'}
+                              </strong>{' '}
+                              <span style={{ color: '#475569', fontSize: '11.5px' }}>
+                                ({spokenCount} Spoken &bull; {retryCount} Follow-up / Unanswered)
+                              </span>{' '}
+                              {detailCallLogs.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveTab('call_reminders')}
+                                  style={{
+                                    border: 'none',
+                                    background: 'transparent',
+                                    color: '#2563EB',
+                                    fontSize: '11px',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    padding: 0,
+                                    textDecoration: 'underline',
+                                  }}
+                                >
+                                  View Call Log
+                                </button>
+                              )}
+                            </li>
+                            <li>
+                              Applications Managed: <strong>{detailApps.length}</strong> &bull; WhatsApp Sent:{' '}
+                              <strong>{managerWaCount}</strong>
+                            </li>
+                          </>
+                        );
+                      })()}
                       {managerRemarks[0]?.content && (
                         <li style={{ color: '#475569', fontStyle: 'italic' }}>Latest Note: &quot;{String(managerRemarks[0].content).slice(0, 90)}&quot;</li>
                       )}
