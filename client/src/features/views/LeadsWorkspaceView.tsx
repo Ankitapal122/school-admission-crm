@@ -5508,14 +5508,47 @@ function LeadDetailModal({
               });
             };
 
+            const isUnansweredCallLog = (cl: any) => {
+              const oc = String(cl?.outcome || '').toLowerCase();
+              const dur = Number(cl?.durationSeconds || 0);
+              if (
+                oc.includes('no_answer') ||
+                oc.includes('not_picked') ||
+                oc.includes('not picked') ||
+                oc.includes('missed') ||
+                oc.includes('busy') ||
+                oc.includes('switched_off') ||
+                oc.includes('switched off') ||
+                oc.includes('callback_later') ||
+                oc.includes('call later') ||
+                oc.includes('not spoken')
+              ) {
+                return true;
+              }
+              return (
+                dur < 30 &&
+                oc !== 'interested' &&
+                !oc.includes('connected - interested') &&
+                oc !== 'not_interested' &&
+                oc !== 'wrong_number'
+              );
+            };
+            const unansweredCalls = callLogsList.filter(isUnansweredCallLog);
+
             return (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 {/* Summary KPI Strip */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px' }}>
                   <div style={{ padding: '12px 14px', borderRadius: '10px', background: '#EFF6FF', border: '1px solid #BFDBFE' }}>
                     <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#1D4ED8', textTransform: 'uppercase' }}>Total Calls Made</div>
                     <div style={{ fontSize: '20px', fontWeight: 800, color: '#0F172A', marginTop: '4px' }}>
                       {callLogsList.length} {callLogsList.length === 1 ? 'Call' : 'Calls'}
+                    </div>
+                  </div>
+                  <div style={{ padding: '12px 14px', borderRadius: '10px', background: '#FEF2F2', border: '1px solid #FECACA' }}>
+                    <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#B91C1C', textTransform: 'uppercase' }}>Parent Did Not Pick Up</div>
+                    <div style={{ fontSize: '20px', fontWeight: 800, color: '#991B1B', marginTop: '4px' }}>
+                      {unansweredCalls.length} {unansweredCalls.length === 1 ? 'Time' : 'Times'}
                     </div>
                   </div>
                   <div style={{ padding: '12px 14px', borderRadius: '10px', background: '#FFFBEB', border: '1px solid #FDE68A' }}>
@@ -5551,6 +5584,78 @@ function LeadDetailModal({
                       </div>
                     )}
                   </div>
+                </div>
+
+                {/* Unanswered / Parent Not Picked Call Attempts Section */}
+                <div style={{ border: '1px solid #FECACA', borderRadius: '12px', overflow: 'hidden', background: '#FFFFFF' }}>
+                  <div
+                    style={{
+                      padding: '10px 14px',
+                      background: '#FEF2F2',
+                      borderBottom: '1px solid #FECACA',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <span style={{ fontSize: '12.5px', fontWeight: 800, color: '#991B1B' }}>
+                      Unanswered / Not Picked Call Record ({unansweredCalls.length} {unansweredCalls.length === 1 ? 'Time' : 'Times'})
+                    </span>
+                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#B91C1C' }}>
+                      Calls attempted where parent did not pick up / asked to call later
+                    </span>
+                  </div>
+                  {unansweredCalls.length === 0 ? (
+                    <div style={{ padding: '14px', fontSize: '12.5px', color: '#64748B', textAlign: 'center' }}>
+                      No unanswered / not-picked call attempts recorded for this parent.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      {unansweredCalls.map((cl: any, idx: number) => {
+                        const dur = Number(cl.durationSeconds || 0);
+                        const durStr = `${String(Math.floor(dur / 60)).padStart(2, '0')}:${String(dur % 60).padStart(2, '0')}`;
+                        return (
+                          <div
+                            key={cl.id || idx}
+                            style={{
+                              padding: '10px 14px',
+                              borderBottom: idx === unansweredCalls.length - 1 ? 'none' : '1px solid #FEE2E2',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'flex-start',
+                              gap: '10px',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <div style={{ flex: 1, minWidth: '200px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: '11px', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', background: '#FEE2E2', color: '#B91C1C' }}>
+                                  Not Picked #{unansweredCalls.length - idx}
+                                </span>
+                                <strong style={{ fontSize: '12.5px', color: '#0F172A' }}>
+                                  {cl.caller?.fullName || 'Manager'}
+                                </strong>
+                                <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: '#FFFBEB', color: '#B45309', border: '1px solid #FDE68A' }}>
+                                  {String(cl.outcome || 'Not Picked').replace(/_/g, ' ')}
+                                </span>
+                                <span style={{ fontSize: '11px', fontFamily: 'monospace', color: '#64748B', fontWeight: 700 }}>
+                                  ({durStr})
+                                </span>
+                              </div>
+                              <div style={{ fontSize: '12px', color: '#475569', marginTop: '4px' }}>
+                                {cl.notes || 'Parent did not pick up — follow-up rescheduled.'}
+                              </div>
+                            </div>
+                            <div style={{ fontSize: '11px', color: '#64748B', whiteSpace: 'nowrap', fontWeight: 600 }}>
+                              {fmtDT(cl.calledAt || cl.createdAt)}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {/* Follow-up Reminder Schedule & Reschedule History */}
