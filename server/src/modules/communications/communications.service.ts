@@ -884,6 +884,8 @@ export class CommunicationsService {
       body.parent_requirements || body.parentRequirements || null;
     const preferredLocation =
       body.preferred_location || body.preferredLocation || null;
+    const updatedCity = String(body.city || '').trim() || null;
+    const updatedState = String(body.state || '').trim() || null;
     const preferredBoard = String(
       body.preferredBoard || body.preferred_board || body.board || '',
     ).trim() || null;
@@ -920,6 +922,8 @@ export class CommunicationsService {
         ...(body.parentName ? { parentName: String(body.parentName) } : {}),
         ...(parentRequirements ? { parentRequirements } : {}),
         ...(preferredLocation ? { preferredLocation } : {}),
+        ...(updatedCity ? { city: updatedCity } : {}),
+        ...(updatedState ? { state: updatedState } : {}),
         ...(preferredBoard ? { preferredBoard } : {}),
         ...(budgetMax ? { budgetMax, annualBudget: `₹${(budgetMax / 100000).toFixed(1)} Lakhs` } : {}),
         ...(body.recording_consent ? { dpdpConsent: true, dpdpConsentAt: now } : {}),

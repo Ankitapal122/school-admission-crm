@@ -133,6 +133,7 @@ export default function LeadReportModal({
   const [showWaAddSchool, setShowWaAddSchool] = useState(false);
   const [waSchoolSearch, setWaSchoolSearch] = useState('');
   const [waStateFilter, setWaStateFilter] = useState(leadPreferredAreaRaw ? 'LEAD_AREA' : 'ALL');
+  const [waPartnerFilter, setWaPartnerFilter] = useState<'ALL' | 'PARTNER' | 'NON_PARTNER'>('ALL');
   const [locationInvalidReason, setLocationInvalidReason] = useState<string | null>(null);
 
   // School Call & WhatsApp (Send Parent/Student Details to School) Modal State
@@ -960,6 +961,7 @@ export default function LeadReportModal({
     setShowWaAddSchool(false);
     setWaSchoolSearch('');
     setWaStateFilter(leadPreferredAreaRaw ? 'LEAD_AREA' : 'ALL');
+    setWaPartnerFilter('ALL');
     setShowWhatsAppModal(true);
   };
 
@@ -3071,6 +3073,16 @@ export default function LeadReportModal({
           const hasSentWhatsAppBefore =
             historyTimeline.some((t: any) => t.type === 'whatsapp') || Number(lead.whatsappSentCount || 0) > 0;
           const waSearchTokens = waSchoolSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+          const isSchoolTieUp = (sc: any) => {
+            if (typeof sc?.isPartner === 'boolean') return sc.isPartner;
+            const found = masterSchoolsList.find(
+              (m: any) =>
+                (sc?.id && (m.id === sc.id || m._id === sc.id)) ||
+                (sc?.name && String(m.name || '').trim().toLowerCase() === String(sc.name).trim().toLowerCase()),
+            );
+            return Boolean(found?.isPartner);
+          };
+
           const availableSchoolsToAdd = (masterSchoolsList.length > 0 ? masterSchoolsList : suggestedSchools)
             .filter((s: any) => {
               const sc = s.school || s;
@@ -3080,6 +3092,9 @@ export default function LeadReportModal({
                 return (ex.id || ex._id || ex.name) === scId;
               });
               if (alreadyAdded) return false;
+              const tieUp = isSchoolTieUp(sc);
+              if (waPartnerFilter === 'PARTNER' && !tieUp) return false;
+              if (waPartnerFilter === 'NON_PARTNER' && tieUp) return false;
               if (waStateFilter === 'LEAD_AREA') {
                 if (!matchesLeadPreferredArea(sc)) return false;
               } else if (waStateFilter !== 'ALL' && String(sc.state || '').trim().toLowerCase() !== waStateFilter.toLowerCase()) {
@@ -3088,6 +3103,11 @@ export default function LeadReportModal({
               if (waSearchTokens.length === 0) return true;
               const hay = `${sc.name || ''} ${sc.city || ''} ${sc.state || ''} ${sc.board || ''} ${sc.gender || sc.genderType || ''} ${sc.schoolCode || ''} ${sc.classes || ''}`.toLowerCase();
               return waSearchTokens.every((t) => hay.includes(t));
+            })
+            .sort((a: any, b: any) => {
+              const ap = isSchoolTieUp(a.school || a) ? 1 : 0;
+              const bp = isSchoolTieUp(b.school || b) ? 1 : 0;
+              return bp - ap;
             });
 
           const parentDisplayPhone =
@@ -3282,6 +3302,22 @@ export default function LeadReportModal({
                               </option>
                             ))}
                           </select>
+                          <select
+                            className="form-control form-control-sm"
+                            value={waPartnerFilter}
+                            onChange={(e) => setWaPartnerFilter(e.target.value as 'ALL' | 'PARTNER' | 'NON_PARTNER')}
+                            style={{
+                              flex: '0 1 165px',
+                              fontSize: '11.5px',
+                              borderRadius: '8px',
+                              borderColor: '#93C5FD',
+                              fontWeight: 700,
+                            }}
+                          >
+                            <option value="ALL">All (Tie-up &amp; Non-Tie-up)</option>
+                            <option value="PARTNER">Partner / Tie-up Only</option>
+                            <option value="NON_PARTNER">Non-Tie-up Only</option>
+                          </select>
                         </div>
                         <div style={{ fontSize: '11px', color: '#1D4ED8', fontWeight: 700, marginBottom: '6px' }}>
                           Showing all {availableSchoolsToAdd.length} matching schools (from {masterSchoolsList.length} total)
@@ -3302,6 +3338,7 @@ export default function LeadReportModal({
                           ) : (
                             availableSchoolsToAdd.map((s: any, i: number) => {
                               const sc = s.school || s;
+                              const isTieUp = isSchoolTieUp(sc);
                               return (
                                 <button
                                   key={sc.id || i}
@@ -3316,30 +3353,46 @@ export default function LeadReportModal({
                                     textAlign: 'left',
                                     padding: '6px 10px',
                                     borderRadius: '8px',
-                                    border: '1px solid #E2E8F0',
-                                    backgroundColor: '#F8FAFC',
+                                    border: isTieUp ? '1px solid #A7F3D0' : '1px solid #E2E8F0',
+                                    backgroundColor: isTieUp ? '#F0FDF4' : '#F8FAFC',
                                     cursor: 'pointer',
                                     fontSize: '12px',
                                   }}
                                 >
-                                  <span style={{ color: '#0F172A', fontWeight: 700, minWidth: 0, wordBreak: 'break-word' }}>
+                                  <span style={{ color: '#0F172A', fontWeight: 700, minWidth: 0, flex: 1, wordBreak: 'break-word' }}>
                                     {sc.name}{' '}
                                     <span style={{ fontWeight: 500, color: '#64748B', fontSize: '11px', display: 'block' }}>
                                       {sc.city || 'India'}{sc.state ? `, ${sc.state}` : ''} • {sc.board || 'CBSE'} • {formatSchoolFee(sc)}
                                     </span>
                                   </span>
-                                  <span
-                                    style={{
-                                      color: '#1D4ED8',
-                                      fontWeight: 800,
-                                      fontSize: '11px',
-                                      flexShrink: 0,
-                                      backgroundColor: '#DBEAFE',
-                                      padding: '3px 9px',
-                                      borderRadius: '6px',
-                                    }}
-                                  >
-                                    + Add
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                                    <span
+                                      style={{
+                                        fontSize: '10.5px',
+                                        fontWeight: 800,
+                                        padding: '3px 8px',
+                                        borderRadius: '999px',
+                                        backgroundColor: isTieUp ? '#DCFCE7' : '#F1F5F9',
+                                        color: isTieUp ? '#15803D' : '#64748B',
+                                        border: isTieUp ? '1px solid #86EFAC' : '1px solid #CBD5E1',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                    >
+                                      {isTieUp ? 'Partner / Tie-up' : 'Non-Tie-up'}
+                                    </span>
+                                    <span
+                                      style={{
+                                        color: '#1D4ED8',
+                                        fontWeight: 800,
+                                        fontSize: '11px',
+                                        flexShrink: 0,
+                                        backgroundColor: '#DBEAFE',
+                                        padding: '3px 9px',
+                                        borderRadius: '6px',
+                                      }}
+                                    >
+                                      + Add
+                                    </span>
                                   </span>
                                 </button>
                               );
@@ -3358,12 +3411,13 @@ export default function LeadReportModal({
                       ) : (
                         activeModalSchools.map((s: any, idx: number) => {
                           const sc = s.school || s;
+                          const isTieUp = isSchoolTieUp(sc);
                           return (
                             <span
                               key={sc.id || idx}
                               style={{
                                 backgroundColor: '#FFFFFF',
-                                border: '1px solid #CBD5E1',
+                                border: isTieUp ? '1px solid #86EFAC' : '1px solid #CBD5E1',
                                 borderRadius: '10px',
                                 padding: '5px 10px',
                                 fontSize: '12px',
@@ -3371,6 +3425,7 @@ export default function LeadReportModal({
                                 color: '#0F172A',
                                 display: 'inline-flex',
                                 alignItems: 'center',
+                                flexWrap: 'wrap',
                                 gap: '6px',
                                 boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
                                 maxWidth: '100%',
@@ -3396,6 +3451,20 @@ export default function LeadReportModal({
                               <span style={{ wordBreak: 'break-word' }}>{sc.name}</span>
                               <span style={{ color: '#2563EB', fontSize: '11.5px', fontWeight: 600, flexShrink: 0 }}>
                                 ({formatSchoolFee(sc)})
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: '10px',
+                                  fontWeight: 800,
+                                  padding: '2px 7px',
+                                  borderRadius: '999px',
+                                  backgroundColor: isTieUp ? '#DCFCE7' : '#F1F5F9',
+                                  color: isTieUp ? '#15803D' : '#64748B',
+                                  border: isTieUp ? '1px solid #86EFAC' : '1px solid #CBD5E1',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {isTieUp ? 'Tie-up' : 'Non-Tie-up'}
                               </span>
                               {activeModalSchools.length > 1 && (
                                 <button

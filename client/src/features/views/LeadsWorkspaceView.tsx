@@ -134,7 +134,37 @@ export function LeadsView({
   const [callFbBudget, setCallFbBudget] = useState('');
   const [callFbBudgetSelect, setCallFbBudgetSelect] = useState('');
   const [callFbBoard, setCallFbBoard] = useState('');
+  const [callFbState, setCallFbState] = useState('');
+  const [callFbCity, setCallFbCity] = useState('');
   const [callFbRecordingLink, setCallFbRecordingLink] = useState('');
+
+  const callFbLocationOptions = useMemo(() => {
+    const stateToCities: Record<string, string[]> = {};
+    const cityToState: Record<string, string> = {};
+    for (const sc of schools || []) {
+      const st = String(sc?.state || '').trim();
+      const ct = String(sc?.city || '').trim();
+      if (st) {
+        if (!stateToCities[st]) stateToCities[st] = [];
+        if (ct && !stateToCities[st].some((x) => x.toLowerCase() === ct.toLowerCase())) {
+          stateToCities[st].push(ct);
+        }
+      }
+      if (ct && st && !cityToState[ct.toLowerCase()]) {
+        cityToState[ct.toLowerCase()] = st;
+      }
+    }
+    const states = Object.keys(stateToCities).sort((a, b) => a.localeCompare(b));
+    states.forEach((st) => stateToCities[st].sort((a, b) => a.localeCompare(b)));
+    const allCities = Array.from(
+      new Set(
+        (schools || [])
+          .map((sc: any) => String(sc?.city || '').trim())
+          .filter(Boolean),
+      ),
+    ).sort((a, b) => a.localeCompare(b));
+    return { states, stateToCities, cityToState, allCities };
+  }, [schools]);
   const [callFbRecordingFile, setCallFbRecordingFile] = useState<File | null>(null);
   const [callFbNextFollowUp, setCallFbNextFollowUp] = useState('');
   const [callFbFollowUpDate, setCallFbFollowUpDate] = useState('');
@@ -303,6 +333,10 @@ export function LeadsView({
           : callFbBudgetSelect
             ? parseFeeRangeToBudgetMax(callFbBudgetSelect)
             : undefined;
+      const resolvedPreferredLocation =
+        callFbCity && callFbState
+          ? `${callFbCity} (${callFbState})`
+          : callFbCity || callFbState || undefined;
       await apiCall('/calls/log', 'POST', {
         lead_id: callFeedbackLead.id,
         outcome: callFbOutcome,
@@ -310,6 +344,9 @@ export function LeadsView({
         isGenuine: isCallLaterOutcomeSelected ? false : callFbGenuine,
         budgetMax: resolvedBudgetMax,
         preferredBoard: callFbBoard || undefined,
+        preferredLocation: resolvedPreferredLocation,
+        city: callFbCity || undefined,
+        state: callFbState || undefined,
         notes:
           callFbNotes.trim() ||
           (effectiveCallFbFollowUp
@@ -340,6 +377,9 @@ export function LeadsView({
       setCallFbNotes('');
       setCallFbBudget('');
       setCallFbBudgetSelect('');
+      setCallFbBoard('');
+      setCallFbState('');
+      setCallFbCity('');
       setCallFbRecordingLink('');
       setCallFbRecordingFile(null);
       setCallFbNextFollowUp('');
@@ -3692,6 +3732,8 @@ export function LeadsView({
                 setCallFbBudgetSelect(mappedBudget.select);
                 setCallFbBudget(mappedBudget.manual);
                 setCallFbBoard(l.preferredBoard || l.board || '');
+                setCallFbState(l.state || '');
+                setCallFbCity(l.city || '');
                 setCallFbRecordingLink('');
                 setCallFbRecordingFile(null);
                 setCallFbNextFollowUp('');
@@ -4338,7 +4380,7 @@ export function LeadsView({
                       onClick={() => setCallFbGenuine(true)}
                       style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
                     >
-                      <CrmIcon name="check-circle" size={14} /> Genuine — Forward to Manager
+                      <CrmIcon name="check-circle" size={14} /> Genuine
                     </button>
                     <button
                       type="button"
@@ -4396,6 +4438,57 @@ export function LeadsView({
                       </option>
                     ))}
                   </select>
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label">Updated Location — State &amp; City (Optional)</label>
+                  <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+                    <select
+                      aria-label="Updated Preferred State"
+                      className="form-control"
+                      value={callFbState}
+                      onChange={(e) => {
+                        const nextSt = e.target.value;
+                        setCallFbState(nextSt);
+                        if (nextSt && callFbCity) {
+                          const citiesInSt = callFbLocationOptions.stateToCities[nextSt] || [];
+                          if (!citiesInSt.some((c) => c.toLowerCase() === callFbCity.toLowerCase())) {
+                            setCallFbCity('');
+                          }
+                        }
+                      }}
+                    >
+                      <option value="">-- Select State --</option>
+                      {callFbLocationOptions.states.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Updated Preferred City"
+                      className="form-control"
+                      value={callFbCity}
+                      onChange={(e) => {
+                        const nextCt = e.target.value;
+                        setCallFbCity(nextCt);
+                        if (nextCt && !callFbState) {
+                          const matchedSt = callFbLocationOptions.cityToState[nextCt.toLowerCase()];
+                          if (matchedSt) setCallFbState(matchedSt);
+                        }
+                      }}
+                    >
+                      <option value="">-- Select City --</option>
+                      {(callFbState
+                        ? callFbLocationOptions.stateToCities[callFbState] || []
+                        : callFbLocationOptions.allCities
+                      ).map((ct) => (
+                        <option key={ct} value={ct}>
+                          {ct}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 <div className="form-group" style={{ margin: 0 }}>
