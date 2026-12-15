@@ -79,7 +79,7 @@ export class CallsService {
   }
 
   /**
-   * Compress raw audio file to crystal-clear mono voice AAC (.m4a) at 16kHz / 24kbps (~180 KB/min).
+   * Compress raw audio file to compact clear mono voice AAC (.m4a) at 12kHz / 12kbps (~90 KB/min).
    * Returns { outputPath, durationSeconds, fileSizeKb }.
    */
   private async compressAudioToM4a(
@@ -103,11 +103,11 @@ export class CallsService {
           '-ac',
           '1',
           '-ar',
-          '16000',
+          '12000',
           '-c:a',
           'aac',
           '-b:a',
-          '24k',
+          '12k',
           '-movflags',
           '+faststart',
           outputPath,

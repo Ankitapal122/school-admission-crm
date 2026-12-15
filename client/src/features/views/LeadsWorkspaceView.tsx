@@ -962,151 +962,19 @@ export function LeadsView({
       <div className="card">
         {isTodaysWorkView && isAdminUser ? (
           <div className="todays-work-admin-header" style={{ padding: '16px 20px 14px', borderBottom: '1px solid #F1F5F9' }}>
-            {/* Top Grid: Left (Title + Workflow Banner + Manager Cards) | Right (Manager Notification & Call Logs) */}
-            <div className="todays-work-admin-grid" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 295px', gap: '14px', alignItems: 'start' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 }}>
-                <h3 className="card-title todays-work-heading" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '16.5px', fontWeight: 800, color: '#0F172A' }}>
-                  <CrmIcon name="calendar" size={18} color="#334155" />
-                  <span>Today&apos;s Work - Manager Lead &amp; Call Tracking (Admin View)</span>
-                </h3>
-
-                {/* Yellow Workflow Tracker Strip */}
-                <div
-                  className="todays-work-workflow-bar"
-                  style={{
-                    background: '#FEF9C3',
-                    border: '1px solid #FDE047',
-                    borderRadius: '10px',
-                    padding: '8px 12px',
-                    fontSize: '11.5px',
-                    color: '#713F12',
-                    fontWeight: 600,
-                    lineHeight: 1.4,
-                  }}
-                >
-                  🔔 <strong>Workflow Tracker:</strong> Counsellor Form Submitted → ✅ Notification Sent to Manager → 📞 Call Attempted → (If Not Spoken / No Answer: Retained as Fresh Lead with Retry)
-                </div>
-
-                {/* Manager Cards + Manager Dropdown & Search */}
-                <div className="todays-work-mgr-cards" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'stretch' }}>
-                  {/* All Managers Summary Card */}
-                  <button
-                    type="button"
-                    className="todays-work-mgr-card"
-                    onClick={() => setSelectedManagerFilter('ALL')}
-                    style={{
-                      textAlign: 'left',
-                      padding: '10px 13px',
-                      borderRadius: '11px',
-                      minWidth: '175px',
-                      cursor: 'pointer',
-                      border: selectedManagerFilter === 'ALL' ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
-                      background: selectedManagerFilter === 'ALL' ? '#EFF6FF' : '#FFFFFF',
-                    }}
-                  >
-                    <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>
-                      All Managers ({leads.length} Leads)
-                    </div>
-                    <div style={{ fontSize: '11px', marginTop: '4px', display: 'flex', gap: '8px', fontWeight: 700 }}>
-                      <span style={{ color: '#16A34A' }}>{fresherCounts.total} Fresh</span>
-                      <span style={{ color: '#334155' }}>| {Math.max(0, leads.length - fresherCounts.total)} Worked</span>
-                    </div>
-                    <div style={{ fontSize: '10.5px', marginTop: '2px', display: 'flex', gap: '8px', fontWeight: 600 }}>
-                      <span style={{ color: '#DC2626' }}>
-                        {leads.filter((l: any) => isLeadUnansweredFresh(l)).length} Unanswered (Fresh)
-                      </span>
-                      <span style={{ color: '#2563EB' }}>
-                        | {feedbackCallLogs.filter((c: any) => c.bucket === 'today').length} Today
-                      </span>
-                    </div>
-                  </button>
-
-                  {/* Per-Manager Summary Cards */}
-                  {managerWorkSummary.map((m) => {
-                    const active = selectedManagerFilter === m.id;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        className="todays-work-mgr-card"
-                        onClick={() => setSelectedManagerFilter(active ? 'ALL' : m.id)}
-                        style={{
-                          textAlign: 'left',
-                          padding: '10px 13px',
-                          borderRadius: '11px',
-                          minWidth: '175px',
-                          cursor: 'pointer',
-                          border: active ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
-                          background: active ? '#EFF6FF' : '#FFFFFF',
-                        }}
-                      >
-                        <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>{m.fullName}</div>
-                        <div style={{ fontSize: '11px', marginTop: '4px', display: 'flex', gap: '8px', fontWeight: 700 }}>
-                          <span style={{ color: '#16A34A' }}>{m.freshCount} Fresh</span>
-                          <span style={{ color: '#334155' }}>| {m.workedCount} Worked</span>
-                        </div>
-                        <div style={{ fontSize: '10.5px', marginTop: '2px', display: 'flex', gap: '8px', fontWeight: 600 }}>
-                          <span style={{ color: '#DC2626' }}>{m.unansweredCount} No Answer (Fresh)</span>
-                          <span style={{ color: '#2563EB' }}>| {m.callsToday} Today</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-
-                  {/* Manager Dropdown + Search stacked cleanly */}
-                  <div className="todays-work-search-stack" style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: '1 1 200px', minWidth: '195px' }}>
-                    <select
-                      className="form-control"
-                      style={{ fontSize: '12px', padding: '6px 10px', borderRadius: '8px', borderColor: '#CBD5E1', fontWeight: 600 }}
-                      value={selectedManagerFilter}
-                      onChange={(e) => setSelectedManagerFilter(e.target.value)}
-                    >
-                      <option value="ALL">Manager: All Managers ({allManagersList.length})</option>
-                      {allManagersList.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          Manager: {m.fullName}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="text"
-                      className="form-control"
-                      style={{ fontSize: '12px', padding: '6px 10px', borderRadius: '8px', borderColor: '#E2E8F0' }}
-                      placeholder="Search student, LD ID, phone, counsellor..."
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Card: Manager Notification & Call Logs (Live Activity) */}
-              <div
-                className="todays-work-activity-card"
-                style={{
-                  background: '#FFFFFF',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: '12px',
-                  padding: '11px 13px',
-                  boxShadow: '0 4px 14px rgba(15, 23, 42, 0.06)',
-                }}
-              >
-                <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>
-                  Manager Notification &amp; Call Logs
-                </div>
-                <div style={{ fontSize: '11px', color: '#64748B', marginBottom: '6px' }}>Live Activity:</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '115px', overflowY: 'auto' }}>
-                  {adminLiveActivityItems.length === 0 ? (
-                    <div style={{ fontSize: '11px', color: '#94A3B8' }}>No recent manager call activity yet.</div>
-                  ) : (
-                    adminLiveActivityItems.slice(0, 4).map((it, idx) => (
-                      <div key={idx} style={{ fontSize: '11px', color: '#334155', lineHeight: 1.35 }}>
-                        &bull; <strong>{it.timeStr}</strong> – {it.text}
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <h3 className="card-title todays-work-heading" style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, fontSize: '16.5px', fontWeight: 800, color: '#0F172A' }}>
+                <CrmIcon name="calendar" size={18} color="#334155" />
+                <span>Today&apos;s Work - Manager Lead &amp; Call Tracking (Admin View)</span>
+              </h3>
+              <input
+                type="text"
+                className="form-control"
+                style={{ fontSize: '12px', padding: '7px 11px', borderRadius: '8px', borderColor: '#CBD5E1', width: '100%', maxWidth: '300px' }}
+                placeholder="Search student, LD ID, phone, counsellor..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
             </div>
 
             {/* 6 Admin Filter Tabs Row (Exact Image Order) */}
@@ -2787,7 +2655,7 @@ export function LeadsView({
                           <div style={{ fontWeight: 700, fontSize: '12.5px', color: '#0F172A' }}>{mgrName}</div>
                           <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px', lineHeight: 1.35 }}>
                             {isTodayCreated ? (
-                              <>🔔 Form Submitted → Notification Sent ({notifTime})</>
+                              <>Form Submitted → Notification Sent ({notifTime})</>
                             ) : (
                               <>Notification Sent: {notifTime} (Read ✓)</>
                             )}
