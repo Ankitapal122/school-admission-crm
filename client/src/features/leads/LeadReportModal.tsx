@@ -82,16 +82,23 @@ export default function LeadReportModal({
     const statesFromParen = parenMatch
       ? parenMatch[1].split(/[,&]/).map((st) => st.trim().toLowerCase()).filter(Boolean)
       : [];
+    const hasExplicitPreferredLoc = Boolean(String(lead?.preferredLocation || '').trim());
     const fallbackState = String(lead?.state || lead?.remarksJson?.state || '').trim().toLowerCase();
-    const states = statesFromParen.length > 0 ? statesFromParen : (fallbackState ? [fallbackState] : []);
+    // Only restrict by parent's home lead.state if preferredLocation didn't specify its own city/state
+    const states =
+      statesFromParen.length > 0
+        ? statesFromParen
+        : !hasExplicitPreferredLoc && fallbackState
+          ? [fallbackState]
+          : [];
     const citiesPart = parenMatch ? rawLoc.slice(0, parenMatch.index).trim() : rawLoc;
     const rawTokens = citiesPart
-      .split(/[,/|]/)
+      .split(/[,/|–-]/)
       .map((t) => t.trim().toLowerCase())
       .filter((t) => t.length >= 2);
     const cityTokens = rawTokens.filter(
       (tok) =>
-        !/^all(\s+cities|\s+states|\s+areas)?$/i.test(tok) &&
+        !/^(all(\s+cities|\s+states|\s+areas|\s+india)?|any|anywhere|pan\s*india|india)$/i.test(tok) &&
         !states.some((st) => st === tok)
     );
     const escapeRx = (str: string) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -99,12 +106,12 @@ export default function LeadReportModal({
     const scState = String(s.state || '').trim().toLowerCase();
     const scArea = String(s.area || s.locality || '').trim().toLowerCase();
 
-    // 1. If state(s) are specified, school MUST be in one of those states
+    // 1. If state(s) are explicitly specified, school MUST be in one of those states
     if (states.length > 0 && scState && !states.some((st) => scState === st || scState.includes(st) || st.includes(scState))) {
       return false;
     }
 
-    // 2. If specific city/cities are specified (e.g., "Nashik (Maharashtra)"), STRICTLY match those cities
+    // 2. If specific city/cities are specified (e.g., "Nashik (Maharashtra)" or "Dehradun"), match those cities/areas/states
     if (cityTokens.length > 0) {
       return cityTokens.some((tok) => {
         if (scCity === tok || scState === tok) return true;
@@ -117,7 +124,7 @@ export default function LeadReportModal({
     if (states.length > 0 && scState) {
       return states.some((st) => scState === st || scState.includes(st) || st.includes(scState));
     }
-    return false;
+    return true;
   };
 
   const [manualStateFilter, setManualStateFilter] = useState(leadPreferredAreaRaw ? 'LEAD_AREA' : 'ALL');
@@ -1254,8 +1261,46 @@ export default function LeadReportModal({
     )
   ).sort((a, b) => a.localeCompare(b));
 
+  // Effective Lead Area matcher: prefers exact city/area match; if DB has 0 schools for that exact city,
+  // automatically falls back to the lead's state (or the state of its auto-selected schools) so the user never sees "Lead Area (0)"
+  const exactLeadAreaHasSchools = leadPreferredAreaRaw
+    ? masterSchoolsList.some((s: any) => matchesLeadPreferredArea(s))
+    : true;
+
+  const fallbackLeadAreaStates = (() => {
+    if (!leadPreferredAreaRaw || exactLeadAreaHasSchools) return [] as string[];
+    const parenMatch = leadPreferredAreaRaw.match(/\(([^)]+)\)/);
+    const fromParen = parenMatch
+      ? parenMatch[1].split(/[,&]/).map((st) => st.trim().toLowerCase()).filter(Boolean)
+      : [];
+    const fromLead = String(lead?.state || lead?.remarksJson?.state || '').trim().toLowerCase();
+    const fromActive = (waSelectedSchools.length > 0 ? waSelectedSchools : suggestedSchools)
+      .map((item: any) => String((item?.school || item)?.state || '').trim().toLowerCase())
+      .filter(Boolean);
+    const candidates = Array.from(new Set([...fromParen, ...(fromLead ? [fromLead] : []), ...fromActive]));
+    return candidates.filter((st) =>
+      masterSchoolsList.some((s: any) => {
+        const scState = String(s.state || '').trim().toLowerCase();
+        return scState && (scState === st || scState.includes(st) || st.includes(scState));
+      })
+    );
+  })();
+
+  const matchesLeadAreaEffective = (s: any) => {
+    if (!leadPreferredAreaRaw) return true;
+    if (exactLeadAreaHasSchools) return matchesLeadPreferredArea(s);
+    if (fallbackLeadAreaStates.length > 0) {
+      const scState = String(s.state || '').trim().toLowerCase();
+      return Boolean(
+        scState &&
+          fallbackLeadAreaStates.some((st) => scState === st || scState.includes(st) || st.includes(scState))
+      );
+    }
+    return true;
+  };
+
   const leadAreaSchoolsCount = leadPreferredAreaRaw
-    ? masterSchoolsList.filter((s: any) => matchesLeadPreferredArea(s)).length
+    ? masterSchoolsList.filter((s: any) => matchesLeadAreaEffective(s)).length
     : masterSchoolsList.length;
 
   // Filtered manual schools for search, state & partner/tie-up filter (Partner schools sorted first)
@@ -1265,7 +1310,7 @@ export default function LeadReportModal({
       if (manualPartnerFilter === 'PARTNER' && !isPartner) return false;
       if (manualPartnerFilter === 'NON_PARTNER' && isPartner) return false;
       if (manualStateFilter === 'LEAD_AREA') {
-        if (!matchesLeadPreferredArea(s)) return false;
+        if (!matchesLeadAreaEffective(s)) return false;
       } else if (manualStateFilter !== 'ALL' && String(s.state || '').trim().toLowerCase() !== manualStateFilter.toLowerCase()) {
         return false;
       }
@@ -3329,7 +3374,7 @@ export default function LeadReportModal({
               if (waPartnerFilter === 'PARTNER' && !tieUp) return false;
               if (waPartnerFilter === 'NON_PARTNER' && tieUp) return false;
               if (waStateFilter === 'LEAD_AREA') {
-                if (!matchesLeadPreferredArea(sc)) return false;
+                if (!matchesLeadAreaEffective(sc)) return false;
               } else if (waStateFilter !== 'ALL' && String(sc.state || '').trim().toLowerCase() !== waStateFilter.toLowerCase()) {
                 return false;
               }

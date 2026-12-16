@@ -5103,16 +5103,22 @@ function LeadDetailModal({
     const statesFromParen = parenMatch
       ? parenMatch[1].split(/[,&]/).map((s) => s.trim().toLowerCase()).filter(Boolean)
       : [];
+    const hasExplicitPreferredLoc = Boolean(String(lead.preferredLocation || '').trim());
     const fallbackState = String(lead.state || lead.remarksJson?.state || '').trim().toLowerCase();
-    const states = statesFromParen.length > 0 ? statesFromParen : (fallbackState ? [fallbackState] : []);
+    const states =
+      statesFromParen.length > 0
+        ? statesFromParen
+        : !hasExplicitPreferredLoc && fallbackState
+          ? [fallbackState]
+          : [];
     const citiesPart = parenMatch ? rawLoc.slice(0, parenMatch.index).trim() : rawLoc;
     const tokens = citiesPart
-      .split(/[,/|]/)
+      .split(/[,/|–-]/)
       .map((t) => t.trim().toLowerCase())
-      .filter((t) => t.length >= 2);
+      .filter((t) => t.length >= 2 && !/^(all(\s+cities|\s+states|\s+areas|\s+india)?|any|anywhere|pan\s*india|india)$/i.test(t));
     const escapeRx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-    return schools.filter((sc: any) => {
+    const exactMatches = schools.filter((sc: any) => {
       const scCity = String(sc.city || '').trim().toLowerCase();
       const scState = String(sc.state || '').trim().toLowerCase();
       if (states.length > 0 && scState && !states.some((st) => scState === st || scState.includes(st) || st.includes(scState))) {
@@ -5122,16 +5128,36 @@ function LeadDetailModal({
         const cityHit = tokens.some((tok) => {
           if (scCity === tok || scState === tok) return true;
           const rx = new RegExp(`\\b${escapeRx(tok)}\\b`, 'i');
-          return rx.test(scCity) || rx.test(scState);
+          return rx.test(scCity) || (!parenMatch && rx.test(scState));
         });
         if (cityHit) return true;
       }
       if (states.length > 0 && scState) {
         return states.some((st) => scState === st || scState.includes(st) || st.includes(scState));
       }
-      return false;
+      return tokens.length === 0;
     });
-  }, [schools, lead, leadPreferredAreaLabel]);
+
+    if (exactMatches.length > 0) return exactMatches;
+
+    // Fallback to state schools if exact city has 0 schools in DB
+    const fallbackStates = Array.from(
+      new Set([
+        ...statesFromParen,
+        ...(fallbackState ? [fallbackState] : []),
+        ...shortlists.map((sl: any) => String(sl.school?.state || '').trim().toLowerCase()).filter(Boolean),
+      ])
+    );
+    if (fallbackStates.length > 0) {
+      const stateMatches = schools.filter((sc: any) => {
+        const scState = String(sc.state || '').trim().toLowerCase();
+        return Boolean(scState && fallbackStates.some((st) => scState === st || scState.includes(st) || st.includes(scState)));
+      });
+      if (stateMatches.length > 0) return stateMatches;
+    }
+
+    return schools;
+  }, [schools, lead, leadPreferredAreaLabel, shortlists]);
 
   const filteredAreaSchools = useMemo(() => {
     return areaMatchedSchools
