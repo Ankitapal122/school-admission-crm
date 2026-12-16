@@ -1071,7 +1071,7 @@ export function LeadsView({
   };
 
   return (
-    <div className="todays-work-page-wrap">
+    <div className={`todays-work-page-wrap ${isTodaysWorkView ? 'todays-work-square-ui' : ''}`}>
       <div className="card">
         {isTodaysWorkView && isAdminUser ? (
           <div className="todays-work-admin-header" style={{ padding: '16px 20px 14px', borderBottom: '1px solid #F1F5F9' }}>

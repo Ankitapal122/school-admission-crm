@@ -1103,3 +1103,49 @@ body,
     max-width: 100% !important;
   }
 }
+
+/* ============================================================================
+   TODAY'S WORK CRISP SQUARE UI (Fresh Lead & Today's Follow-up Matching Spec)
+   ============================================================================ */
+.todays-work-square-ui > .card {
+  border-radius: 4px !important;
+  border: 1px solid #E2E8F0 !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05) !important;
+}
+
+.todays-work-square-ui .card-header,
+.todays-work-square-ui .todays-work-admin-header,
+.todays-work-square-ui .todays-work-dropdown-menu,
+.todays-work-square-ui .todays-work-tabs-row button,
+.todays-work-square-ui .todays-work-tabs-row a,
+.todays-work-square-ui .btn,
+.todays-work-square-ui button,
+.todays-work-square-ui .form-control,
+.todays-work-square-ui input,
+.todays-work-square-ui select,
+.todays-work-square-ui .badge,
+.todays-work-square-ui table td span,
+.todays-work-square-ui table td a,
+.todays-work-square-ui table td button {
+  border-radius: 3px !important;
+}
+
+.todays-work-square-ui .table-container {
+  border-radius: 3px !important;
+}
+
+.todays-work-square-ui table.data-table {
+  border-collapse: collapse;
+}
+
+.todays-work-square-ui table.data-table thead th {
+  background: #F8FAFC;
+  border-top: 1px solid #E2E8F0;
+  border-bottom: 1px solid #E2E8F0;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.todays-work-square-ui .todays-work-tabs-row button {
+  padding: 6px 13px !important;
+}
