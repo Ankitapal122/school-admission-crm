@@ -789,9 +789,13 @@ export default function LeadReportModal({
 
     const pool = (allSchools && allSchools.length > 0) ? allSchools : (schools || []);
     if (autoAreaSchools.length < 2 && pool.length > 0) {
-      const areaPool = leadPreferredAreaRaw
-        ? pool.filter((s: any) => matchesLeadPreferredArea(s))
-        : pool;
+      const sortPartnerFirst = (arr: any[]) =>
+        [...arr].sort((a: any, b: any) => (b?.isPartner ? 1 : 0) - (a?.isPartner ? 1 : 0));
+      const areaPool = sortPartnerFirst(
+        leadPreferredAreaRaw
+          ? pool.filter((s: any) => matchesLeadPreferredArea(s))
+          : pool,
+      );
       const pBudgetMax = Number(lead.budgetMax || 500000);
       areaPool
         .filter((s: any) => {
@@ -802,7 +806,7 @@ export default function LeadReportModal({
       if (autoAreaSchools.length < 2) {
         areaPool.forEach(addAuto);
       }
-      // If specific city (e.g. Nashik) only has 1 school in DB, pick the 2nd school from the SAME state (e.g. Maharashtra)
+      // If specific city only has < 2 schools in DB, pick from the SAME state
       if (autoAreaSchools.length < 2 && leadPreferredAreaRaw) {
         const parenMatch = leadPreferredAreaRaw.match(/\(([^)]+)\)/);
         const targetState = (
@@ -810,10 +814,12 @@ export default function LeadReportModal({
           String(lead?.state || lead?.remarksJson?.state || autoAreaSchools[0]?.state || '')
         ).trim().toLowerCase();
         if (targetState) {
-          const sameStatePool = pool.filter((s: any) => {
-            const st = String(s.state || '').trim().toLowerCase();
-            return st && (st === targetState || st.includes(targetState) || targetState.includes(st));
-          });
+          const sameStatePool = sortPartnerFirst(
+            pool.filter((s: any) => {
+              const st = String(s.state || '').trim().toLowerCase();
+              return st && (st === targetState || st.includes(targetState) || targetState.includes(st));
+            }),
+          );
           sameStatePool
             .filter((s: any) => {
               const min = Number(s.minFeeAnnual || s.min_fee_annual || s.minFee || 0);
@@ -823,6 +829,31 @@ export default function LeadReportModal({
           if (autoAreaSchools.length < 2) {
             sameStatePool.forEach(addAuto);
           }
+        }
+      }
+      // Guaranteed fallback: if area/state still has < 2 schools, auto-pick matching Board + Budget schools (Partner first), then any top schools so 2 auto-selected schools ALWAYS appear
+      if (autoAreaSchools.length < 2) {
+        const leadBoard = String(lead.preferredBoard || lead.board || '').trim().toLowerCase();
+        const sortedPool = sortPartnerFirst(pool);
+        if (leadBoard) {
+          sortedPool
+            .filter((s: any) => {
+              const sb = String(s.board || '').toLowerCase();
+              const min = Number(s.minFeeAnnual || s.min_fee_annual || s.minFee || 0);
+              return sb.includes(leadBoard) && (min === 0 || min <= pBudgetMax * 1.5);
+            })
+            .forEach(addAuto);
+        }
+        if (autoAreaSchools.length < 2) {
+          sortedPool
+            .filter((s: any) => {
+              const min = Number(s.minFeeAnnual || s.min_fee_annual || s.minFee || 0);
+              return min > 0 && min <= pBudgetMax * 1.5;
+            })
+            .forEach(addAuto);
+        }
+        if (autoAreaSchools.length < 2) {
+          sortedPool.forEach(addAuto);
         }
       }
     }
@@ -3392,8 +3423,22 @@ export default function LeadReportModal({
                         marginBottom: '10px',
                       }}
                     >
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', flexWrap: 'wrap', fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
                         <CrmIcon name="school" size={17} color="#1D4ED8" /> Schools in Message ({activeModalSchools.length})
+                        <span
+                          style={{
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            background: activeModalSchools.length >= 3 ? '#DCFCE7' : '#DBEAFE',
+                            color: activeModalSchools.length >= 3 ? '#15803D' : '#1D4ED8',
+                          }}
+                        >
+                          {activeModalSchools.length >= 3
+                            ? `${activeModalSchools.length} Schools Ready (2 Auto + Manual)`
+                            : '2 Auto Selected — Add 1 Manual for Total 3'}
+                        </span>
                       </span>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                         <span style={{ fontSize: '12.5px', color: '#1D4ED8', fontWeight: 700 }}>
