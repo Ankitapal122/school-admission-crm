@@ -968,21 +968,45 @@ export class CommunicationsService {
       });
     } catch {}
 
-    // Instant Notification to Managers & Super Admins
+    // Notification routing:
+    // - If a Manager sets a Next Follow-up / Parent Call Reminder, notify ONLY that particular Manager (never Admin or other Managers/Counsellors)
+    // - Admin views scheduled vs completed/missed call records inside Student Dossier
     try {
       const budgetDisplay = budgetMax ? `₹${(budgetMax / 100000).toFixed(1)}L` : lead.annualBudget || 'N/A';
-      await this.notifications.notifyRoles(['manager', 'super_admin', 'SENIOR_MANAGER', 'SUPER_ADMIN'], {
-        type: 'lead_call_feedback',
-        title: isGenuine
-          ? `🟢 Genuine Lead Forwarded: ${lead.studentName}`
-          : `📞 Call Feedback: ${lead.studentName} (${genuineLabel})`,
-        message: isGenuine
-          ? `Counsellor ${actor.fullName} ne parent se baat karke lead ko GENUINE mark kiya hai. Budget: ${budgetDisplay}, Req: ${parentRequirements || 'General'}, City: ${preferredLocation || 'Any'}. Ab aage WhatsApp follow-up, School Visit / Online Zoom aur Admission process Manager ke paas hai!`
-          : `${actor.fullName} recorded call outcome: "${outcome}". Budget: ${budgetDisplay}, Notes: ${body.notes || 'N/A'}`,
-        relatedEntityId: lead.id,
-        relatedEntityType: 'lead',
-        link: `/leads?lead_id=${lead.id}`,
-      });
+      const actorCanonRole = normalizeCanonicalRole(actor.role);
+      const isManagerFollowUpSave = actorCanonRole === 'SENIOR_MANAGER' && Boolean(nextFollowUpDate);
+
+      if (isManagerFollowUpSave) {
+        const nextDtLabel = nextFollowUpDate!.toLocaleString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+        });
+        await this.notifications.notifyUser({
+          userId: actor.id,
+          type: 'lead_call_feedback',
+          title: `📞 Parent Call Reminder Set: ${lead.studentName}`,
+          message: `You scheduled a follow-up call with parent for ${lead.studentName} on ${nextDtLabel}. Notes: ${body.notes || outcome}`,
+          relatedEntityId: lead.id,
+          relatedEntityType: 'lead',
+          link: `/leads?lead_id=${lead.id}`,
+        });
+      } else {
+        await this.notifications.notifyRoles(['manager', 'super_admin', 'SENIOR_MANAGER', 'SUPER_ADMIN'], {
+          type: 'lead_call_feedback',
+          title: isGenuine
+            ? `🟢 Genuine Lead Forwarded: ${lead.studentName}`
+            : `📞 Call Feedback: ${lead.studentName} (${genuineLabel})`,
+          message: isGenuine
+            ? `Counsellor ${actor.fullName} ne parent se baat karke lead ko GENUINE mark kiya hai. Budget: ${budgetDisplay}, Req: ${parentRequirements || 'General'}, City: ${preferredLocation || 'Any'}. Ab aage WhatsApp follow-up, School Visit / Online Zoom aur Admission process Manager ke paas hai!`
+            : `${actor.fullName} recorded call outcome: "${outcome}". Budget: ${budgetDisplay}, Notes: ${body.notes || 'N/A'}`,
+          relatedEntityId: lead.id,
+          relatedEntityType: 'lead',
+          link: `/leads?lead_id=${lead.id}`,
+        });
+      }
     } catch {}
 
     await this.prisma.pendingLoggingQueue.updateMany({

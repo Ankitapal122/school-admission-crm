@@ -495,6 +495,11 @@ export class LeadsService implements OnModuleInit {
           assignedCounsellor: { select: { id: true, fullName: true, employeeId: true, role: true } },
           assignedManager: { select: { id: true, fullName: true, role: true } },
           createdBy: { select: { id: true, fullName: true, role: true } },
+          followUpHistory: {
+            select: { id: true, changedBy: true, newDate: true, createdAt: true },
+            orderBy: { createdAt: 'desc' },
+            take: 1,
+          },
         },
         orderBy: { createdAt: 'desc' },
         skip: query.format === 'excel' || query.format === 'csv' ? 0 : skip,

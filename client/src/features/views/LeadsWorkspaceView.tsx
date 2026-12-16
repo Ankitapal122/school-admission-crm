@@ -248,13 +248,21 @@ export function LeadsView({
   }, []);
 
   const dueReminderLeads = useMemo(() => {
-    // Only show live Parent Call Reminder popup to Managers (never to Admin)
-    if (isAdminUser) return [];
+    // Only show live Parent Call Reminder popup to the particular Manager who set/owns the follow-up
+    // (Never to Admin, never to Counsellors, and never to other Managers)
+    const isManagerOnly = hasRole(user?.role, 'SENIOR_MANAGER');
+    if (!isManagerOnly || !user?.id) return [];
+    const currentUserId = String(user.id);
     return leads
       .filter((l: any) => {
         if (!l || dismissedReminderIds[l.id]) return false;
         const raw = l.nextFollowUpDate || l.nextFollowUpAt;
         if (!raw) return false;
+        const latestFollowUpSetterId = Array.isArray(l.followUpHistory) && l.followUpHistory[0]?.changedBy
+          ? String(l.followUpHistory[0].changedBy)
+          : null;
+        const ownerMgrId = latestFollowUpSetterId || String(l.assignedManagerId || l.assignedManager?.id || '');
+        if (!ownerMgrId || ownerMgrId !== currentUserId) return false;
         const ms = new Date(raw).getTime();
         if (Number.isNaN(ms)) return false;
         // Show popup from 15 minutes before scheduled time up to 60 minutes after
@@ -265,7 +273,7 @@ export function LeadsView({
         const mb = new Date(b.nextFollowUpDate || b.nextFollowUpAt).getTime();
         return ma - mb;
       });
-  }, [leads, reminderNowMs, dismissedReminderIds, isAdminUser]);
+  }, [leads, reminderNowMs, dismissedReminderIds, user?.role, user?.id]);
 
   const missedFollowUpsByManager = useMemo(() => {
     const map: Record<string, { name: string; count: number; leads: any[] }> = {};
@@ -3799,7 +3807,7 @@ export function LeadsView({
       )}
 
       {/* Live Scheduled Follow-up Reminder Popup (Manager Only — Hidden for Admin) */}
-      {!isAdminUser && dueReminderLeads.length > 0 && (
+      {hasRole(user?.role, 'SENIOR_MANAGER') && dueReminderLeads.length > 0 && (
         <div
           style={{
             position: 'fixed',
@@ -6520,56 +6528,91 @@ function LeadDetailModal({
                   ))}
                 </div>
 
-                {/* Missed Scheduled Callback Audit Alert (Visible on Student Dossier so Admin & Manager see when a scheduled call was missed/forgotten) */}
-                {(topMissedScheduledCall || topMissedHistorySlots.length > 0) && (
-                  <div
-                    style={{
-                      background: '#FEF2F2',
-                      border: '1.5px solid #FCA5A5',
-                      borderRadius: '10px',
-                      padding: '10px 14px',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '10px',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontSize: '12px', fontWeight: 800, color: '#991B1B', textTransform: 'uppercase' }}>
-                        Missed / Forgotten Scheduled Call by Manager ({topAssignedMgrName})
-                      </div>
-                      {topMissedScheduledCall && (
-                        <div style={{ fontSize: '12px', color: '#7F1D1D', marginTop: '2px' }}>
-                          You had to call the parent at <strong>{fmtTopDT(topNextFollowRaw)}</strong> — but did <strong>not call</strong> after the scheduled time.
-                        </div>
-                      )}
-                      {!topMissedScheduledCall && topMissedHistorySlots[0] && (
-                        <div style={{ fontSize: '12px', color: '#7F1D1D', marginTop: '2px' }}>
-                          Scheduled call at <strong>{fmtTopDT(topMissedHistorySlots[0].newDate)}</strong> was <strong>missed / not called on time</strong>
-                          {topMissedHistorySlots.length > 1 ? ` (+${topMissedHistorySlots.length - 1} more missed slot${topMissedHistorySlots.length - 1 === 1 ? '' : 's'})` : ''}.
-                        </div>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('call_reminders')}
+                {/* Scheduled Parent Call Audit Status (Visible in Student Dossier so Admin sees when Manager set a call time AND whether they talked or missed it) */}
+                {(() => {
+                  const latestHistorySlot = topFollowUpHistory[0] || null;
+                  const scheduledTimeRaw = topNextFollowRaw || latestHistorySlot?.newDate || null;
+                  if (!scheduledTimeRaw) return null;
+                  const schedMs = new Date(scheduledTimeRaw).getTime();
+                  if (Number.isNaN(schedMs)) return null;
+                  const setterName = latestHistorySlot?.user?.fullName || topAssignedMgrName || 'Manager';
+                  const matchingCall = detailCallLogs.find((cl: any) => {
+                    const cms = cl?.calledAt ? new Date(cl.calledAt).getTime() : 0;
+                    return cms >= schedMs - 15 * 60 * 1000;
+                  });
+                  const isMissed = topMissedScheduledCall || (!matchingCall && schedMs < Date.now());
+                  const isUpcoming = !matchingCall && schedMs >= Date.now();
+                  return (
+                    <div
                       style={{
-                        fontSize: '11px',
-                        fontWeight: 800,
-                        padding: '4px 10px',
-                        borderRadius: '999px',
-                        background: '#DC2626',
-                        color: '#FFFFFF',
-                        border: 'none',
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap',
+                        background: isMissed ? '#FEF2F2' : matchingCall ? '#F0FDF4' : '#EFF6FF',
+                        border: `1.5px solid ${isMissed ? '#FCA5A5' : matchingCall ? '#86EFAC' : '#93C5FD'}`,
+                        borderRadius: '10px',
+                        padding: '10px 14px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '10px',
+                        flexWrap: 'wrap',
                       }}
                     >
-                      Not Called / View Details
-                    </button>
-                  </div>
-                )}
+                      <div>
+                        <div
+                          style={{
+                            fontSize: '12px',
+                            fontWeight: 800,
+                            color: isMissed ? '#991B1B' : matchingCall ? '#166534' : '#1E40AF',
+                            textTransform: 'uppercase',
+                          }}
+                        >
+                          {isMissed
+                            ? `Missed / Forgotten Scheduled Call by Manager (${setterName})`
+                            : matchingCall
+                              ? `Scheduled Call Completed by Manager (${setterName})`
+                              : `Scheduled Parent Call Set by Manager (${setterName})`}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: '12px',
+                            color: isMissed ? '#7F1D1D' : matchingCall ? '#14532D' : '#1E3A8A',
+                            marginTop: '2px',
+                          }}
+                        >
+                          {isMissed ? (
+                            <>
+                              Parent se baat karne ka time <strong>{fmtTopDT(scheduledTimeRaw)}</strong> set kiya tha — lekin scheduled time ke baad <strong>call nahi kiya</strong>.
+                            </>
+                          ) : matchingCall ? (
+                            <>
+                              Parent se baat karne ka time <strong>{fmtTopDT(scheduledTimeRaw)}</strong> set kiya tha — aur Manager ne <strong>{fmtTopDT(matchingCall.calledAt)}</strong> ko <strong>baat ki</strong> ({String(matchingCall.outcome || 'Connected').replace(/_/g, ' ')}).
+                            </>
+                          ) : (
+                            <>
+                              Parent se next baat karne ka time <strong>{fmtTopDT(scheduledTimeRaw)}</strong> set kiya gaya hai (reminder sirf <strong>{setterName}</strong> ko jayega).
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('call_reminders')}
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          padding: '4px 10px',
+                          borderRadius: '999px',
+                          background: isMissed ? '#DC2626' : matchingCall ? '#16A34A' : '#2563EB',
+                          color: '#FFFFFF',
+                          border: 'none',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {isMissed ? 'Not Called / View Details' : isUpcoming ? 'View Reminder' : 'Called / View Details'}
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 {/* 0.5 TWO-COLUMN STARTING OVERVIEW GRID (Matching Reference Image) */}
                 <div className="crm-grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '14px', alignItems: 'start' }}>
