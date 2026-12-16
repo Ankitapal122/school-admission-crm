@@ -2751,15 +2751,20 @@ export function LeadsView({
                                     borderRadius: '10px',
                                     fontSize: '11.5px',
                                     fontWeight: 700,
-                                    lineHeight: 1.3,
+                                    lineHeight: 1.35,
                                     background: fMeta.bg,
                                     color: fMeta.color,
                                     border: `1px solid ${fMeta.border}`,
-                                    maxWidth: '175px',
+                                    maxWidth: '185px',
+                                    whiteSpace: 'normal',
+                                    wordBreak: 'break-word',
+                                    boxSizing: 'border-box',
                                   }}
                                 >
-                                  <CrmIcon name="calendar" size={13} color={fMeta.color} />
-                                  <span>{fMeta.isOverdue ? `Overdue: ${fMeta.label}` : fMeta.label}</span>
+                                  <span style={{ flexShrink: 0, display: 'inline-flex' }}>
+                                    <CrmIcon name="calendar" size={13} color={fMeta.color} />
+                                  </span>
+                                  <span style={{ minWidth: 0 }}>{fMeta.isOverdue ? `Overdue: ${fMeta.label}` : fMeta.label}</span>
                                 </span>
                               );
                             })()}
@@ -2961,15 +2966,20 @@ export function LeadsView({
                                   borderRadius: '10px',
                                   fontSize: '11.5px',
                                   fontWeight: 700,
-                                  lineHeight: 1.3,
+                                  lineHeight: 1.35,
                                   background: fMeta.bg,
                                   color: fMeta.color,
                                   border: `1px solid ${fMeta.border}`,
-                                  maxWidth: '175px',
+                                  maxWidth: '185px',
+                                  whiteSpace: 'normal',
+                                  wordBreak: 'break-word',
+                                  boxSizing: 'border-box',
                                 }}
                               >
-                                <CrmIcon name="calendar" size={13} color={fMeta.color} />
-                                <span>{fMeta.isOverdue ? `Overdue: ${fMeta.label}` : fMeta.label}</span>
+                                <span style={{ flexShrink: 0, display: 'inline-flex' }}>
+                                  <CrmIcon name="calendar" size={13} color={fMeta.color} />
+                                </span>
+                                <span style={{ minWidth: 0 }}>{fMeta.isOverdue ? `Overdue: ${fMeta.label}` : fMeta.label}</span>
                               </span>
                             );
                           })()}
