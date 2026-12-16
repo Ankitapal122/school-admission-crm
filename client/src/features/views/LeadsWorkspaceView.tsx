@@ -101,6 +101,7 @@ export function LeadsView({
   const [selectedLead, setSelectedLead] = useState<any | null>(null);
   const [editingLead, setEditingLead] = useState<any | null>(null);
   const [selectedReportLead, setSelectedReportLead] = useState<any | null>(null);
+  const [reportOpenWhatsApp, setReportOpenWhatsApp] = useState(false);
   const [selectedScoreLead, setSelectedScoreLead] = useState<any | null>(null);
   const [scoreBreakdown, setScoreBreakdown] = useState<Record<string, number> | null>(null);
   const [scoreLoading, setScoreLoading] = useState(false);
@@ -2832,14 +2833,20 @@ export function LeadsView({
                               </a>
                               <button
                                 type="button"
-                                onClick={() => setSelectedReportLead(l)}
+                                onClick={() => {
+                                  setReportOpenWhatsApp(false);
+                                  setSelectedReportLead(l);
+                                }}
                                 style={{ padding: '4px 9px', borderRadius: '7px', border: 'none', background: '#16A34A', color: '#FFFFFF', fontSize: '11px', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
                               >
                                 WhatsApp
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setSelectedReportLead(l)}
+                                onClick={() => {
+                                  setReportOpenWhatsApp(false);
+                                  setSelectedReportLead(l);
+                                }}
                                 style={{ padding: '4px 9px', borderRadius: '7px', border: 'none', background: '#2563EB', color: '#FFFFFF', fontSize: '11px', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
                               >
                                 View History
@@ -3214,104 +3221,16 @@ export function LeadsView({
                               justifyContent: 'center',
                               borderRadius: '8px',
                             }}
-                            title="Send WhatsApp Message"
+                            title="Send Schools on WhatsApp (View Tie-up / Non-Tie-up Schools)"
                             aria-label="Send WhatsApp Message"
-                            onClick={async () => {
+                            onClick={() => {
                               const ph = String(l.parentPhone || l.whatsappNumber || l.fatherPhone || l.mobile || '').replace(/\D/g, '').slice(-10);
                               if (ph.length !== 10) {
                                 onShowToast('Parent mobile number not found.', 'danger');
                                 return;
                               }
-                              const pName = l.fatherName || l.parentName || 'Parent';
-                              const sName = l.studentName || 'Student';
-                              const cNum = String(l.admissionClass || l.applyingForGrade || l.classGrade || '6').replace(/^class\s*/i, '');
-                              const brd = l.board || l.preferredBoard || 'CBSE';
-                              const bRange = l.annualBudget || (l.budgetMax ? `₹${(Number(l.budgetMax) / 100000).toFixed(0)}L` : 'your preferred budget');
-                              const rawArea = String(l.preferredLocation || l.city || l.state || '').trim();
-                              const locLower = rawArea.toLowerCase();
-                              const parenMatch = rawArea.match(/\(([^)]+)\)/);
-                              const cityPart = rawArea.replace(/\([^)]*\)/g, '').trim().toLowerCase();
-                              const statePart = (parenMatch?.[1] || String(l.state || '')).trim().toLowerCase();
-                              const allPool = schools || [];
-
-                              // 1. Auto-select 2 schools from lead's area (city first, then same state if city has < 2 schools)
-                              const autoAreaSchools: any[] = [];
-                              const addAuto = (sc: any) => {
-                                if (!sc || !sc.name || autoAreaSchools.length >= 2) return;
-                                const k = String(sc.id || sc._id || sc.name).trim().toLowerCase();
-                                if (autoAreaSchools.some((x) => String(x.id || x._id || x.name).trim().toLowerCase() === k)) return;
-                                autoAreaSchools.push(sc);
-                              };
-                              const areaMatches = allPool.filter((sc: any) => {
-                                if (!locLower) return true;
-                                const c = String(sc.city || '').trim().toLowerCase();
-                                const st = String(sc.state || '').trim().toLowerCase();
-                                return (c && (locLower.includes(c) || (cityPart && c.includes(cityPart)))) ||
-                                  (st && (locLower.includes(st) || (statePart && st.includes(statePart))));
-                              });
-                              areaMatches.forEach(addAuto);
-                              if (autoAreaSchools.length < 2 && locLower) {
-                                const fallbackState = statePart || String(autoAreaSchools[0]?.state || '').trim().toLowerCase();
-                                if (fallbackState) {
-                                  allPool
-                                    .filter((sc: any) => {
-                                      const st = String(sc.state || '').trim().toLowerCase();
-                                      return st && (st === fallbackState || st.includes(fallbackState) || fallbackState.includes(st));
-                                    })
-                                    .forEach(addAuto);
-                                }
-                              }
-
-                              // 2. Combine the 2 auto-selected area schools + ALL manually shortlisted schools together (deduplicated)
-                              const combinedSchools: any[] = [];
-                              const seenKeys = new Set<string>();
-                              const addCombined = (raw: any) => {
-                                const sc = raw?.school || raw;
-                                if (!sc || !sc.name) return;
-                                const k = String(sc.id || sc._id || sc.name).trim().toLowerCase();
-                                if (seenKeys.has(k)) return;
-                                seenKeys.add(k);
-                                combinedSchools.push(sc);
-                              };
-                              autoAreaSchools.forEach(addCombined);
-                              if (Array.isArray(l.shortlists)) {
-                                l.shortlists.forEach(addCombined);
-                              }
-
-                              const schoolListText = combinedSchools.length > 0
-                                ? combinedSchools.map((sc: any, idx: number) => {
-                                    const minF = Number(sc.minFeeAnnual || sc.annualFeeMin || 0);
-                                    const maxF = Number(sc.maxFeeAnnual || sc.annualFeeMax || 0);
-                                    const fStr = minF && maxF ? `₹${(minF / 100000).toFixed(2)}L - ₹${(maxF / 100000).toFixed(2)}L` : (sc.annualFee || 'On Request');
-                                    return `${idx + 1}. ${sc.name} – ${fStr}`;
-                                  }).join('\n')
-                                : '1. Top Verified Boarding Schools matching your profile';
-                              const tpl = `Hello ${pName}! Welcome to *BoardingEdu*\n\nThank you for reaching out! We help parents find the best Boarding & Day Schools across India with free admission guidance.\n\nBased on your requirements for *${sName} (Class ${cNum} – ${brd})* within your budget of *${bRange}*, here are the recommended schools & fee structure:\n\n*Recommended Schools & Fee Structure*\n${schoolListText}\n\nPlease reply with any school name if you would like its complete details.\n\nThank you!\n*Team BoardingEdu*`;
-                              // 1. If CRM WhatsApp Bot is connected, send directly with ZERO pop-up!
-                              try {
-                                const botRes = await apiCall('/whatsapp/bot/counsellor/send', 'POST', {
-                                  phone: ph,
-                                  message: tpl,
-                                  leadId: l.id,
-                                });
-                                const botData = botRes?.data || botRes;
-                                if (botData?.delivered) {
-                                  onShowToast(`WhatsApp message sent directly to +91 ${ph}!`, 'success');
-                                  return;
-                                }
-                              } catch {
-                                // Bot not connected — fallback to wa.me below
-                              }
-                              // 2. Fallback to wa.me without triggering mobile Chrome "Pop-up blocked"
-                              apiCall('/whatsapp/generate-link', 'POST', { lead_id: l.id, message: tpl }).catch(() => {});
-                              const waUrl = `https://wa.me/91${ph}?text=${encodeURIComponent(tpl)}`;
-                              const isMobile = /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent || '');
-                              if (isMobile) {
-                                window.location.href = waUrl;
-                              } else {
-                                const popup = window.open(waUrl, '_blank', 'noopener,noreferrer');
-                                if (!popup) window.location.href = waUrl;
-                              }
+                              setReportOpenWhatsApp(true);
+                              setSelectedReportLead(l);
                             }}
                           >
                             <CrmIcon name="whatsapp" size={16} />
@@ -3328,7 +3247,10 @@ export function LeadsView({
                               justifyContent: 'center',
                               borderRadius: '8px',
                             }}
-                            onClick={() => setSelectedReportLead(l)}
+                            onClick={() => {
+                              setReportOpenWhatsApp(false);
+                              setSelectedReportLead(l);
+                            }}
                             title="Student Admission Report"
                             aria-label="Student Admission Report"
                           >
@@ -3448,7 +3370,11 @@ export function LeadsView({
         <LeadReportModal
           lead={selectedReportLead}
           schools={schools}
-          onClose={() => setSelectedReportLead(null)}
+          initialOpenWhatsApp={reportOpenWhatsApp}
+          onClose={() => {
+            setSelectedReportLead(null);
+            setReportOpenWhatsApp(false);
+          }}
           onRefresh={onRefresh}
           onShowToast={onShowToast}
         />
@@ -5111,6 +5037,20 @@ function LeadDetailModal({
   const [shortlists, setShortlists] = useState<any[]>([]);
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [addSchoolId, setAddSchoolId] = useState(schools[0]?.id || '');
+  const [shortlistPartnerFilter, setShortlistPartnerFilter] = useState<'ALL' | 'PARTNER' | 'NON_PARTNER'>('ALL');
+
+  const isSchoolTieUp = (sc: any): boolean => {
+    if (!sc) return false;
+    if (typeof sc.isPartner === 'boolean') return sc.isPartner;
+    const scId = sc.id || sc._id || sc.schoolId;
+    const scName = String(sc.name || sc.schoolName || '').trim().toLowerCase();
+    const found = schools.find(
+      (m: any) =>
+        (scId && (m.id === scId || m._id === scId)) ||
+        (scName && String(m.name || '').trim().toLowerCase() === scName)
+    );
+    return Boolean(found?.isPartner);
+  };
 
   // Applications
   const [applications, setApplications] = useState<any[]>([]);
@@ -5185,9 +5125,20 @@ function LeadDetailModal({
     });
   }, [schools, lead, leadPreferredAreaLabel]);
 
+  const filteredAreaSchools = useMemo(() => {
+    return areaMatchedSchools
+      .filter((sc: any) => {
+        const tieUp = isSchoolTieUp(sc);
+        if (shortlistPartnerFilter === 'PARTNER' && !tieUp) return false;
+        if (shortlistPartnerFilter === 'NON_PARTNER' && tieUp) return false;
+        return true;
+      })
+      .sort((a: any, b: any) => (isSchoolTieUp(b) ? 1 : 0) - (isSchoolTieUp(a) ? 1 : 0));
+  }, [areaMatchedSchools, shortlistPartnerFilter, schools]);
+
   useEffect(() => {
-    setAddSchoolId(areaMatchedSchools[0]?.id || '');
-  }, [lead.id, areaMatchedSchools]);
+    setAddSchoolId(filteredAreaSchools[0]?.id || '');
+  }, [lead.id, filteredAreaSchools]);
 
   useEffect(() => {
     setEditStudentName(lead.studentName || '');
@@ -6706,22 +6657,41 @@ function LeadDetailModal({
                         <div style={{ fontSize: '12px', color: '#64748B' }}>No schools shortlisted or sent yet.</div>
                       ) : (
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
-                          {shortlists.map((sl: any, idx: number) => (
-                            <span
-                              key={sl.id || idx}
-                              style={{
-                                fontSize: '11.5px',
-                                fontWeight: 700,
-                                padding: '5px 9px',
-                                borderRadius: '8px',
-                                background: '#F8FAFC',
-                                border: '1px solid #E2E8F0',
-                                color: '#0F172A',
-                              }}
-                            >
-                              {idx + 1}. {sl.school?.name || sl.schoolName || 'School'}
-                            </span>
-                          ))}
+                          {shortlists.map((sl: any, idx: number) => {
+                            const isTieUp = isSchoolTieUp(sl.school || { id: sl.schoolId, name: sl.schoolName });
+                            return (
+                              <span
+                                key={sl.id || idx}
+                                style={{
+                                  fontSize: '11.5px',
+                                  fontWeight: 700,
+                                  padding: '5px 9px',
+                                  borderRadius: '8px',
+                                  background: isTieUp ? '#F0FDF4' : '#F8FAFC',
+                                  border: isTieUp ? '1px solid #86EFAC' : '1px solid #E2E8F0',
+                                  color: '#0F172A',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '6px',
+                                }}
+                              >
+                                <span>{idx + 1}. {sl.school?.name || sl.schoolName || 'School'}</span>
+                                <span
+                                  style={{
+                                    fontSize: '9.5px',
+                                    fontWeight: 800,
+                                    padding: '1px 6px',
+                                    borderRadius: '999px',
+                                    backgroundColor: isTieUp ? '#DCFCE7' : '#F1F5F9',
+                                    color: isTieUp ? '#15803D' : '#64748B',
+                                    border: isTieUp ? '1px solid #86EFAC' : '1px solid #CBD5E1',
+                                  }}
+                                >
+                                  {isTieUp ? 'Partner / Tie-up' : 'Non-Tie-up'}
+                                </span>
+                              </span>
+                            );
+                          })}
                         </div>
                       )}
                       {outboundWaLogs[0] && (
@@ -7654,21 +7624,52 @@ function LeadDetailModal({
 
           {activeTab === 'shortlist' && (
             <div>
+              {/* Tie-up / Non-Tie-up Filter Pills (Same as Today's Follow-up) */}
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                {(
+                  [
+                    { key: 'ALL', label: 'All Schools' },
+                    { key: 'PARTNER', label: 'Partner / Tie-up Only' },
+                    { key: 'NON_PARTNER', label: 'Non-Tie-up Only' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setShortlistPartnerFilter(opt.key)}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      border: shortlistPartnerFilter === opt.key ? '1.5px solid #2563EB' : '1px solid #CBD5E1',
+                      background: shortlistPartnerFilter === opt.key ? '#2563EB' : '#FFFFFF',
+                      color: shortlistPartnerFilter === opt.key ? '#FFFFFF' : '#334155',
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '12px' }}>
                 <button className="btn btn-primary btn-sm" onClick={handleRunSuggestions}>
                   <CrmIcon name="sparkles" size={16} /> Run 8-Criteria AI School Match
                 </button>
                 <select
                   className="form-control"
-                  style={{ maxWidth: '280px' }}
+                  style={{ maxWidth: '320px' }}
                   value={addSchoolId}
                   onChange={(e) => setAddSchoolId(e.target.value)}
                 >
-                  {areaMatchedSchools.length === 0 ? (
-                    <option value="">No schools in {leadPreferredAreaLabel || 'selected area'}</option>
+                  {filteredAreaSchools.length === 0 ? (
+                    <option value="">No matching schools in {leadPreferredAreaLabel || 'selected area'}</option>
                   ) : (
-                    areaMatchedSchools.map((s) => (
-                      <option key={s.id} value={s.id}>{s.name} ({s.city}{s.state ? `, ${s.state}` : ''})</option>
+                    filteredAreaSchools.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {isSchoolTieUp(s) ? '[Partner / Tie-up] ' : '[Non-Tie-up] '}
+                        {s.name} ({s.city}{s.state ? `, ${s.state}` : ''})
+                      </option>
                     ))
                   )}
                 </select>
@@ -7686,30 +7687,57 @@ function LeadDetailModal({
                   <div style={{ fontSize: '12px', fontWeight: 700, color: '#1E3A8A', marginBottom: '6px' }}>
                     Top Weighted Matches (Alternative School Suggestions):
                   </div>
-                  {suggestions.slice(0, 5).map((m: any) => (
-                    <div
-                      key={m.school?.id || m.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        padding: '5px 0',
-                        borderBottom: '1px solid #DBEAFE',
-                        fontSize: '12px',
-                      }}
-                    >
-                      <span>
-                        <strong>{m.school?.name || m.name}</strong> ({m.school?.city || m.city}) &mdash; Score:{' '}
-                        <strong>{Math.round(Number(m.matchScore ?? m.match_score ?? m.score ?? 85))}%</strong>
-                      </span>
-                      <button
-                        className="btn btn-sm btn-outline"
-                        onClick={() => handleAddShortlist(m.school?.id || m.id)}
-                      >
-                        Shortlist
-                      </button>
-                    </div>
-                  ))}
+                  {suggestions
+                    .filter((m: any) => {
+                      const tieUp = isSchoolTieUp(m.school || m);
+                      if (shortlistPartnerFilter === 'PARTNER' && !tieUp) return false;
+                      if (shortlistPartnerFilter === 'NON_PARTNER' && tieUp) return false;
+                      return true;
+                    })
+                    .slice(0, 5)
+                    .map((m: any) => {
+                      const isTieUp = isSchoolTieUp(m.school || m);
+                      return (
+                        <div
+                          key={m.school?.id || m.id}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            padding: '5px 0',
+                            borderBottom: '1px solid #DBEAFE',
+                            fontSize: '12px',
+                            gap: '8px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <strong>{m.school?.name || m.name}</strong> ({m.school?.city || m.city})
+                            <span
+                              style={{
+                                fontSize: '10px',
+                                fontWeight: 800,
+                                padding: '2px 7px',
+                                borderRadius: '999px',
+                                backgroundColor: isTieUp ? '#DCFCE7' : '#F1F5F9',
+                                color: isTieUp ? '#15803D' : '#64748B',
+                                border: isTieUp ? '1px solid #86EFAC' : '1px solid #CBD5E1',
+                              }}
+                            >
+                              {isTieUp ? 'Partner / Tie-up' : 'Non-Tie-up'}
+                            </span>
+                            &mdash; Score:{' '}
+                            <strong>{Math.round(Number(m.matchScore ?? m.match_score ?? m.score ?? 85))}%</strong>
+                          </span>
+                          <button
+                            className="btn btn-sm btn-outline"
+                            onClick={() => handleAddShortlist(m.school?.id || m.id)}
+                          >
+                            Shortlist
+                          </button>
+                        </div>
+                      );
+                    })}
                 </div>
               )}
 
@@ -7806,25 +7834,43 @@ function LeadDetailModal({
                     </tr>
                   </thead>
                   <tbody>
-                    {shortlists.map((sl: any, i: number) => (
-                      <tr key={sl.id || i}>
-                        <td>#{sl.priorityRank ?? i + 1}</td>
-                        <td>
-                          <strong>{sl.school?.name || sl.schoolName || sl.schoolId}</strong>
-                        </td>
-                        <td>
-                          <span className="badge badge-info">{sl.status || 'shortlisted'}</span>
-                        </td>
-                        <td>
-                          <button
-                            className="btn btn-sm btn-danger"
-                            onClick={() => handleRemoveShortlist(sl.schoolId)}
-                          >
-                            Remove
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {shortlists.map((sl: any, i: number) => {
+                      const isTieUp = isSchoolTieUp(sl.school || { id: sl.schoolId, name: sl.schoolName });
+                      return (
+                        <tr key={sl.id || i}>
+                          <td>#{sl.priorityRank ?? i + 1}</td>
+                          <td>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                              <strong>{sl.school?.name || sl.schoolName || sl.schoolId}</strong>
+                              <span
+                                style={{
+                                  fontSize: '10px',
+                                  fontWeight: 800,
+                                  padding: '2px 7px',
+                                  borderRadius: '999px',
+                                  backgroundColor: isTieUp ? '#DCFCE7' : '#F1F5F9',
+                                  color: isTieUp ? '#15803D' : '#64748B',
+                                  border: isTieUp ? '1px solid #86EFAC' : '1px solid #CBD5E1',
+                                }}
+                              >
+                                {isTieUp ? 'Partner / Tie-up' : 'Non-Tie-up'}
+                              </span>
+                            </div>
+                          </td>
+                          <td>
+                            <span className="badge badge-info">{sl.status || 'shortlisted'}</span>
+                          </td>
+                          <td>
+                            <button
+                              className="btn btn-sm btn-danger"
+                              onClick={() => handleRemoveShortlist(sl.schoolId)}
+                            >
+                              Remove
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

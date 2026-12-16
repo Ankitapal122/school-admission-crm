@@ -13,6 +13,7 @@ import { hasRole } from '../../lib/roles';
 interface LeadReportModalProps {
   lead: any;
   schools?: any[];
+  initialOpenWhatsApp?: boolean;
   onClose: () => void;
   onRefresh?: () => void;
   onShowToast: (msg: string, type?: 'success' | 'danger' | 'warning') => void;
@@ -21,6 +22,7 @@ interface LeadReportModalProps {
 export default function LeadReportModal({
   lead: initialLead,
   schools = [],
+  initialOpenWhatsApp = false,
   onClose,
   onRefresh,
   onShowToast,
@@ -1022,6 +1024,14 @@ export default function LeadReportModal({
     setWaPartnerFilter('ALL');
     setShowWhatsAppModal(true);
   };
+
+  const didAutoOpenWaRef = React.useRef(false);
+  useEffect(() => {
+    if (initialOpenWhatsApp && !didAutoOpenWaRef.current) {
+      didAutoOpenWaRef.current = true;
+      handleOpenWhatsAppModal();
+    }
+  }, [initialOpenWhatsApp]);
 
   // Handle Language Change & Translate trigger
   const handleLanguageChange = (newLang: string) => {
@@ -2380,6 +2390,13 @@ export default function LeadReportModal({
                     const isAlreadyShortlisted = shortlistedSchools.some(
                       (sl: any) => (sl.school?.id || sl.schoolId || sl.id) === schoolId
                     );
+                    const matchedMaster = masterSchoolsList.find(
+                      (m: any) =>
+                        (schoolId && (m.id === schoolId || m._id === schoolId)) ||
+                        (s.name && String(m.name || '').trim().toLowerCase() === String(s.name).trim().toLowerCase())
+                    );
+                    const isTieUp =
+                      typeof s.isPartner === 'boolean' ? s.isPartner : Boolean(matchedMaster?.isPartner);
                     return (
                       <div
                         key={schoolId}
@@ -2391,15 +2408,30 @@ export default function LeadReportModal({
                           padding: '10px 12px',
                           backgroundColor: '#F8FAFC',
                           borderRadius: '8px',
-                          border: '1px solid #E2E8F0',
+                          border: isTieUp ? '1px solid #A7F3D0' : '1px solid #E2E8F0',
                           fontSize: '12px',
                           flexWrap: 'wrap',
                           gap: '8px',
                         }}
                       >
                         <div style={{ flex: '1 1 180px', minWidth: 0 }}>
-                          <strong style={{ color: '#0F172A', fontSize: '12.5px' }}>{s.name}</strong>{' '}
-                          <span style={{ color: '#64748B', fontSize: '11px', display: 'block' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <strong style={{ color: '#0F172A', fontSize: '12.5px' }}>{s.name}</strong>
+                            <span
+                              style={{
+                                fontSize: '10px',
+                                fontWeight: 800,
+                                padding: '2px 7px',
+                                borderRadius: '999px',
+                                backgroundColor: isTieUp ? '#DCFCE7' : '#F1F5F9',
+                                color: isTieUp ? '#15803D' : '#64748B',
+                                border: isTieUp ? '1px solid #86EFAC' : '1px solid #CBD5E1',
+                              }}
+                            >
+                              {isTieUp ? 'Partner / Tie-up' : 'Non-Tie-up'}
+                            </span>
+                          </div>
+                          <span style={{ color: '#64748B', fontSize: '11px', display: 'block', marginTop: '2px' }}>
                             ({s.city || 'Dehradun'} • {s.board || 'CBSE'} • Rank #{s.rank || 1})
                           </span>
                           <div style={{ color: '#059669', fontWeight: 600, fontSize: '11.5px', marginTop: '2px' }}>
