@@ -316,6 +316,31 @@ export class AuthService {
     }
 
     const userCanonRole = normalizeCanonicalRole(user.role);
+
+    // STRICT ROLE-TO-EMAIL ENFORCEMENT:
+    // User MUST select the exact matching role (Admin / Manager / Counsellor) for their email.
+    const rawRequestedRole = String(dto.role || '').trim().toLowerCase();
+    if (!rawRequestedRole) {
+      throw new UnauthorizedException(
+        'Please select your role (Admin, Manager, or Counsellor) before logging in.',
+      );
+    }
+    const requestedCanonRole =
+      rawRequestedRole === 'admin' || rawRequestedRole === 'super_admin'
+        ? 'SUPER_ADMIN'
+        : rawRequestedRole === 'manager' || rawRequestedRole === 'senior_manager'
+          ? 'SENIOR_MANAGER'
+          : rawRequestedRole === 'counsellor' || rawRequestedRole === 'counselor'
+            ? 'COUNSELLOR'
+            : '';
+    const roleLabel = (canon: string) =>
+      canon === 'SUPER_ADMIN' ? 'Admin' : canon === 'SENIOR_MANAGER' ? 'Manager' : 'Counsellor';
+    if (!requestedCanonRole || requestedCanonRole !== userCanonRole) {
+      throw new UnauthorizedException(
+        `Role mismatch! You selected "${roleLabel(requestedCanonRole)}", so you must enter a ${roleLabel(requestedCanonRole)} email & password. This email belongs to a ${roleLabel(userCanonRole)} account.`,
+      );
+    }
+
     let passwordValid = await bcrypt.compare(dto.password, user.passwordHash);
 
     // Fallback for default demo accounts (e.g. manager / admin testing)

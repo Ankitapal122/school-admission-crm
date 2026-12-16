@@ -20,8 +20,8 @@ export default function LoginPage() {
   const [authView, setAuthView] = useState<AuthView>('login');
   const [wireframeScreenNum, setWireframeScreenNum] = useState<number>(1);
 
-  // Login State (MANUAL ENTRY ONLY: starts completely empty)
-  const [selectedRole, setSelectedRole] = useState<'admin' | 'manager' | 'counsellor'>('admin');
+  // Login State (MANUAL ENTRY ONLY: starts completely empty; user MUST explicitly pick their matching Role)
+  const [selectedRole, setSelectedRole] = useState<'admin' | 'manager' | 'counsellor' | ''>('');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -121,6 +121,10 @@ export default function LoginPage() {
     e.preventDefault();
     const emailTrimmed = identifier.trim();
 
+    if (!selectedRole) {
+      showToast('Please select your role (Admin, Manager, or Counsellor) first.', 'danger');
+      return;
+    }
     if (!emailTrimmed) {
       showToast('Please enter your work email or employee ID.', 'danger');
       return;
