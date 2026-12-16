@@ -6580,15 +6580,15 @@ function LeadDetailModal({
                         >
                           {isMissed ? (
                             <>
-                              Parent se baat karne ka time <strong>{fmtTopDT(scheduledTimeRaw)}</strong> set kiya tha — lekin scheduled time ke baad <strong>call nahi kiya</strong>.
+                              A parent call was scheduled for <strong>{fmtTopDT(scheduledTimeRaw)}</strong>, but no call was made after the scheduled time.
                             </>
                           ) : matchingCall ? (
                             <>
-                              Parent se baat karne ka time <strong>{fmtTopDT(scheduledTimeRaw)}</strong> set kiya tha — aur Manager ne <strong>{fmtTopDT(matchingCall.calledAt)}</strong> ko <strong>baat ki</strong> ({String(matchingCall.outcome || 'Connected').replace(/_/g, ' ')}).
+                              A parent call was scheduled for <strong>{fmtTopDT(scheduledTimeRaw)}</strong>, and the Manager spoke with the parent on <strong>{fmtTopDT(matchingCall.calledAt)}</strong> ({String(matchingCall.outcome || 'Connected').replace(/_/g, ' ')}).
                             </>
                           ) : (
                             <>
-                              Parent se next baat karne ka time <strong>{fmtTopDT(scheduledTimeRaw)}</strong> set kiya gaya hai (reminder sirf <strong>{setterName}</strong> ko jayega).
+                              Next parent call is scheduled for <strong>{fmtTopDT(scheduledTimeRaw)}</strong> (reminder will be sent only to <strong>{setterName}</strong>).
                             </>
                           )}
                         </div>
