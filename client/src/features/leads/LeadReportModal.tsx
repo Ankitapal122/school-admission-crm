@@ -14,6 +14,7 @@ interface LeadReportModalProps {
   lead: any;
   schools?: any[];
   initialOpenWhatsApp?: boolean;
+  initialOpenSchoolPicker?: boolean;
   onClose: () => void;
   onRefresh?: () => void;
   onShowToast: (msg: string, type?: 'success' | 'danger' | 'warning') => void;
@@ -23,6 +24,7 @@ export default function LeadReportModal({
   lead: initialLead,
   schools = [],
   initialOpenWhatsApp = false,
+  initialOpenSchoolPicker = false,
   onClose,
   onRefresh,
   onShowToast,
@@ -1010,7 +1012,7 @@ export default function LeadReportModal({
   };
 
   // Open WhatsApp Send / Resend Modal
-  const handleOpenWhatsAppModal = () => {
+  const handleOpenWhatsAppModal = (openPicker = false) => {
     const listToUse = getActiveSchoolsForWhatsApp();
     setWaSelectedSchools(listToUse);
     const eng = generateEnglishMessage(listToUse);
@@ -1018,7 +1020,7 @@ export default function LeadReportModal({
     setCustomWaMessage(eng);
     setTranslatedWaMessage(trans);
     setIsEditingTranslated(false);
-    setShowWaAddSchool(false);
+    setShowWaAddSchool(Boolean(openPicker));
     setWaSchoolSearch('');
     setWaStateFilter(leadPreferredAreaRaw ? 'LEAD_AREA' : 'ALL');
     setWaPartnerFilter('ALL');
@@ -1029,9 +1031,9 @@ export default function LeadReportModal({
   useEffect(() => {
     if (initialOpenWhatsApp && !didAutoOpenWaRef.current) {
       didAutoOpenWaRef.current = true;
-      handleOpenWhatsAppModal();
+      handleOpenWhatsAppModal(initialOpenSchoolPicker);
     }
-  }, [initialOpenWhatsApp]);
+  }, [initialOpenWhatsApp, initialOpenSchoolPicker]);
 
   // Handle Language Change & Translate trigger
   const handleLanguageChange = (newLang: string) => {
@@ -1661,7 +1663,7 @@ export default function LeadReportModal({
                     </div>
                     <button
                       type="button"
-                      onClick={handleOpenWhatsAppModal}
+                      onClick={() => handleOpenWhatsAppModal(false)}
                       style={{
                         backgroundColor: '#16A34A',
                         color: '#FFFFFF',
@@ -1974,7 +1976,7 @@ export default function LeadReportModal({
                       </div>
                       <button
                         type="button"
-                        onClick={handleOpenWhatsAppModal}
+                        onClick={() => handleOpenWhatsAppModal(false)}
                         style={{
                           backgroundColor: '#16A34A',
                           color: '#FFFFFF',

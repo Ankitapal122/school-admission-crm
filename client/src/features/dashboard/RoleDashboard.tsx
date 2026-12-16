@@ -106,6 +106,7 @@ export default function RoleDashboard({
   const [mgrSelectedTeam, setMgrSelectedTeam] = useState('North Team');
   const [counsellorPage, setCounsellorPage] = useState(1);
   const [selectedReportLead, setSelectedReportLead] = useState<any | null>(null);
+  const [reportOpenWhatsApp, setReportOpenWhatsApp] = useState(false);
   const [staffSearchQuery, setStaffSearchQuery] = useState('');
   const [showStaffDirectory, setShowStaffDirectory] = useState(false);
   const [adminDirectoryRole, setAdminDirectoryRole] = useState<'manager' | 'counsellor' | null>(null);
@@ -329,11 +330,8 @@ export default function RoleDashboard({
   };
 
   const handleOpenWhatsAppQuick = (lead: any) => {
-    const school = schools[0]?.name || 'Dehradun / Mussoorie Boarding School';
-    setShowBrochureModal(lead);
-    setBrochureText(
-      `Hello ${lead.fatherName || lead.parentName || 'Parent'}! Sharing admission prospectus & fee details for ${lead.studentName || 'your child'} (${lead.admissionClass || 'Boarding'}) - ${school}.`
-    );
+    setReportOpenWhatsApp(true);
+    setSelectedReportLead(lead);
   };
 
   const handleSendWhatsAppQuick = async () => {
@@ -1408,7 +1406,10 @@ export default function RoleDashboard({
                                     fontWeight: 700,
                                     padding: '3px 10px',
                                   }}
-                                  onClick={() => setSelectedReportLead(r)}
+                                  onClick={() => {
+                                    setReportOpenWhatsApp(false);
+                                    setSelectedReportLead(r);
+                                  }}
                                 >
                                   Check
                                 </button>
@@ -6212,7 +6213,12 @@ export default function RoleDashboard({
         <LeadReportModal
           lead={selectedReportLead}
           schools={schools}
-          onClose={() => setSelectedReportLead(null)}
+          initialOpenWhatsApp={reportOpenWhatsApp}
+          initialOpenSchoolPicker={reportOpenWhatsApp}
+          onClose={() => {
+            setSelectedReportLead(null);
+            setReportOpenWhatsApp(false);
+          }}
           onRefresh={fetchDashboardData}
           onShowToast={showToast}
         />

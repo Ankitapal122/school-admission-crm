@@ -3352,6 +3352,11 @@ export function LeadsView({
           schools={schools}
           users={users}
           onClose={() => setSelectedLead(null)}
+          onOpenWhatsAppSchools={(targetLead) => {
+            setSelectedLead(null);
+            setReportOpenWhatsApp(true);
+            setSelectedReportLead(targetLead);
+          }}
           onOpenReasonModal={(action, title, placeholder) =>
             setReasonModal({ lead: selectedLead, action, title, placeholder })
           }
@@ -3371,6 +3376,7 @@ export function LeadsView({
           lead={selectedReportLead}
           schools={schools}
           initialOpenWhatsApp={reportOpenWhatsApp}
+          initialOpenSchoolPicker={reportOpenWhatsApp}
           onClose={() => {
             setSelectedReportLead(null);
             setReportOpenWhatsApp(false);
@@ -4959,6 +4965,7 @@ function LeadDetailModal({
   schools,
   users,
   onClose,
+  onOpenWhatsAppSchools,
   onOpenReasonModal,
   onRefresh,
   onShowToast,
@@ -4967,6 +4974,7 @@ function LeadDetailModal({
   schools: any[];
   users: any[];
   onClose: () => void;
+  onOpenWhatsAppSchools?: (targetLead: any) => void;
   onOpenReasonModal: (
     action: 'delete' | 'restore' | 'reopen' | 'suspend' | 'expire' | 'force-expire' | 'disqualify',
     title: string,
@@ -5520,6 +5528,16 @@ function LeadDetailModal({
             </div>
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            {onOpenWhatsAppSchools && (
+              <button
+                type="button"
+                className="btn btn-sm btn-success"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                onClick={() => onOpenWhatsAppSchools(fullLeadDetail || lead)}
+              >
+                <CrmIcon name="whatsapp" size={14} /> Send Schools on WhatsApp
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-sm btn-outline"
@@ -7333,13 +7351,23 @@ function LeadDetailModal({
                         Open Parent Communication →
                       </button>
                     )}
+                    {onOpenWhatsAppSchools && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-success"
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                        onClick={() => onOpenWhatsAppSchools(fullLeadDetail || lead)}
+                      >
+                        <CrmIcon name="whatsapp" size={14} /> Send Schools on WhatsApp
+                      </button>
+                    )}
                     {parentPhoneClean.length === 10 && (
                       <a
                         href={`https://wa.me/91${parentPhoneClean}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="btn btn-sm btn-success"
-                        style={{ textDecoration: 'none' }}
+                        className="btn btn-sm btn-outline"
+                        style={{ textDecoration: 'none', background: '#FFFFFF', color: '#0F172A' }}
                       >
                         Open WhatsApp
                       </a>
@@ -7680,6 +7708,16 @@ function LeadDetailModal({
                 >
                   <CrmIcon name="plus" size={16} /> Shortlist School
                 </button>
+                {onOpenWhatsAppSchools && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-success"
+                    style={{ background: '#16A34A', borderColor: '#15803D', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                    onClick={() => onOpenWhatsAppSchools(fullLeadDetail || lead)}
+                  >
+                    <CrmIcon name="whatsapp" size={15} /> Send Schools on WhatsApp
+                  </button>
+                )}
               </div>
 
               {suggestions.length > 0 && (
@@ -8112,13 +8150,24 @@ function LeadDetailModal({
                   value={waMessage}
                   onChange={(e) => setWaMessage(e.target.value)}
                 />
-                <button
-                  className="btn btn-success btn-sm"
-                  style={{ marginTop: '8px' }}
-                  onClick={handleGenerateWaLink}
-                >
-                  <CrmIcon name="message-square" size={16} /> Open wa.me &amp; Queue Confirmation
-                </button>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
+                  {onOpenWhatsAppSchools && (
+                    <button
+                      type="button"
+                      className="btn btn-success btn-sm"
+                      style={{ background: '#16A34A', borderColor: '#15803D', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                      onClick={() => onOpenWhatsAppSchools(fullLeadDetail || lead)}
+                    >
+                      <CrmIcon name="whatsapp" size={15} /> Send Schools on WhatsApp (Tie-up / Manual Picker)
+                    </button>
+                  )}
+                  <button
+                    className="btn btn-outline btn-sm"
+                    onClick={handleGenerateWaLink}
+                  >
+                    <CrmIcon name="message-square" size={16} /> Open wa.me &amp; Queue Confirmation
+                  </button>
+                </div>
               </div>
               <form onSubmit={handleLogCall} style={{ borderTop: '1px solid #E2E8F0', paddingTop: '12px' }}>
                 <div className="form-group">
