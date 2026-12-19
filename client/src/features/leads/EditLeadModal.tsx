@@ -62,6 +62,108 @@ export default function EditLeadModal({
   // Location, Budget & Requirements
   const [city, setCity] = useState(lead.city || '');
   const [preferredLocation, setPreferredLocation] = useState(lead.preferredLocation || '');
+  const [stateCitiesMap, setStateCitiesMap] = useState<Record<string, string[]>>({});
+  const [loadingLocations, setLoadingLocations] = useState(false);
+  const [selectedStates, setSelectedStates] = useState<string[]>(() => {
+    const raw = String(lead.preferredLocation || '').trim();
+    const paren = raw.match(/\(([^)]+)\)\s*$/);
+    if (paren) {
+      return paren[1].split(/[,&]/).map((s) => s.trim()).filter(Boolean);
+    }
+    const fallbackSt = String(lead.state || lead.remarksJson?.state || '').trim();
+    return fallbackSt ? fallbackSt.split(/[,&]/).map((s) => s.trim()).filter(Boolean) : [];
+  });
+  const [selectedCities, setSelectedCities] = useState<string[]>(() => {
+    const raw = String(lead.preferredLocation || '').trim();
+    if (!raw) return [];
+    const paren = raw.match(/\(([^)]+)\)\s*$/);
+    const citiesStr = paren ? raw.slice(0, paren.index).trim() : raw;
+    return citiesStr.split(',').map((c) => c.trim()).filter(Boolean);
+  });
+  const [citySearch, setCitySearch] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setLoadingLocations(true);
+    apiCall('/schools?limit=2000')
+      .then((res) => {
+        if (!active) return;
+        const list: any[] = res?.schools || res?.data?.schools || res?.data || (Array.isArray(res) ? res : []);
+        const map: Record<string, Set<string>> = {};
+        for (const sc of list) {
+          const st = String(sc?.state || '').trim();
+          const ct = String(sc?.city || '').trim();
+          if (!st) continue;
+          if (!map[st]) map[st] = new Set<string>();
+          if (ct) map[st].add(ct);
+        }
+        const sorted: Record<string, string[]> = {};
+        Object.keys(map)
+          .sort((a, b) => a.localeCompare(b))
+          .forEach((st) => {
+            sorted[st] = Array.from(map[st]).sort((a, b) => a.localeCompare(b));
+          });
+        setStateCitiesMap(sorted);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingLocations(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const syncPreferredLocation = (nextStates: string[], nextCities: string[]) => {
+    const cleanStates = Array.from(new Set(nextStates.map((s) => s.trim()).filter(Boolean)));
+    const cleanCities = Array.from(new Set(nextCities.map((c) => c.trim()).filter(Boolean)));
+    if (cleanCities.length > 0 && cleanStates.length > 0) {
+      setPreferredLocation(`${cleanCities.join(', ')} (${cleanStates.join(', ')})`);
+    } else if (cleanStates.length > 0) {
+      setPreferredLocation(cleanStates.join(', '));
+    } else {
+      setPreferredLocation(cleanCities.join(', '));
+    }
+  };
+
+  const handleAddState = (stateToAdd: string) => {
+    if (!stateToAdd) return;
+    if (selectedStates.some((s) => s.toLowerCase() === stateToAdd.toLowerCase())) return;
+    const nextStates = [...selectedStates, stateToAdd];
+    const citiesOfNewState = stateCitiesMap[stateToAdd] || [];
+    const nextCities = Array.from(new Set([...selectedCities, ...citiesOfNewState]));
+    setSelectedStates(nextStates);
+    setSelectedCities(nextCities);
+    syncPreferredLocation(nextStates, nextCities);
+  };
+
+  const handleRemoveState = (stateToRemove: string) => {
+    const nextStates = selectedStates.filter((s) => s !== stateToRemove);
+    const removedStateCities = new Set((stateCitiesMap[stateToRemove] || []).map((c) => c.toLowerCase()));
+    const keptStateCities = new Set(
+      nextStates.flatMap((st) => (stateCitiesMap[st] || []).map((c) => c.toLowerCase()))
+    );
+    const nextCities = selectedCities.filter(
+      (c) => !removedStateCities.has(c.toLowerCase()) || keptStateCities.has(c.toLowerCase())
+    );
+    setSelectedStates(nextStates);
+    setSelectedCities(nextCities);
+    syncPreferredLocation(nextStates, nextCities);
+  };
+
+  const handleToggleCity = (cityName: string) => {
+    const exists = selectedCities.some((c) => c.toLowerCase() === cityName.toLowerCase());
+    const nextCities = exists
+      ? selectedCities.filter((c) => c.toLowerCase() !== cityName.toLowerCase())
+      : [...selectedCities, cityName];
+    setSelectedCities(nextCities);
+    syncPreferredLocation(selectedStates, nextCities);
+  };
+
+  const availableCitiesForSelectedStates = Array.from(
+    new Set(selectedStates.flatMap((st) => stateCitiesMap[st] || []))
+  ).sort((a, b) => a.localeCompare(b));
+  const allStateNames = Object.keys(stateCitiesMap);
   const [annualBudget, setAnnualBudget] = useState(
     lead.annualBudget || (lead.budgetMax ? `₹${(lead.budgetMax / 100000).toFixed(1)} Lakhs` : '₹4.0 - 6.0 Lakhs')
   );
@@ -485,8 +587,183 @@ export default function EditLeadModal({
                     className="form-control"
                     value={preferredLocation}
                     onChange={(e) => setPreferredLocation(e.target.value)}
-                    placeholder="e.g. Dehradun / Mussoorie / Nainital"
+                    placeholder="e.g. Dehradun, Mussoorie (Uttarakhand)"
                   />
+                </div>
+
+                {/* Multi-State & Multi-City Selector */}
+                <div
+                  style={{
+                    gridColumn: '1 / -1',
+                    background: '#F8FAFC',
+                    border: '1px solid #CBD5E1',
+                    borderRadius: '10px',
+                    padding: '12px 14px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <label className="form-label" style={{ margin: 0, fontWeight: 700, fontSize: '12px', color: '#0F172A' }}>
+                      Add Multiple Preferred States &amp; Cities (Auto-selects all cities of each added state)
+                    </label>
+                    {selectedStates.length > 0 && (
+                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#1D4ED8', background: '#DBEAFE', padding: '2px 8px', borderRadius: '999px' }}>
+                        {selectedStates.length} {selectedStates.length === 1 ? 'State' : 'States'} &bull; {selectedCities.length} Cities Selected
+                      </span>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <select
+                      className="form-control"
+                      style={{ flex: '1 1 220px', minWidth: '180px', fontSize: '12.5px' }}
+                      value=""
+                      disabled={loadingLocations}
+                      onChange={(e) => {
+                        if (e.target.value) handleAddState(e.target.value);
+                      }}
+                    >
+                      <option value="">
+                        {loadingLocations ? 'Loading states...' : '+ Add State (e.g. Maharashtra, Uttar Pradesh...)'}
+                      </option>
+                      {allStateNames
+                        .filter((st) => !selectedStates.some((s) => s.toLowerCase() === st.toLowerCase()))
+                        .map((st) => (
+                          <option key={st} value={st}>
+                            {st} ({(stateCitiesMap[st] || []).length} cities)
+                          </option>
+                        ))}
+                    </select>
+                    {availableCitiesForSelectedStates.length > 0 && (
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          style={{ fontSize: '11.5px', background: '#FFFFFF' }}
+                          onClick={() => {
+                            setSelectedCities(availableCitiesForSelectedStates);
+                            syncPreferredLocation(selectedStates, availableCitiesForSelectedStates);
+                          }}
+                        >
+                          Select All Cities ({availableCitiesForSelectedStates.length})
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          style={{ fontSize: '11.5px', background: '#FFFFFF', color: '#DC2626', borderColor: '#FECACA' }}
+                          onClick={() => {
+                            setSelectedCities([]);
+                            syncPreferredLocation(selectedStates, []);
+                          }}
+                        >
+                          Clear Cities
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Selected State Chips */}
+                  {selectedStates.length > 0 && (
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      {selectedStates.map((st) => (
+                        <span
+                          key={st}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '4px 10px',
+                            borderRadius: '999px',
+                            background: '#1D4ED8',
+                            color: '#FFFFFF',
+                            fontSize: '11.5px',
+                            fontWeight: 700,
+                          }}
+                        >
+                          <span>{st}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveState(st)}
+                            title={`Remove ${st}`}
+                            style={{
+                              background: 'rgba(255,255,255,0.22)',
+                              color: '#FFFFFF',
+                              border: 'none',
+                              borderRadius: '50%',
+                              width: '16px',
+                              height: '16px',
+                              fontSize: '11px',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              padding: 0,
+                              lineHeight: 1,
+                            }}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Multi-City Checkboxes for Selected States */}
+                  {availableCitiesForSelectedStates.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      {availableCitiesForSelectedStates.length > 12 && (
+                        <input
+                          type="text"
+                          className="form-control form-control-sm"
+                          placeholder="Filter cities..."
+                          value={citySearch}
+                          onChange={(e) => setCitySearch(e.target.value)}
+                          style={{ fontSize: '12px', background: '#FFFFFF' }}
+                        />
+                      )}
+                      <div
+                        style={{
+                          maxHeight: '140px',
+                          overflowY: 'auto',
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: '6px',
+                          padding: '6px',
+                          background: '#FFFFFF',
+                          border: '1px solid #E2E8F0',
+                          borderRadius: '8px',
+                        }}
+                      >
+                        {availableCitiesForSelectedStates
+                          .filter((ct) => !citySearch.trim() || ct.toLowerCase().includes(citySearch.trim().toLowerCase()))
+                          .map((ct) => {
+                            const isChecked = selectedCities.some((c) => c.toLowerCase() === ct.toLowerCase());
+                            return (
+                              <button
+                                key={ct}
+                                type="button"
+                                onClick={() => handleToggleCity(ct)}
+                                style={{
+                                  padding: '3px 9px',
+                                  borderRadius: '999px',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  border: isChecked ? '1px solid #2563EB' : '1px solid #CBD5E1',
+                                  background: isChecked ? '#EFF6FF' : '#F8FAFC',
+                                  color: isChecked ? '#1D4ED8' : '#475569',
+                                }}
+                              >
+                                {isChecked ? '✓ ' : '+ '}{ct}
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>Annual Fees / Budget (₹) *</label>
