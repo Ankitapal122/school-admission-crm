@@ -198,6 +198,8 @@ export default function LeadReportModal({
   const [showCallSchoolModal, setShowCallSchoolModal] = useState(false);
   const [showSchoolWaModal, setShowSchoolWaModal] = useState(false);
   const [schoolWaTargetId, setSchoolWaTargetId] = useState<string>('');
+  const [schoolWaDropdownOpen, setSchoolWaDropdownOpen] = useState(false);
+  const [schoolWaSearch, setSchoolWaSearch] = useState('');
   const [schoolWaPhone, setSchoolWaPhone] = useState<string>('');
   const [schoolWaMessage, setSchoolWaMessage] = useState<string>('');
   const [sendingSchoolWa, setSendingSchoolWa] = useState(false);
@@ -3136,11 +3138,23 @@ export default function LeadReportModal({
         {/* WhatsApp School Modal — Send Parent & Student Details to School */}
         {showSchoolWaModal && (() => {
           const candidates = getCandidateSchoolsForAction();
+          const selectedSchoolObj = candidates.find(
+            (s) => String(s.id || s._id || s.name) === schoolWaTargetId
+          ) || candidates[0];
+          const waSchoolSearchQ = schoolWaSearch.trim().toLowerCase();
+          const filteredCandidates = waSchoolSearchQ
+            ? candidates.filter((sc) =>
+                `${sc.name || ''} ${sc.city || ''} ${sc.state || ''}`.toLowerCase().includes(waSchoolSearchQ)
+              )
+            : candidates;
           return (
             <div
               className="modal-overlay"
               style={{ zIndex: 2350, backgroundColor: 'rgba(15, 23, 42, 0.7)' }}
-              onClick={() => setShowSchoolWaModal(false)}
+              onClick={() => {
+                setSchoolWaDropdownOpen(false);
+                setShowSchoolWaModal(false);
+              }}
             >
               <div
                 className="modal-content"
@@ -3157,33 +3171,135 @@ export default function LeadReportModal({
                       Share {lead.studentName}&apos;s full admission inquiry directly with the selected school
                     </span>
                   </div>
-                  <button type="button" className="btn btn-sm btn-outline" onClick={() => setShowSchoolWaModal(false)}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    onClick={() => {
+                      setSchoolWaDropdownOpen(false);
+                      setShowSchoolWaModal(false);
+                    }}
+                  >
                     <CrmIcon name="x" size={16} />
                   </button>
                 </div>
 
                 <div className="modal-body" style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <div className="form-group" style={{ margin: 0 }}>
+                  <div className="form-group" style={{ margin: 0, position: 'relative' }}>
                     <label className="form-label" style={{ fontSize: '12px', fontWeight: 700 }}>Select School *</label>
-                    <select
+                    <button
+                      type="button"
                       className="form-control"
-                      value={schoolWaTargetId}
-                      onChange={(e) => {
-                        const nextId = e.target.value;
-                        setSchoolWaTargetId(nextId);
-                        const found = candidates.find((s) => String(s.id || s._id || s.name) === nextId);
-                        if (found) {
-                          setSchoolWaPhone(String(found.phone || '').trim());
-                          setSchoolWaMessage(buildSchoolLeadReferralMessage(found));
-                        }
+                      onClick={() => setSchoolWaDropdownOpen((prev) => !prev)}
+                      style={{
+                        width: '100%',
+                        textAlign: 'left',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        cursor: 'pointer',
+                        background: '#FFFFFF',
+                        boxSizing: 'border-box',
                       }}
                     >
-                      {candidates.map((sc) => (
-                        <option key={sc.id || sc.name} value={String(sc.id || sc._id || sc.name)}>
-                          {sc.isPartner ? '✓ [Partner] ' : ''}{sc.name} ({sc.city}, {sc.state})
-                        </option>
-                      ))}
-                    </select>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1, fontWeight: 600, color: '#0F172A' }}>
+                        {selectedSchoolObj
+                          ? `${selectedSchoolObj.isPartner ? '✓ [Partner] ' : ''}${selectedSchoolObj.name} (${selectedSchoolObj.city || ''}${selectedSchoolObj.state ? `, ${selectedSchoolObj.state}` : ''})`
+                          : 'Select a school...'}
+                      </span>
+                      <span style={{ flexShrink: 0, color: '#64748B', fontSize: '11px' }}>
+                        {schoolWaDropdownOpen ? '▲' : '▼'}
+                      </span>
+                    </button>
+
+                    {schoolWaDropdownOpen && (
+                      <div
+                        style={{
+                          marginTop: '6px',
+                          width: '100%',
+                          boxSizing: 'border-box',
+                          background: '#FFFFFF',
+                          border: '1px solid #CBD5E1',
+                          borderRadius: '10px',
+                          boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <div style={{ padding: '8px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+                          <input
+                            type="text"
+                            className="form-control form-control-sm"
+                            placeholder="Search school name, city, state..."
+                            value={schoolWaSearch}
+                            onChange={(e) => setSchoolWaSearch(e.target.value)}
+                            autoFocus
+                            style={{ width: '100%', boxSizing: 'border-box', fontSize: '12px' }}
+                          />
+                        </div>
+                        <div style={{ maxHeight: '210px', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                          {filteredCandidates.length === 0 ? (
+                            <div style={{ padding: '12px', textAlign: 'center', fontSize: '12px', color: '#64748B' }}>
+                              No matching schools found.
+                            </div>
+                          ) : (
+                            filteredCandidates.map((sc) => {
+                              const scId = String(sc.id || sc._id || sc.name);
+                              const isSelected = scId === schoolWaTargetId;
+                              return (
+                                <button
+                                  key={scId}
+                                  type="button"
+                                  onClick={() => {
+                                    setSchoolWaTargetId(scId);
+                                    setSchoolWaPhone(String(sc.phone || '').trim());
+                                    setSchoolWaMessage(buildSchoolLeadReferralMessage(sc));
+                                    setSchoolWaDropdownOpen(false);
+                                    setSchoolWaSearch('');
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    textAlign: 'left',
+                                    padding: '8px 10px',
+                                    border: 'none',
+                                    borderBottom: '1px solid #F1F5F9',
+                                    background: isSelected ? '#EFF6FF' : '#FFFFFF',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: '8px',
+                                    boxSizing: 'border-box',
+                                  }}
+                                >
+                                  <span style={{ minWidth: 0, flex: 1 }}>
+                                    <span style={{ display: 'block', fontSize: '12.5px', fontWeight: isSelected ? 800 : 600, color: isSelected ? '#1D4ED8' : '#0F172A', wordBreak: 'break-word' }}>
+                                      {sc.name}
+                                    </span>
+                                    <span style={{ display: 'block', fontSize: '11px', color: '#64748B' }}>
+                                      {sc.city || 'India'}{sc.state ? `, ${sc.state}` : ''}
+                                    </span>
+                                  </span>
+                                  <span
+                                    style={{
+                                      flexShrink: 0,
+                                      fontSize: '10px',
+                                      fontWeight: 800,
+                                      padding: '2px 7px',
+                                      borderRadius: '999px',
+                                      background: sc.isPartner ? '#DCFCE7' : '#F1F5F9',
+                                      color: sc.isPartner ? '#15803D' : '#64748B',
+                                      border: sc.isPartner ? '1px solid #86EFAC' : '1px solid #CBD5E1',
+                                    }}
+                                  >
+                                    {sc.isPartner ? 'Partner / Tie-up' : 'Non-Tie-up'}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="form-group" style={{ margin: 0 }}>
