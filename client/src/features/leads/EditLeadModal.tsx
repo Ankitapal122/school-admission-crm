@@ -100,6 +100,8 @@ export default function EditLeadModal({
     return citiesStr.split(',').map((c) => c.trim()).filter(Boolean);
   });
   const [citySearch, setCitySearch] = useState('');
+  const [stateDropdownOpen, setStateDropdownOpen] = useState(false);
+  const [stateSearch, setStateSearch] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -653,26 +655,33 @@ export default function EditLeadModal({
                   </div>
 
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <select
-                      className="form-control"
-                      style={{ flex: '1 1 220px', minWidth: '180px', fontSize: '12.5px' }}
-                      value=""
-                      disabled={loadingLocations}
-                      onChange={(e) => {
-                        if (e.target.value) handleAddState(e.target.value);
-                      }}
-                    >
-                      <option value="">
-                        {loadingLocations ? 'Loading states...' : '+ Add State (e.g. Maharashtra, Uttar Pradesh...)'}
-                      </option>
-                      {allStateNames
-                        .filter((st) => !selectedStates.some((s) => s.toLowerCase() === st.toLowerCase()))
-                        .map((st) => (
-                          <option key={st} value={st}>
-                            {st} ({(stateCitiesMap[st] || []).length} cities)
-                          </option>
-                        ))}
-                    </select>
+                    <div style={{ flex: '1 1 220px', minWidth: '180px', position: 'relative' }}>
+                      <button
+                        type="button"
+                        className="form-control"
+                        disabled={loadingLocations}
+                        onClick={() => setStateDropdownOpen((prev) => !prev)}
+                        style={{
+                          width: '100%',
+                          textAlign: 'left',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          fontSize: '12.5px',
+                          background: '#FFFFFF',
+                          cursor: 'pointer',
+                          boxSizing: 'border-box',
+                        }}
+                      >
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#334155', fontWeight: 600 }}>
+                          {loadingLocations ? 'Loading states...' : '+ Add State (e.g. Maharashtra, Uttar Pradesh...)'}
+                        </span>
+                        <span style={{ flexShrink: 0, color: '#64748B', fontSize: '11px' }}>
+                          {stateDropdownOpen ? '▲' : '▼'}
+                        </span>
+                      </button>
+                    </div>
                     {availableCitiesForSelectedStates.length > 0 && (
                       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                         <button
@@ -700,6 +709,72 @@ export default function EditLeadModal({
                       </div>
                     )}
                   </div>
+
+                  {/* Contained State Picker Dropdown (stays strictly inside the modal) */}
+                  {stateDropdownOpen && (
+                    <div
+                      style={{
+                        width: '100%',
+                        boxSizing: 'border-box',
+                        background: '#FFFFFF',
+                        border: '1px solid #CBD5E1',
+                        borderRadius: '8px',
+                        boxShadow: '0 6px 18px rgba(15, 23, 42, 0.08)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div style={{ padding: '7px 8px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+                        <input
+                          type="text"
+                          className="form-control form-control-sm"
+                          placeholder="Search state name (e.g. Maharashtra, Uttar Pradesh)..."
+                          value={stateSearch}
+                          onChange={(e) => setStateSearch(e.target.value)}
+                          autoFocus
+                          style={{ width: '100%', boxSizing: 'border-box', fontSize: '12px' }}
+                        />
+                      </div>
+                      <div style={{ maxHeight: '175px', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                        {allStateNames
+                          .filter(
+                            (st) =>
+                              !selectedStates.some((s) => s.toLowerCase() === st.toLowerCase()) &&
+                              (!stateSearch.trim() || st.toLowerCase().includes(stateSearch.trim().toLowerCase()))
+                          )
+                          .map((st) => (
+                            <button
+                              key={st}
+                              type="button"
+                              onClick={() => {
+                                handleAddState(st);
+                                setStateSearch('');
+                                setStateDropdownOpen(false);
+                              }}
+                              style={{
+                                width: '100%',
+                                textAlign: 'left',
+                                padding: '7px 10px',
+                                border: 'none',
+                                borderBottom: '1px solid #F1F5F9',
+                                background: '#FFFFFF',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                fontSize: '12px',
+                                color: '#0F172A',
+                                fontWeight: 600,
+                              }}
+                            >
+                              <span>{st}</span>
+                              <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 500 }}>
+                                {(stateCitiesMap[st] || []).length} cities &nbsp;+ Add
+                              </span>
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Selected State Chips */}
                   {selectedStates.length > 0 && (
