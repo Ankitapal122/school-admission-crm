@@ -98,7 +98,7 @@ export default function LeadReportModal({
   const matchesLeadPreferredArea = (s: any) => {
     if (!leadPreferredAreaRaw) return true;
     const rawLoc = leadPreferredAreaRaw;
-    const parenMatch = rawLoc.match(/\(([^)]+)\)/);
+    const parenMatch = rawLoc.match(/\(([^)]+)\)\s*$/);
     const statesFromParen = parenMatch
       ? parenMatch[1].split(/[,&]/).map((st) => normalizeGeoText(st)).filter(Boolean)
       : [];
@@ -446,7 +446,7 @@ export default function LeadReportModal({
 
     // Fallback to same state if specific city has no matching schools in DB
     if (areaPool.length === 0 && leadPreferredAreaRaw) {
-      const parenMatch = leadPreferredAreaRaw.match(/\(([^)]+)\)/);
+      const parenMatch = leadPreferredAreaRaw.match(/\(([^)]+)\)\s*$/);
       const targetState = (
         parenMatch?.[1] ||
         String(lead?.state || lead?.remarksJson?.state || '')
@@ -839,7 +839,7 @@ export default function LeadReportModal({
       }
       // If specific city only has < 2 schools in DB, pick from the SAME state (never from another state!)
       if (autoAreaSchools.length < 2 && leadPreferredAreaRaw) {
-        const parenMatch = leadPreferredAreaRaw.match(/\(([^)]+)\)/);
+        const parenMatch = leadPreferredAreaRaw.match(/\(([^)]+)\)\s*$/);
         const targetState = normalizeGeoText(
           parenMatch?.[1] ||
             String(lead?.state || lead?.remarksJson?.state || autoAreaSchools[0]?.state || leadPreferredAreaRaw || '')
@@ -1289,7 +1289,7 @@ export default function LeadReportModal({
 
   const fallbackLeadAreaStates = (() => {
     if (!leadPreferredAreaRaw || exactLeadAreaHasSchools) return [] as string[];
-    const parenMatch = leadPreferredAreaRaw.match(/\(([^)]+)\)/);
+    const parenMatch = leadPreferredAreaRaw.match(/\(([^)]+)\)\s*$/);
     const fromParen = parenMatch
       ? parenMatch[1].split(/[,&]/).map((st) => normalizeGeoText(st)).filter(Boolean)
       : [];

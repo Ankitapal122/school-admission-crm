@@ -5117,7 +5117,7 @@ function LeadDetailModal({
   const areaMatchedSchools = useMemo(() => {
     if (!leadPreferredAreaLabel) return schools;
     const rawLoc = leadPreferredAreaLabel;
-    const parenMatch = rawLoc.match(/\(([^)]+)\)/);
+    const parenMatch = rawLoc.match(/\(([^)]+)\)\s*$/);
     const statesFromParen = parenMatch
       ? parenMatch[1].split(/[,&]/).map((s) => s.trim().toLowerCase()).filter(Boolean)
       : [];
