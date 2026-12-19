@@ -2997,41 +2997,8 @@ export function LeadsView({
                         <div style={{ fontWeight: 600, color: '#1E293B', fontSize: '13px' }}>
                           {l.fatherName || l.parentName || 'Parent'}
                         </div>
-                        <div style={{ fontSize: '11.5px', color: '#64748B', fontFamily: 'monospace', marginTop: '2px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                          <span>{l.parentPhone || l.fatherPhone || l.mobile || 'N/A'}</span>
-                          <button
-                            type="button"
-                            title="Listen to synced call recordings"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setRecordingDrawerLead({
-                                leadId: l.id,
-                                leadNumber: l.leadNumber,
-                                studentName: l.studentName,
-                                parentName: l.fatherName || l.parentName || 'Parent',
-                                phoneNumber: l.parentPhone || l.fatherPhone || l.mobile || '',
-                              });
-                            }}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '3px',
-                              padding: '1px 7px',
-                              borderRadius: '999px',
-                              border: (recordingCounts[l.id] || 0) > 0 ? '1px solid #BFDBFE' : '1px solid #E2E8F0',
-                              background: (recordingCounts[l.id] || 0) > 0 ? '#EFF6FF' : '#F8FAFC',
-                              color: (recordingCounts[l.id] || 0) > 0 ? '#1D4ED8' : '#64748B',
-                              fontSize: '10.5px',
-                              fontWeight: 700,
-                              fontFamily: 'inherit',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <CrmIcon name="phone" size={10} color={(recordingCounts[l.id] || 0) > 0 ? '#2563EB' : '#64748B'} />
-                            <span>
-                              {recordingCounts[l.id] || 0} {(recordingCounts[l.id] || 0) === 1 ? 'Call' : 'Calls'}
-                            </span>
-                          </button>
+                        <div style={{ fontSize: '11.5px', color: '#64748B', fontFamily: 'monospace', marginTop: '2px' }}>
+                          {l.parentPhone || l.fatherPhone || l.mobile || 'N/A'}
                         </div>
                       </td>
                       <td style={{ verticalAlign: 'middle' }}>
