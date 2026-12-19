@@ -5,13 +5,17 @@ import { apiCall } from '../../lib/api';
 
 interface EditLeadModalProps {
   lead: any;
+  zIndex?: number;
   onClose: () => void;
   onRefresh: () => void;
   onShowToast: (msg: string, type?: 'success' | 'danger' | 'warning') => void;
 }
 
+const BOARD_OPTIONS = ['CBSE', 'ICSE', 'IB', 'Cambridge / IGCSE', 'State Board'];
+
 export default function EditLeadModal({
   lead,
+  zIndex = 2100,
   onClose,
   onRefresh,
   onShowToast,
@@ -32,6 +36,21 @@ export default function EditLeadModal({
     lead.applyingForGrade || (lead.classGrade ? `Class ${lead.classGrade}` : 'Class 6')
   );
   const [preferredBoard, setPreferredBoard] = useState(lead.preferredBoard || 'CBSE');
+  const [selectedBoards, setSelectedBoards] = useState<string[]>(() => {
+    const raw = String(lead.preferredBoard || 'CBSE').trim();
+    const parts = raw.split(/[,/&]/).map((b) => b.trim()).filter(Boolean);
+    return parts.length > 0 ? parts : ['CBSE'];
+  });
+  const handleToggleBoard = (boardName: string) => {
+    const exists = selectedBoards.some((b) => b.toLowerCase() === boardName.toLowerCase());
+    const next = exists
+      ? selectedBoards.length > 1
+        ? selectedBoards.filter((b) => b.toLowerCase() !== boardName.toLowerCase())
+        : selectedBoards
+      : [...selectedBoards, boardName];
+    setSelectedBoards(next);
+    setPreferredBoard(next.join(', '));
+  };
   const [boardingPreference, setBoardingPreference] = useState(
     lead.boardingPreference || 'boarding'
   );
@@ -262,7 +281,7 @@ export default function EditLeadModal({
   };
 
   return (
-    <div className="modal-overlay" style={{ zIndex: 2100 }} onClick={onClose}>
+    <div className="modal-overlay" style={{ zIndex }} onClick={onClose}>
       <div
         className="modal-content"
         style={{
@@ -423,19 +442,37 @@ export default function EditLeadModal({
                     placeholder="e.g. Class 6"
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Preferred Board</label>
-                  <select
-                    className="form-control"
-                    value={preferredBoard}
-                    onChange={(e) => setPreferredBoard(e.target.value)}
-                  >
-                    <option value="CBSE">CBSE</option>
-                    <option value="ICSE">ICSE / ISC</option>
-                    <option value="IB">IB (International Baccalaureate)</option>
-                    <option value="Cambridge">Cambridge / IGCSE</option>
-                    <option value="State Board">State Board</option>
-                  </select>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label className="form-label" style={{ fontWeight: 600 }}>
+                    Preferred Boards (Select 1 or more boards)
+                  </label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '4px' }}>
+                    {BOARD_OPTIONS.map((brd) => {
+                      const active = selectedBoards.some((b) => b.toLowerCase() === brd.toLowerCase());
+                      return (
+                        <button
+                          key={brd}
+                          type="button"
+                          onClick={() => handleToggleBoard(brd)}
+                          style={{
+                            padding: '6px 12px',
+                            borderRadius: '999px',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            border: active ? '1.5px solid #1D4ED8' : '1px solid #CBD5E1',
+                            background: active ? '#EFF6FF' : '#FFFFFF',
+                            color: active ? '#1D4ED8' : '#475569',
+                          }}
+                        >
+                          {active ? '✓ ' : '+ '}{brd}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
+                    Selected: <strong>{preferredBoard}</strong>
+                  </div>
                 </div>
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>School Type Preference</label>

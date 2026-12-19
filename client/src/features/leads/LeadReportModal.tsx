@@ -9,6 +9,7 @@ import {
 import { apiCall } from '../../lib/api';
 import { useAuthStore } from '../../stores/authStore';
 import { hasRole } from '../../lib/roles';
+import EditLeadModal from './EditLeadModal';
 
 interface LeadReportModalProps {
   lead: any;
@@ -33,6 +34,7 @@ export default function LeadReportModal({
   const isManagerOrAdmin = hasRole(user?.role, 'SUPER_ADMIN', 'SENIOR_MANAGER');
 
   const [lead, setLead] = useState<any>(initialLead);
+  const [showFullEditModal, setShowFullEditModal] = useState(false);
   const [remarks, setRemarks] = useState<any[]>([]);
   const [newRemark, setNewRemark] = useState('');
   const [savingRemark, setSavingRemark] = useState(false);
@@ -1813,7 +1815,7 @@ export default function LeadReportModal({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setIsEditing(!isEditing)}
+                      onClick={() => setShowFullEditModal(true)}
                       style={{
                         backgroundColor: '#FFFFFF',
                         color: '#334155',
@@ -5186,6 +5188,24 @@ export default function LeadReportModal({
               </div>
             </div>
           </div>
+        )}
+
+        {showFullEditModal && (
+          <EditLeadModal
+            lead={lead}
+            zIndex={2450}
+            onClose={() => setShowFullEditModal(false)}
+            onRefresh={() => {
+              apiCall(`/leads/${lead.id}`)
+                .then((res) => {
+                  const updated = res?.lead || res?.data?.lead || res?.data || res;
+                  if (updated && updated.id) setLead(updated);
+                })
+                .catch(() => {});
+              if (onRefresh) onRefresh();
+            }}
+            onShowToast={onShowToast}
+          />
         )}
       </div>
     </div>
