@@ -1558,57 +1558,125 @@ export default function LeadReportModal({
                   </span>
                 </div>
 
-                {!isEditing ? (
-                  <div
-                    className="lead-info-grid-3"
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-                      gap: '8px 12px',
-                      fontSize: '11.5px',
-                      color: '#334155',
-                    }}
-                  >
-                    <div>
-                      <strong>Father:</strong> {lead.fatherName || lead.parentName || 'Suresh Kumar'}
+                {!isEditing ? (() => {
+                  const rawPref = String(lead.preferredLocation || '').trim();
+                  const pMatch = rawPref.match(/\(([^)]+)\)\s*$/);
+                  const statesArr = pMatch
+                    ? pMatch[1].split(/[,&]/).map((s: string) => s.trim()).filter(Boolean)
+                    : String(lead.state || lead.remarksJson?.state || '')
+                        .split(/[,&]/)
+                        .map((s: string) => s.trim())
+                        .filter(Boolean);
+                  const citiesStr = pMatch ? rawPref.slice(0, pMatch.index).trim() : rawPref;
+                  const citiesArr = citiesStr
+                    ? citiesStr.split(',').map((c: string) => c.trim()).filter(Boolean)
+                    : [];
+                  const compactCityText =
+                    citiesArr.length > 3
+                      ? `${citiesArr.slice(0, 3).join(', ')} (+${citiesArr.length - 3} more)`
+                      : citiesArr.join(', ') || lead.city || 'N/A';
+                  const boardingMap: Record<string, string> = {
+                    boarding: 'Boarding School',
+                    day_boarding: 'Day Boarding',
+                    day_school: 'Day School',
+                  };
+                  const categoryText =
+                    boardingMap[String(lead.boardingPreference || '').toLowerCase()] || 'Boarding School';
+                  const gradeText =
+                    (lead.applyingForGrade && String(lead.applyingForGrade).toUpperCase() !== 'TBD'
+                      ? lead.applyingForGrade
+                      : null) ||
+                    lead.admissionClass ||
+                    (lead.classGrade ? `Class ${lead.classGrade}` : 'N/A');
+                  const regDateText = lead.createdAt
+                    ? new Date(lead.createdAt).toLocaleString('en-IN', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : 'N/A';
+                  const mobileText = lead.parentPhone || lead.fatherPhone || lead.mobile || 'N/A';
+
+                  return (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+                        gap: '8px 28px',
+                        fontSize: '12.5px',
+                        color: '#475569',
+                        paddingTop: '4px',
+                      }}
+                    >
+                      {/* Column 1 */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                          <span style={{ color: '#64748B' }}>Student Name</span>
+                          <span>:</span>
+                          <span style={{ color: '#0F172A', fontWeight: 700 }}>{lead.studentName || 'N/A'}</span>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                          <span style={{ color: '#64748B' }}>Father Name</span>
+                          <span>:</span>
+                          <span style={{ color: '#334155', fontWeight: 500 }}>{lead.fatherName || lead.parentName || 'N/A'}</span>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                          <span style={{ color: '#64748B' }}>Email</span>
+                          <span>:</span>
+                          <span style={{ color: '#334155', wordBreak: 'break-word' }}>{lead.parentEmail || lead.email || lead.remarksJson?.parentEmail || 'N/A'}</span>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                          <span style={{ color: '#64748B' }}>Annual Budget</span>
+                          <span>:</span>
+                          <span style={{ color: '#0F2D59', fontWeight: 700 }}>{lead.annualBudget || lead.budget_range || 'N/A'}</span>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                          <span style={{ color: '#64748B' }}>City Name</span>
+                          <span>:</span>
+                          <span style={{ color: '#334155' }}>{compactCityText}</span>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                          <span style={{ color: '#64748B' }}>Registered On</span>
+                          <span>:</span>
+                          <span style={{ color: '#334155' }}>{regDateText}</span>
+                        </div>
+                      </div>
+
+                      {/* Column 2 */}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                          <span style={{ color: '#64748B' }}>Category</span>
+                          <span>:</span>
+                          <span style={{ color: '#334155', fontWeight: 500 }}>{categoryText}</span>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                          <span style={{ color: '#64748B' }}>Mobile</span>
+                          <span>:</span>
+                          <span style={{ color: '#334155', fontWeight: 500 }}>{mobileText}</span>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                          <span style={{ color: '#64748B' }}>State Name</span>
+                          <span>:</span>
+                          <span style={{ color: '#334155' }}>{statesArr.join(', ') || 'N/A'}</span>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                          <span style={{ color: '#64748B' }}>Class / Board</span>
+                          <span>:</span>
+                          <span style={{ color: '#334155' }}>
+                            {gradeText} • {lead.preferredBoard || lead.board || 'CBSE'}
+                          </span>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                          <span style={{ color: '#64748B' }}>Schools Matched</span>
+                          <span>:</span>
+                          <span style={{ color: '#15803D', fontWeight: 700 }}>{leadAreaSchoolsCount} Schools</span>
+                        </div>
+                      </div>
                     </div>
-                    <div>
-                      <strong>Mother:</strong> {lead.motherName || 'Sunita Devi'}
-                    </div>
-                    <div>
-                      <strong>Mobile:</strong> +91{lead.fatherPhone || lead.mobile || '9876543210'}
-                    </div>
-                    <div>
-                      <strong>Alt:</strong> +91{lead.alternateMobile || '9876543211'}
-                    </div>
-                    <div>
-                      <strong>Email:</strong> {lead.email || lead.parentEmail || 'suresh@email.com'}
-                    </div>
-                    <div>
-                      <strong>Budget:</strong> {lead.annualBudget || lead.budget_range || '₹4L – ₹5L'}
-                    </div>
-                    <div>
-                      <strong>City:</strong> {lead.city || 'Delhi'} → {lead.preferredLocation || 'Mumbai'}
-                    </div>
-                    <div>
-                      <strong>Source:</strong> {lead.leadSource || lead.source || 'Call'}
-                    </div>
-                    <div>
-                      <strong>Score:</strong>{' '}
-                      <span
-                        style={{
-                          backgroundColor: '#DCFCE7',
-                          color: '#15803D',
-                          padding: '1px 6px',
-                          borderRadius: '6px',
-                          fontWeight: 700,
-                        }}
-                      >
-                        {scoreVal}
-                      </span>
-                    </div>
-                  </div>
-                ) : (
+                  );
+                })() : (
                   <form className="lead-form-grid-2" onSubmit={handleSaveEdit} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                     <div>
                       <label style={{ fontSize: '11px', fontWeight: 700 }}>Student Name</label>

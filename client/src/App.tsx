@@ -555,6 +555,7 @@ export default function App() {
                 schools={schools}
                 onRefresh={refreshAll}
                 onShowToast={showToast}
+                onOpenNewLead={() => setIsLeadModalOpen(true)}
               />
             )}
 

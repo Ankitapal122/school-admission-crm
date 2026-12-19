@@ -118,17 +118,21 @@ export default function StudentDetailView({
   schools = [],
   onRefresh,
   onShowToast,
+  onOpenNewLead,
 }: {
   leads: any[];
   schools: any[];
   onRefresh: () => void;
   onShowToast: (msg: string, type?: 'success' | 'danger' | 'warning') => void;
+  onOpenNewLead?: () => void;
 }) {
   const masterOpts = useLeadFormOptions();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'valid' | 'invalid'>('all');
   const [selectedLead, setSelectedLead] = useState<any | null>(null);
   const [modalMode, setModalMode] = useState<'view' | 'edit'>('view');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deletingSelected, setDeletingSelected] = useState(false);
 
   // Edit & Reminder state (accessible to BOTH Admin & Manager!)
   const [editForm, setEditForm] = useState({
@@ -542,19 +546,146 @@ export default function StudentDetailView({
         </div>
       </div>
 
-      {/* Search Bar */}
-      <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-        <input
-          type="text"
-          className="form-control"
-          placeholder="Search student name, Lead ID, parent name, mobile, city, state..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ flex: 1, minWidth: '240px', maxWidth: '480px' }}
-        />
-        <span style={{ fontSize: '12.5px', color: '#64748B', fontWeight: 600 }}>
-          Showing {filteredLeads.length} of {evaluatedLeads.length} admission seekers
-        </span>
+      {/* Action Bar (+ Add New, Select All, Delete) + Search Bar (Matching Reference Image 2) */}
+      <div
+        style={{
+          display: 'flex',
+          gap: '10px',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          background: '#FFFFFF',
+          border: '1px solid #E2E8F0',
+          borderRadius: '8px',
+          padding: '10px 14px',
+        }}
+      >
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => onOpenNewLead && onOpenNewLead()}
+            style={{
+              background: '#FFFFFF',
+              color: '#334155',
+              border: '1px solid #CBD5E1',
+              borderRadius: '4px',
+              padding: '7px 14px',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+            }}
+          >
+            <CrmIcon name="plus" size={14} color="#334155" /> Add New
+          </button>
+
+          <label
+            style={{
+              background: '#FFFFFF',
+              color: '#334155',
+              border: '1px solid #CBD5E1',
+              borderRadius: '4px',
+              padding: '7px 14px',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              margin: 0,
+              userSelect: 'none',
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={
+                filteredLeads.length > 0 &&
+                filteredLeads.every((item) => selectedIds.includes(item.lead.id))
+              }
+              onChange={(e) => {
+                if (e.target.checked) {
+                  setSelectedIds(filteredLeads.map((item) => item.lead.id));
+                } else {
+                  setSelectedIds([]);
+                }
+              }}
+              style={{ width: '15px', height: '15px', accentColor: '#0284C7', cursor: 'pointer' }}
+            />
+            <span>Select All</span>
+          </label>
+
+          <button
+            type="button"
+            disabled={deletingSelected}
+            onClick={async () => {
+              if (selectedIds.length === 0) {
+                onShowToast('Please select at least 1 admission seeker to delete.', 'warning');
+                return;
+              }
+              const ok = window.confirm(
+                `Permanently delete ${selectedIds.length} selected admission seeker(s)? This cannot be undone.`
+              );
+              if (!ok) return;
+              setDeletingSelected(true);
+              let deletedCount = 0;
+              for (const id of selectedIds) {
+                try {
+                  await apiCall(`/leads/${id}?permanent=true`, 'DELETE', {
+                    reason: 'Deleted from Admission Seeker list',
+                  });
+                  deletedCount += 1;
+                } catch {}
+              }
+              setDeletingSelected(false);
+              setSelectedIds([]);
+              if (deletedCount > 0) {
+                onShowToast(`Deleted ${deletedCount} admission seeker(s) successfully.`, 'success');
+                onRefresh();
+              } else {
+                onShowToast('Could not delete selected admission seeker(s).', 'danger');
+              }
+            }}
+            style={{
+              background: '#DC4C3E',
+              color: '#FFFFFF',
+              border: 'none',
+              borderRadius: '4px',
+              padding: '7px 14px',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: deletingSelected ? 'not-allowed' : 'pointer',
+              opacity: deletingSelected ? 0.7 : 1,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+            }}
+          >
+            <CrmIcon name="trash" size={14} color="#FFFFFF" />
+            <span>
+              {deletingSelected
+                ? 'Deleting...'
+                : selectedIds.length > 0
+                  ? `Delete (${selectedIds.length})`
+                  : 'Delete'}
+            </span>
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', flex: '1 1 280px', justifyContent: 'flex-end' }}>
+          <input
+            type="text"
+            className="form-control"
+            placeholder="Search student name, Lead ID, parent name, mobile, city, state..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ flex: '1 1 220px', maxWidth: '360px' }}
+          />
+          <span style={{ fontSize: '12.5px', color: '#64748B', fontWeight: 600, whiteSpace: 'nowrap' }}>
+            Showing {filteredLeads.length} of {evaluatedLeads.length} admission seekers
+          </span>
+        </div>
       </div>
 
       {/* Admission Seeker Cards List (Matching Reference Screenshot!) */}
@@ -572,141 +703,267 @@ export default function StudentDetailView({
               })
             : 'N/A';
 
+          const boardingLabelMap: Record<string, string> = {
+            boarding: 'Boarding School',
+            day_boarding: 'Day Boarding',
+            day_school: 'Day School',
+          };
+          const categoryLabel =
+            boardingLabelMap[String(l.boardingPreference || '').toLowerCase()] || 'Boarding School';
+          const compactCityDisplay =
+            item.loc.cities.length > 3
+              ? `${item.loc.cities.slice(0, 3).join(', ')} (+${item.loc.cities.length - 3} more)`
+              : item.loc.cities.join(', ') || l.city || item.loc.displayLocation || 'N/A';
+
           return (
             <div
               key={l.id}
               style={{
-                background: '#FFFFFF',
-                borderRadius: '12px',
+                background: '#F7F8FA',
+                borderRadius: '6px',
                 border: isInvalid ? '1.5px solid #FECACA' : '1px solid #E2E8F0',
-                padding: '18px 20px',
-                boxShadow: '0 2px 8px rgba(15, 23, 42, 0.04)',
+                overflow: 'hidden',
+                boxShadow: '0 1px 4px rgba(15, 23, 42, 0.04)',
               }}
             >
-              {/* Card Header */}
+              {/* Top Header Row (Matching Reference Image 1) */}
               <div
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
-                  alignItems: 'center',
+                  alignItems: 'stretch',
                   flexWrap: 'wrap',
-                  gap: '10px',
-                  paddingBottom: '12px',
-                  borderBottom: '1px solid #F1F5F9',
+                  borderBottom: '1px solid #E2E8F0',
+                  background: '#F7F8FA',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                  <span className="badge badge-info" style={{ fontWeight: 800 }}>
-                    {l.leadNumber || 'LEAD'}
-                  </span>
-                  <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: '#0F172A' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '12px',
+                    padding: '12px 18px',
+                    flexWrap: 'wrap',
+                    flex: '1 1 260px',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${l.studentName || 'student'}`}
+                    checked={selectedIds.includes(l.id)}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedIds((prev) => (prev.includes(l.id) ? prev : [...prev, l.id]));
+                      } else {
+                        setSelectedIds((prev) => prev.filter((id) => id !== l.id));
+                      }
+                    }}
+                    style={{ width: '16px', height: '16px', accentColor: '#0284C7', cursor: 'pointer', flexShrink: 0 }}
+                  />
+                  <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: '#475569' }}>
                     {l.studentName || 'Unnamed Student'}
                   </h3>
-                  <span style={{ fontSize: '12px', color: '#64748B', fontWeight: 600 }}>
-                    ({l.classGrade || l.admissionClass || l.applyingForGrade || 'Class N/A'} • {l.preferredBoard || l.board || 'CBSE'})
+                  <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#0369A1', background: '#E0F2FE', padding: '2px 8px', borderRadius: '4px' }}>
+                    {l.leadNumber || 'LEAD'}
                   </span>
                 </div>
-
-                {/* Score / Approval Status Pill */}
-                <div
-                  style={{
-                    padding: '6px 14px',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                    fontWeight: 800,
-                    background: isInvalid ? '#FEF2F2' : '#ECFDF5',
-                    color: isInvalid ? '#DC2626' : '#15803D',
-                    border: isInvalid ? '1px solid #FCA5A5' : '1px solid #86EFAC',
-                  }}
-                >
-                  {isInvalid
-                    ? `⚠️ SCORE: 0 — NO MATCHING SCHOOLS`
-                    : `✓ SCORE: ${item.effectiveScore} PTS (${item.budgetMatchedSchools.length} Schools)`}
-                </div>
               </div>
 
-              {/* 2-Column Student & Parent Details Grid */}
+              {/* Body: Left Avatar Silhouette + Right 2-Column Aligned Key-Value Grid */}
               <div
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-                  gap: '10px 24px',
-                  marginTop: '14px',
-                  fontSize: '13px',
-                  color: '#334155',
+                  display: 'flex',
+                  gap: '20px',
+                  padding: '16px 18px',
+                  alignItems: 'flex-start',
+                  flexWrap: 'wrap',
                 }}
               >
-                <div><strong>Father Name:</strong> {l.fatherName || l.parentName || 'N/A'}</div>
-                <div><strong>Mother Name:</strong> {l.motherName || 'N/A'}</div>
-                <div><strong>Email:</strong> {l.parentEmail || l.email || 'N/A'}</div>
-                <div><strong>Mobile:</strong> {l.parentPhone || l.fatherPhone || l.mobile || 'N/A'}</div>
-                <div><strong>Annual Budget:</strong> <strong style={{ color: '#0F2D59' }}>{l.annualBudget || l.budget_range || 'N/A'}</strong></div>
-                <div><strong>Preferred State:</strong> {item.loc.states.join(', ') || 'N/A'}</div>
-                <div><strong>Preferred City:</strong> {item.loc.cities.join(', ') || item.loc.displayLocation}</div>
-                <div><strong>Registered On:</strong> {regDate}</div>
-              </div>
-
-              {/* Invalid Reason + Alternative City Hint */}
-              {isInvalid && item.invalidReason && (
+                {/* Left Square Profile Avatar Box (Exact Reference Image 1 style) */}
                 <div
                   style={{
-                    marginTop: '12px',
-                    padding: '10px 12px',
-                    borderRadius: '8px',
-                    background: '#FEF2F2',
-                    border: '1px solid #FECACA',
-                    fontSize: '12.5px',
-                    color: '#991B1B',
+                    width: '122px',
+                    height: '122px',
+                    background: '#FFFFFF',
+                    border: '1px solid #E2E8F0',
+                    padding: '6px',
+                    flexShrink: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    boxSizing: 'border-box',
                   }}
                 >
-                  <strong>⚠️ {item.invalidReason}</strong>
-                  {item.alternativeCities.length > 0 && (
-                    <div style={{ marginTop: '4px', color: '#1E3A8A', fontWeight: 600 }}>
-                      💡 Is budget ({l.annualBudget || `₹${(item.maxBudget / 100000).toFixed(1)}L`}) mein schools available hain:{' '}
-                      {item.alternativeCities
-                        .slice(0, 5)
-                        .map((ac) => `${ac.city} (${ac.schools.length})`)
-                        .join(', ')}
+                  <div
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      background: '#CBD5E1',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <svg viewBox="0 0 100 100" width="94" height="94" aria-hidden="true">
+                      <circle cx="50" cy="36" r="19" fill="#FFFFFF" />
+                      <path d="M16 96 C16 68, 84 68, 84 96 Z" fill="#FFFFFF" />
+                    </svg>
+                  </div>
+                </div>
+
+                {/* Right 2-Column Details + Bottom-Right Action Buttons */}
+                <div style={{ flex: '1 1 420px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+                      gap: '8px 28px',
+                      fontSize: '13px',
+                      color: '#475569',
+                    }}
+                  >
+                    {/* Column 1 */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                        <span style={{ color: '#64748B' }}>Student Name</span>
+                        <span>:</span>
+                        <span style={{ color: '#0F172A', fontWeight: 600 }}>{l.studentName || 'N/A'}</span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                        <span style={{ color: '#64748B' }}>Father Name</span>
+                        <span>:</span>
+                        <span style={{ color: '#334155', fontWeight: 500 }}>{l.fatherName || l.parentName || 'N/A'}</span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                        <span style={{ color: '#64748B' }}>Email</span>
+                        <span>:</span>
+                        <span style={{ color: '#334155', wordBreak: 'break-word' }}>{l.parentEmail || l.email || 'N/A'}</span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                        <span style={{ color: '#64748B' }}>Annual Budget</span>
+                        <span>:</span>
+                        <span style={{ color: '#0F2D59', fontWeight: 700 }}>{l.annualBudget || l.budget_range || 'N/A'}</span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                        <span style={{ color: '#64748B' }}>City Name</span>
+                        <span>:</span>
+                        <span style={{ color: '#334155' }}>{compactCityDisplay}</span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                        <span style={{ color: '#64748B' }}>Registered On</span>
+                        <span>:</span>
+                        <span style={{ color: '#334155' }}>{regDate}</span>
+                      </div>
+                    </div>
+
+                    {/* Column 2 */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                        <span style={{ color: '#64748B' }}>Category</span>
+                        <span>:</span>
+                        <span style={{ color: '#334155', fontWeight: 500 }}>{categoryLabel}</span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                        <span style={{ color: '#64748B' }}>Mobile</span>
+                        <span>:</span>
+                        <span style={{ color: '#334155', fontWeight: 500 }}>{l.parentPhone || l.fatherPhone || l.mobile || 'N/A'}</span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                        <span style={{ color: '#64748B' }}>State Name</span>
+                        <span>:</span>
+                        <span style={{ color: '#334155' }}>{item.loc.states.join(', ') || l.remarksJson?.state || 'N/A'}</span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                        <span style={{ color: '#64748B' }}>Class / Board</span>
+                        <span>:</span>
+                        <span style={{ color: '#334155' }}>
+                          {(l.applyingForGrade && String(l.applyingForGrade).toUpperCase() !== 'TBD' ? l.applyingForGrade : null) ||
+                            l.admissionClass ||
+                            (l.classGrade ? `Class ${l.classGrade}` : 'N/A')}{' '}
+                          • {l.preferredBoard || l.board || 'CBSE'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                        <span style={{ color: '#64748B' }}>Schools Matched</span>
+                        <span>:</span>
+                        <span style={{ color: isInvalid ? '#DC2626' : '#15803D', fontWeight: 700 }}>
+                          {item.budgetMatchedSchools.length} Schools
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Invalid Reason + Alternative City Hint */}
+                  {isInvalid && item.invalidReason && (
+                    <div
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: '6px',
+                        background: '#FEF2F2',
+                        border: '1px solid #FECACA',
+                        fontSize: '12px',
+                        color: '#991B1B',
+                      }}
+                    >
+                      <strong>⚠️ {item.invalidReason}</strong>
+                      {item.alternativeCities.length > 0 && (
+                        <div style={{ marginTop: '3px', color: '#1E3A8A', fontWeight: 600 }}>
+                          💡 Matching cities in budget:{' '}
+                          {item.alternativeCities
+                            .slice(0, 5)
+                            .map((ac) => `${ac.city} (${ac.schools.length})`)
+                            .join(', ')}
+                        </div>
+                      )}
                     </div>
                   )}
-                </div>
-              )}
 
-              {/* Saved Reminder / Notes Preview */}
-              {l.notes && (
-                <div
-                  style={{
-                    marginTop: '10px',
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    background: '#FFFBEB',
-                    border: '1px solid #FDE68A',
-                    fontSize: '12.5px',
-                    color: '#92400E',
-                    fontWeight: 600,
-                  }}
-                >
-                  🔔 Reminder / Note: {l.notes}
+                  {/* Action Buttons Row */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'flex-end',
+                      alignItems: 'center',
+                      gap: '10px',
+                      flexWrap: 'wrap',
+                      marginTop: '4px',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openModal(item, 'view')}
+                      style={{
+                        background: '#0097C7',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        borderRadius: '4px',
+                        padding: '8px 20px',
+                        fontSize: '13px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      View Profile
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFullEditLead(l)}
+                      style={{
+                        background: '#46B8DA',
+                        color: '#FFFFFF',
+                        border: 'none',
+                        borderRadius: '4px',
+                        padding: '8px 20px',
+                        fontSize: '13px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Edit Admission Seeker
+                    </button>
+                  </div>
                 </div>
-              )}
-
-              {/* Bottom Action Buttons (Matching Screenshot!) */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '14px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-primary"
-                  onClick={() => openModal(item, 'view')}
-                >
-                  View Details &amp; Schools
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  style={{ background: '#0891B2', color: '#FFFFFF', border: 'none', fontWeight: 700 }}
-                  onClick={() => setFullEditLead(l)}
-                >
-                  Edit Admission Seeker &amp; Reminder
-                </button>
               </div>
             </div>
           );
@@ -738,8 +995,8 @@ export default function StudentDetailView({
                   <strong style={{ color: selectedLead.effectiveScore === 0 ? '#DC2626' : '#16A34A' }}>
                     {selectedLead.effectiveScore} pts
                   </strong>{' '}
-                  • Budget: <strong>{selectedLead.lead.annualBudget || 'N/A'}</strong> • Location:{' '}
-                  <strong>{selectedLead.loc.displayLocation}</strong>
+                  • Budget: <strong>{selectedLead.lead.annualBudget || 'N/A'}</strong> • State:{' '}
+                  <strong>{selectedLead.loc.states.join(', ') || selectedLead.lead.remarksJson?.state || 'N/A'}</strong>
                 </div>
               </div>
               <div style={{ display: 'flex', gap: '6px' }}>
@@ -829,7 +1086,7 @@ export default function StudentDetailView({
                       </div>
                     );
                     const boardingMap: Record<string, string> = {
-                      boarding: 'Full Boarding (Residential)',
+                      boarding: 'Boarding School',
                       day_boarding: 'Day Boarding',
                       day_school: 'Day School',
                     };
@@ -845,49 +1102,27 @@ export default function StudentDetailView({
                     };
                     return (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                        {/* Section 1: Lead Overview */}
+                        {/* Section 1: Student & Academic Information (Exact Lead Form Fields Only) */}
                         <div className="crm-profile-section">
                           <div className="crm-profile-section-header">
-                            <span>{l.studentName || 'Student Profile'} — Overview</span>
+                            <span>{l.studentName || 'Student Profile'} — Basic &amp; Academic Information</span>
                             <span style={{ fontSize: '12px', opacity: 0.9 }}>{l.leadNumber || 'LEAD'}</span>
                           </div>
                           <div className="crm-profile-kv-grid">
-                            {renderKv(
-                              'Status',
-                              <strong style={{ color: selectedLead.effectiveScore === 0 ? '#DC2626' : '#15803D', textTransform: 'uppercase' }}>
-                                {String(l.status || 'NEW').replace(/_/g, ' ')}
-                              </strong>
-                            )}
-                            {renderKv('Lead Priority', String(l.priority || 'MEDIUM').toUpperCase())}
-                            {renderKv('Lead Score', `${selectedLead.effectiveScore} / 100 (${selectedLead.budgetMatchedSchools.length} Schools)`)}
-                            {renderKv('Registered On', regDt)}
-                            {renderKv('Lead Source', l.leadSource || l.source || 'Call')}
-                            {renderKv('Verification Status', String(l.verificationStatus || 'DRAFT').replace(/_/g, ' '))}
-                            {renderKv('Assigned Counsellor', l.assignedCounsellor?.fullName || l.createdBy?.fullName || 'N/A')}
-                            {renderKv('Assigned Manager', l.assignedManager?.fullName || 'Unassigned')}
-                          </div>
-                        </div>
-
-                        {/* Section 2: Student & Academic Information */}
-                        <div className="crm-profile-section">
-                          <div className="crm-profile-section-header">
-                            <span>Student &amp; Academic Information</span>
-                          </div>
-                          <div className="crm-profile-kv-grid">
-                            {renderKv('Student Full Name', l.studentName || 'N/A')}
-                            {renderKv('Gender', genderMap[String(l.studentGender || '').toLowerCase()] || l.studentGender || 'N/A')}
-                            {renderKv('Date of Birth (DOB)', l.studentDob ? String(l.studentDob).slice(0, 10) : 'N/A')}
-                            {renderKv('Academic Session', l.academicYear || l.admissionSession || '2026-27')}
-                            {renderKv('Current Grade / Class', l.currentGrade || 'N/A')}
-                            {renderKv('Applying For Grade', (l.applyingForGrade && String(l.applyingForGrade).toUpperCase() !== 'TBD' ? l.applyingForGrade : null) || l.admissionClass || (l.classGrade ? `Class ${l.classGrade}` : 'N/A'))}
-                            {renderKv('Preferred Board(s)', l.preferredBoard || l.board || 'CBSE')}
-                            {renderKv('School Type Preference', boardingMap[String(l.boardingPreference || '').toLowerCase()] || l.boardingPreference || 'Full Boarding')}
+                            {renderKv('Student Name', l.studentName || 'N/A')}
+                            {renderKv('Academic Year', l.academicYear || l.admissionSession || '2026-27')}
+                            {renderKv('Class / Grade', (l.applyingForGrade && String(l.applyingForGrade).toUpperCase() !== 'TBD' ? l.applyingForGrade : null) || l.admissionClass || (l.classGrade ? `Class ${l.classGrade}` : 'N/A'))}
+                            {renderKv('Board', l.preferredBoard || l.board || 'CBSE')}
+                            {renderKv('School Type', boardingMap[String(l.boardingPreference || '').toLowerCase()] || l.boardingPreference || 'Boarding School')}
+                            {renderKv('Annual Fees / Budget', <strong style={{ color: '#0F2D59' }}>{l.annualBudget || 'N/A'}</strong>)}
+                            {renderKv('Student Gender', genderMap[String(l.studentGender || '').toLowerCase()] || l.studentGender || 'N/A')}
                             {renderKv('School Gender Pref', schoolGenderMap[String(l.remarksJson?.schoolGenderPref || '').toLowerCase()] || l.remarksJson?.schoolGenderPref || 'Co-ed')}
                             {renderKv('Previous Class %', l.previousClassPercentage ? `${l.previousClassPercentage}%` : 'N/A')}
+                            {renderKv('Registered On', regDt)}
                           </div>
                         </div>
 
-                        {/* Section 3: Parent & Contact Information */}
+                        {/* Section 2: Parent & Contact Information (Exact Lead Form Fields Only) */}
                         <div className="crm-profile-section">
                           <div className="crm-profile-section-header">
                             <span>Parent &amp; Contact Information</span>
@@ -897,98 +1132,32 @@ export default function StudentDetailView({
                             {renderKv("Father's Occupation", l.fatherOccupation || 'N/A')}
                             {renderKv("Mother's Name", l.motherName || l.remarksJson?.motherName || 'N/A')}
                             {renderKv("Mother's Occupation", l.motherOccupation || 'N/A')}
-                            {renderKv('Primary Mobile', l.parentPhone || l.fatherPhone || l.mobile || 'N/A')}
+                            {renderKv('Mobile', l.parentPhone || l.fatherPhone || l.mobile || 'N/A')}
+                            {renderKv('Mobile Alt', l.alternateMobile || 'N/A')}
                             {renderKv('WhatsApp Number', l.whatsappNumber || l.parentPhone || l.mobile || 'N/A')}
-                            {renderKv('Alternate Mobile', l.alternateMobile || 'N/A')}
-                            {renderKv('Parent Email', l.parentEmail || l.email || l.remarksJson?.parentEmail || 'N/A')}
-                            {renderKv('Guardian Name', l.guardianName || 'N/A')}
                             {renderKv('Guardian Mobile', l.guardianMobile || 'N/A')}
-                            {renderKv('Preferred Calling Time', l.preferredContactTime || 'Anytime')}
+                            {renderKv('Email', l.parentEmail || l.email || l.remarksJson?.parentEmail || 'N/A')}
+                            {renderKv('Preferred Contact Time', l.preferredContactTime || 'Anytime')}
                           </div>
                         </div>
 
-                        {/* Section 4: Location, Budget & Requirements */}
+                        {/* Section 3: Location, Source & Remark (Exact Lead Form Fields Only) */}
                         <div className="crm-profile-section">
                           <div className="crm-profile-section-header">
-                            <span>Location, Budget &amp; Requirements</span>
+                            <span>Location, Source &amp; Remark</span>
                           </div>
                           <div className="crm-profile-kv-grid">
-                            {renderKv('Resident City', l.city || 'N/A')}
                             {renderKv('Preferred State(s)', selectedLead.loc.states.join(', ') || l.remarksJson?.state || 'N/A')}
-                            {renderKv('Preferred School Cities', selectedLead.loc.cities.join(', ') || selectedLead.loc.displayLocation || 'N/A')}
-                            {renderKv('Annual Budget', <strong style={{ color: '#0F2D59' }}>{l.annualBudget || 'N/A'}</strong>)}
-                            {renderKv('Max Budget Cap', l.budgetMax ? `₹${Number(l.budgetMax).toLocaleString('en-IN')}` : 'N/A')}
-                            {renderKv('Parent Requirements', l.parentRequirements || 'N/A')}
-                            {renderKv('Saved Reminder / Notes', l.notes || 'None')}
+                            {renderKv('City Resident', l.city || 'N/A')}
+                            {renderKv('Preferred Cities', selectedLead.loc.cities.join(', ') || selectedLead.loc.displayLocation || 'N/A')}
+                            {renderKv('Source', l.leadSource || l.source || 'Call')}
+                            {renderKv('Source Detail', l.sourceDetail || 'N/A')}
+                            {renderKv('Initial Remark / Note', l.notes || l.parentRequirements || 'N/A')}
                           </div>
                         </div>
                       </div>
                     );
                   })()}
-
-                  {/* Strict Location + Budget Matched Schools */}
-                  <div>
-                    <h4 style={{ margin: '0 0 8px', fontSize: '14px', fontWeight: 800, color: '#0F2D59' }}>
-                      Matching Schools in {selectedLead.loc.displayLocation} ({selectedLead.budgetMatchedSchools.length})
-                    </h4>
-                    {selectedLead.budgetMatchedSchools.length > 0 ? (
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px' }}>
-                        {selectedLead.budgetMatchedSchools.slice(0, 12).map((s: any) => (
-                          <div key={s.id} style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF' }}>
-                            <div style={{ fontWeight: 700, color: '#0F172A', fontSize: '13px' }}>{s.name}</div>
-                            <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>
-                              {s.city}, {s.state} • {s.board || 'CBSE'}
-                            </div>
-                            <div style={{ fontSize: '12px', fontWeight: 700, color: '#15803D', marginTop: '4px' }}>
-                              {s.feesDisplay || `₹${Number(s.minFeeAnnual || 0).toLocaleString('en-IN')}`}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div style={{ padding: '12px', borderRadius: '8px', background: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', fontSize: '12.5px' }}>
-                        No schools found in <strong>{selectedLead.loc.displayLocation}</strong> for budget{' '}
-                        <strong>{selectedLead.lead.annualBudget || 'N/A'}</strong>.
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Alternative Cities Matching Parent's Budget! */}
-                  {selectedLead.alternativeCities.length > 0 && (
-                    <div
-                      style={{
-                        padding: '14px',
-                        borderRadius: '10px',
-                        background: '#EFF6FF',
-                        border: '1px solid #BFDBFE',
-                      }}
-                    >
-                      <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#1E3A8A', marginBottom: '6px' }}>
-                        💡 Alternative Cities Matching Parent's Budget ({selectedLead.lead.annualBudget || `₹${(selectedLead.maxBudget / 100000).toFixed(1)}L`}):
-                      </div>
-                      <div style={{ fontSize: '12px', color: '#334155', marginBottom: '10px' }}>
-                        Click any city below to auto-fill a Reminder note for parent follow-up (e.g. Surat mein iske budget ka school available hai):
-                      </div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                        {selectedLead.alternativeCities.map((ac: any) => (
-                          <button
-                            key={`${ac.city}-${ac.state}`}
-                            type="button"
-                            className="btn btn-sm btn-outline"
-                            style={{ background: '#FFFFFF', borderColor: '#93C5FD', color: '#1E40AF', fontWeight: 700 }}
-                            onClick={() => {
-                              setReminderNote(
-                                `${selectedLead.loc.displayLocation} mein ${selectedLead.lead.annualBudget || 'is budget'} ka school nahi hai, lekin ${ac.city} (${ac.state}) mein ${ac.schools.length} school(s) available hain (e.g. ${ac.schools[0]?.name}). Parent ko call karke suggest karna hai.`
-                              );
-                              setModalMode('edit');
-                            }}
-                          >
-                            + {ac.city}, {ac.state} ({ac.schools.length} schools)
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               ) : (
                 <form id="student-detail-edit-form" onSubmit={handleSaveEditAndReminder}>

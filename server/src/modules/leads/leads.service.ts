@@ -1231,7 +1231,11 @@ export class LeadsService implements OnModuleInit {
       updateData.applyingForGrade = body.applyingForGrade || `Class ${g}`;
     }
     if (body.previousClassPercentage !== undefined || body.previous_class_percentage !== undefined) {
-      updateData.previousClassPercentage = body.previous_class_percentage ?? body.previousClassPercentage;
+      const rawPct = body.previous_class_percentage ?? body.previousClassPercentage;
+      updateData.previousClassPercentage =
+        rawPct !== null && rawPct !== undefined && String(rawPct).trim() !== ''
+          ? String(rawPct).trim()
+          : null;
     }
     if (body.academicYear !== undefined || body.academic_year !== undefined) {
       updateData.academicYear = body.academic_year ?? body.academicYear;
