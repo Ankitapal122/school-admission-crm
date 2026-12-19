@@ -289,9 +289,9 @@ export default function EditLeadModal({
       <div
         className="modal-content"
         style={{
-          maxWidth: '780px',
-          width: '95%',
-          maxHeight: '90vh',
+          maxWidth: '880px',
+          width: '96%',
+          maxHeight: '92vh',
           display: 'flex',
           flexDirection: 'column',
           borderRadius: '12px',
@@ -380,9 +380,9 @@ export default function EditLeadModal({
             }}
           >
             {activeTab === 'student' && (
-              <div className="lead-form-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Student Full Name *</label>
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Student Full Name <span style={{ color: '#DC2626' }}>*</span></label>
                   <input
                     type="text"
                     className="form-control"
@@ -392,8 +392,8 @@ export default function EditLeadModal({
                     placeholder="e.g. Aryan Kumar"
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Gender</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Gender</label>
                   <select
                     className="form-control"
                     value={studentGender}
@@ -404,8 +404,8 @@ export default function EditLeadModal({
                     <option value="other">Other</option>
                   </select>
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Date of Birth (DOB)</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Date of Birth (DOB)</label>
                   <input
                     type="date"
                     className="form-control"
@@ -413,8 +413,8 @@ export default function EditLeadModal({
                     onChange={(e) => setStudentDob(e.target.value)}
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Academic Session / Year</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Academic Session / Year</label>
                   <select
                     className="form-control"
                     value={academicYear}
@@ -425,8 +425,8 @@ export default function EditLeadModal({
                     <option value="2027-28">2027-28</option>
                   </select>
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Current Grade / Class</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Current Grade / Class</label>
                   <input
                     type="text"
                     className="form-control"
@@ -435,8 +435,8 @@ export default function EditLeadModal({
                     placeholder="e.g. Class 5"
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Applying For Grade / Class</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Applying For Grade / Class</label>
                   <input
                     type="text"
                     className="form-control"
@@ -445,40 +445,40 @@ export default function EditLeadModal({
                     placeholder="e.g. Class 6"
                   />
                 </div>
-                <div style={{ gridColumn: '1 / -1' }}>
-                  <label className="form-label" style={{ fontWeight: 600 }}>
-                    Preferred Boards (Select 1 or more boards)
-                  </label>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '4px' }}>
-                    {BOARD_OPTIONS.map((brd) => {
-                      const active = selectedBoards.some((b) => b.toLowerCase() === brd.toLowerCase());
-                      return (
-                        <button
-                          key={brd}
-                          type="button"
-                          onClick={() => handleToggleBoard(brd)}
-                          style={{
-                            padding: '6px 12px',
-                            borderRadius: '999px',
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            border: active ? '1.5px solid #1D4ED8' : '1px solid #CBD5E1',
-                            background: active ? '#EFF6FF' : '#FFFFFF',
-                            color: active ? '#1D4ED8' : '#475569',
-                          }}
-                        >
-                          {active ? '✓ ' : '+ '}{brd}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
-                    Selected: <strong>{preferredBoard}</strong>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Preferred Boards</label>
+                  <div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      {BOARD_OPTIONS.map((brd) => {
+                        const active = selectedBoards.some((b) => b.toLowerCase() === brd.toLowerCase());
+                        return (
+                          <button
+                            key={brd}
+                            type="button"
+                            onClick={() => handleToggleBoard(brd)}
+                            style={{
+                              padding: '6px 12px',
+                              borderRadius: '999px',
+                              fontSize: '12px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              border: active ? '1.5px solid #1D4ED8' : '1px solid #CBD5E1',
+                              background: active ? '#EFF6FF' : '#FFFFFF',
+                              color: active ? '#1D4ED8' : '#475569',
+                            }}
+                          >
+                            {active ? '✓ ' : '+ '}{brd}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
+                      Selected: <strong>{preferredBoard}</strong>
+                    </div>
                   </div>
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>School Type Preference</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">School Type Preference</label>
                   <select
                     className="form-control"
                     value={boardingPreference}
@@ -493,9 +493,9 @@ export default function EditLeadModal({
             )}
 
             {activeTab === 'family' && (
-              <div className="lead-form-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Father's Name</label>
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Father&apos;s Name</label>
                   <input
                     type="text"
                     className="form-control"
@@ -504,8 +504,8 @@ export default function EditLeadModal({
                     placeholder="e.g. Suresh Kumar"
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Father's Occupation</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Father&apos;s Occupation</label>
                   <input
                     type="text"
                     className="form-control"
@@ -514,8 +514,8 @@ export default function EditLeadModal({
                     placeholder="e.g. Business / Doctor / Govt"
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Mother's Name</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Mother&apos;s Name</label>
                   <input
                     type="text"
                     className="form-control"
@@ -524,8 +524,8 @@ export default function EditLeadModal({
                     placeholder="e.g. Sunita Devi"
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Mother's Occupation</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Mother&apos;s Occupation</label>
                   <input
                     type="text"
                     className="form-control"
@@ -534,8 +534,8 @@ export default function EditLeadModal({
                     placeholder="e.g. Housewife / Teacher / Professional"
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Guardian Name (Optional)</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Guardian Name (Optional)</label>
                   <input
                     type="text"
                     className="form-control"
@@ -544,8 +544,8 @@ export default function EditLeadModal({
                     placeholder="e.g. Rajesh (Uncle)"
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Guardian Mobile (Optional)</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Guardian Mobile (Optional)</label>
                   <input
                     type="tel"
                     className="form-control"
@@ -554,8 +554,8 @@ export default function EditLeadModal({
                     placeholder="+919876543255"
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Primary Mobile * (+91 Normalized)</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Primary Mobile <span style={{ color: '#DC2626' }}>*</span></label>
                   <input
                     type="tel"
                     className="form-control"
@@ -563,7 +563,6 @@ export default function EditLeadModal({
                     value={parentPhone}
                     onChange={(e) => {
                       const nextVal = e.target.value;
-                      // Keep WhatsApp & Guardian numbers in sync if they previously matched the primary phone
                       if (!whatsappNumber || whatsappNumber === parentPhone) {
                         setWhatsappNumber(nextVal);
                       }
@@ -575,8 +574,8 @@ export default function EditLeadModal({
                     placeholder="+919876543210"
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Alternate Mobile (Backup)</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Alternate Mobile</label>
                   <input
                     type="tel"
                     className="form-control"
@@ -585,8 +584,8 @@ export default function EditLeadModal({
                     placeholder="+919876543211"
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>WhatsApp Number</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">WhatsApp Number</label>
                   <input
                     type="tel"
                     className="form-control"
@@ -595,8 +594,8 @@ export default function EditLeadModal({
                     placeholder="+919876543210"
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Parent Email Address</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Parent Email Address</label>
                   <input
                     type="email"
                     className="form-control"
@@ -609,9 +608,9 @@ export default function EditLeadModal({
             )}
 
             {activeTab === 'academic' && (
-              <div className="lead-form-grid-2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Resident City</label>
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Resident City</label>
                   <input
                     type="text"
                     className="form-control"
@@ -620,8 +619,8 @@ export default function EditLeadModal({
                     placeholder="e.g. Delhi / Mumbai / Lucknow"
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Preferred School City / Location</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Preferred School City / Location</label>
                   <input
                     type="text"
                     className="form-control"
@@ -878,8 +877,8 @@ export default function EditLeadModal({
                     </div>
                   )}
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Annual Fees / Budget (₹) *</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Annual Fees / Budget (₹) <span style={{ color: '#DC2626' }}>*</span></label>
                   <select
                     className="form-control"
                     value={annualBudget}
@@ -944,8 +943,8 @@ export default function EditLeadModal({
                     )}
                   </select>
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Max Budget Cap (₹)</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Max Budget Cap (₹)</label>
                   <input
                     type="number"
                     className="form-control"
@@ -954,8 +953,8 @@ export default function EditLeadModal({
                     placeholder="1200000"
                   />
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Lead Priority</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Lead Priority</label>
                   <select
                     className="form-control"
                     value={priority}
@@ -967,67 +966,79 @@ export default function EditLeadModal({
                     <option value="URGENT">Urgent (Hot Lead)</option>
                   </select>
                 </div>
-                <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Preferred Calling Time</label>
-                  <select
-                    className="form-control"
-                    value={
-                      ['morning', 'afternoon', 'evening', 'anytime'].includes(preferredContactTime)
-                        ? preferredContactTime
-                        : 'custom'
-                    }
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === 'custom') {
-                        setPreferredContactTime('');
-                      } else {
-                        setPreferredContactTime(val);
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Preferred Calling Time</label>
+                  <div>
+                    <select
+                      className="form-control"
+                      value={
+                        ['morning', 'afternoon', 'evening', 'anytime'].includes(preferredContactTime)
+                          ? preferredContactTime
+                          : 'custom'
                       }
-                    }}
-                  >
-                    <option value="morning">Morning (9 AM - 12 PM)</option>
-                    <option value="afternoon">Afternoon (12 PM - 4 PM)</option>
-                    <option value="evening">Evening (4 PM - 8 PM)</option>
-                    <option value="anytime">Anytime</option>
-                    <option value="custom">Custom Date &amp; Time (Manual)</option>
-                  </select>
-                  {!['morning', 'afternoon', 'evening', 'anytime'].includes(preferredContactTime) && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px' }}>
-                      <input
-                        type="datetime-local"
-                        className="form-control"
-                        onChange={(e) => {
-                          if (e.target.value) {
-                            const formatted = new Date(e.target.value).toLocaleString('en-IN', {
-                              day: '2-digit',
-                              month: 'short',
-                              year: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                              hour12: true,
-                            });
-                            setPreferredContactTime(formatted);
-                          }
-                        }}
-                      />
-                      <input
-                        type="text"
-                        className="form-control"
-                        placeholder="Or type date & time manually (e.g. 25 Nov, 4:30 PM)"
-                        value={preferredContactTime}
-                        onChange={(e) => setPreferredContactTime(e.target.value)}
-                      />
-                    </div>
-                  )}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === 'custom') {
+                          setPreferredContactTime('');
+                        } else {
+                          setPreferredContactTime(val);
+                        }
+                      }}
+                    >
+                      <option value="morning">Morning (9 AM - 12 PM)</option>
+                      <option value="afternoon">Afternoon (12 PM - 4 PM)</option>
+                      <option value="evening">Evening (4 PM - 8 PM)</option>
+                      <option value="anytime">Anytime</option>
+                      <option value="custom">Custom Date &amp; Time (Manual)</option>
+                    </select>
+                    {!['morning', 'afternoon', 'evening', 'anytime'].includes(preferredContactTime) && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '8px' }}>
+                        <input
+                          type="datetime-local"
+                          className="form-control"
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              const formatted = new Date(e.target.value).toLocaleString('en-IN', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                hour12: true,
+                              });
+                              setPreferredContactTime(formatted);
+                            }
+                          }}
+                        />
+                        <input
+                          type="text"
+                          className="form-control"
+                          placeholder="Or type date & time manually (e.g. 25 Nov, 4:30 PM)"
+                          value={preferredContactTime}
+                          onChange={(e) => setPreferredContactTime(e.target.value)}
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <div style={{ gridColumn: '1 / -1' }}>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Parent Requirements &amp; Special Needs</label>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Parent Requirements &amp; Special Needs</label>
                   <textarea
                     className="form-control"
                     rows={3}
                     value={parentRequirements}
                     onChange={(e) => setParentRequirements(e.target.value)}
                     placeholder="Parent wants single-occupancy hostel, swimming facility, vegetarian food..."
+                  />
+                </div>
+                <div className="crm-horizontal-form-row">
+                  <label className="crm-horizontal-form-label">Reminder / Internal Notes</label>
+                  <textarea
+                    className="form-control"
+                    rows={2}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Add follow-up reminder or internal notes..."
                   />
                 </div>
               </div>

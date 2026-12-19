@@ -3,6 +3,7 @@ import CrmIcon from '../../components/CrmIcon';
 import { apiCall } from '../../lib/api';
 import { formatFeeWithRupee, useLeadFormOptions } from '../../lib/formOptionsStore';
 import { ALL_INDIA_STATES, CITY_TO_STATE_MAP } from '../../lib/indiaLocations';
+import EditLeadModal from '../leads/EditLeadModal';
 
 function parseLeadBudgetMax(lead: any): number {
   const bMax = Number(lead?.budgetMax || 0);
@@ -467,6 +468,7 @@ export default function StudentDetailView({
     }
   };
 
+  const [fullEditLead, setFullEditLead] = useState<any | null>(null);
   const validCount = evaluatedLeads.filter((i) => i.effectiveScore > 0).length;
   const invalidCount = evaluatedLeads.length - validCount;
 
@@ -701,7 +703,7 @@ export default function StudentDetailView({
                   type="button"
                   className="btn btn-sm"
                   style={{ background: '#0891B2', color: '#FFFFFF', border: 'none', fontWeight: 700 }}
-                  onClick={() => openModal(item, 'edit')}
+                  onClick={() => setFullEditLead(l)}
                 >
                   Edit Admission Seeker &amp; Reminder
                 </button>
@@ -750,10 +752,14 @@ export default function StudentDetailView({
                 </button>
                 <button
                   type="button"
-                  className={`btn btn-sm ${modalMode === 'edit' ? 'btn-primary' : 'btn-outline'}`}
-                  onClick={() => setModalMode('edit')}
+                  className="btn btn-sm btn-outline"
+                  onClick={() => {
+                    const target = selectedLead.lead;
+                    setSelectedLead(null);
+                    setFullEditLead(target);
+                  }}
                 >
-                  Edit &amp; Reminder
+                  Edit Lead Form
                 </button>
                 <button type="button" className="btn btn-sm btn-outline" onClick={() => setSelectedLead(null)}>
                   <CrmIcon name="x" size={16} />
@@ -792,35 +798,133 @@ export default function StudentDetailView({
                     <button
                       type="button"
                       className="btn btn-sm btn-primary"
-                      onClick={() => setModalMode('edit')}
+                      onClick={() => {
+                        const target = selectedLead.lead;
+                        setSelectedLead(null);
+                        setFullEditLead(target);
+                      }}
                     >
-                      Edit / Add Reminder Note →
+                      Edit Full Lead Form →
                     </button>
                   </div>
 
-                  {/* Full Student & Parent Details */}
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                      gap: '10px',
-                      background: '#F8FAFC',
-                      padding: '14px',
-                      borderRadius: '10px',
-                      border: '1px solid #E2E8F0',
-                      fontSize: '13px',
-                    }}
-                  >
-                    <div><strong>Student Name:</strong> {selectedLead.lead.studentName}</div>
-                    <div><strong>Class / Grade:</strong> {selectedLead.lead.classGrade || selectedLead.lead.admissionClass || 'N/A'}</div>
-                    <div><strong>Board:</strong> {selectedLead.lead.preferredBoard || selectedLead.lead.board || 'CBSE'}</div>
-                    <div><strong>Father Name:</strong> {selectedLead.lead.fatherName || selectedLead.lead.parentName || 'N/A'}</div>
-                    <div><strong>Mother Name:</strong> {selectedLead.lead.motherName || 'N/A'}</div>
-                    <div><strong>Mobile:</strong> {selectedLead.lead.parentPhone || selectedLead.lead.mobile || 'N/A'}</div>
-                    <div><strong>Email:</strong> {selectedLead.lead.parentEmail || selectedLead.lead.email || 'N/A'}</div>
-                    <div><strong>Annual Budget:</strong> {selectedLead.lead.annualBudget || 'N/A'}</div>
-                    <div><strong>Preferred Location:</strong> {selectedLead.loc.displayLocation}</div>
-                  </div>
+                  {/* Full Profile Sectioned View (Matching Reference Image 2) */}
+                  {(() => {
+                    const l = selectedLead.lead;
+                    const regDt = l.createdAt
+                      ? new Date(l.createdAt).toLocaleString('en-IN', {
+                          day: '2-digit',
+                          month: 'long',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          hour12: true,
+                        })
+                      : 'N/A';
+                    const renderKv = (label: string, val: React.ReactNode) => (
+                      <div className="crm-profile-kv-item" key={label}>
+                        <span className="crm-profile-kv-label">{label}</span>
+                        <span className="crm-profile-kv-colon">:</span>
+                        <span className="crm-profile-kv-value">{val || 'N/A'}</span>
+                      </div>
+                    );
+                    const boardingMap: Record<string, string> = {
+                      boarding: 'Full Boarding (Residential)',
+                      day_boarding: 'Day Boarding',
+                      day_school: 'Day School',
+                    };
+                    const genderMap: Record<string, string> = {
+                      male: 'Male (Boy)',
+                      female: 'Female (Girl)',
+                      other: 'Other',
+                    };
+                    const schoolGenderMap: Record<string, string> = {
+                      co_ed: 'Co-ed',
+                      boys: 'Boys Only',
+                      girls: 'Girls Only',
+                    };
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                        {/* Section 1: Lead Overview */}
+                        <div className="crm-profile-section">
+                          <div className="crm-profile-section-header">
+                            <span>{l.studentName || 'Student Profile'} — Overview</span>
+                            <span style={{ fontSize: '12px', opacity: 0.9 }}>{l.leadNumber || 'LEAD'}</span>
+                          </div>
+                          <div className="crm-profile-kv-grid">
+                            {renderKv(
+                              'Status',
+                              <strong style={{ color: selectedLead.effectiveScore === 0 ? '#DC2626' : '#15803D', textTransform: 'uppercase' }}>
+                                {String(l.status || 'NEW').replace(/_/g, ' ')}
+                              </strong>
+                            )}
+                            {renderKv('Lead Priority', String(l.priority || 'MEDIUM').toUpperCase())}
+                            {renderKv('Lead Score', `${selectedLead.effectiveScore} / 100 (${selectedLead.budgetMatchedSchools.length} Schools)`)}
+                            {renderKv('Registered On', regDt)}
+                            {renderKv('Lead Source', l.leadSource || l.source || 'Call')}
+                            {renderKv('Verification Status', String(l.verificationStatus || 'DRAFT').replace(/_/g, ' '))}
+                            {renderKv('Assigned Counsellor', l.assignedCounsellor?.fullName || l.createdBy?.fullName || 'N/A')}
+                            {renderKv('Assigned Manager', l.assignedManager?.fullName || 'Unassigned')}
+                          </div>
+                        </div>
+
+                        {/* Section 2: Student & Academic Information */}
+                        <div className="crm-profile-section">
+                          <div className="crm-profile-section-header">
+                            <span>Student &amp; Academic Information</span>
+                          </div>
+                          <div className="crm-profile-kv-grid">
+                            {renderKv('Student Full Name', l.studentName || 'N/A')}
+                            {renderKv('Gender', genderMap[String(l.studentGender || '').toLowerCase()] || l.studentGender || 'N/A')}
+                            {renderKv('Date of Birth (DOB)', l.studentDob ? String(l.studentDob).slice(0, 10) : 'N/A')}
+                            {renderKv('Academic Session', l.academicYear || l.admissionSession || '2026-27')}
+                            {renderKv('Current Grade / Class', l.currentGrade || 'N/A')}
+                            {renderKv('Applying For Grade', (l.applyingForGrade && String(l.applyingForGrade).toUpperCase() !== 'TBD' ? l.applyingForGrade : null) || l.admissionClass || (l.classGrade ? `Class ${l.classGrade}` : 'N/A'))}
+                            {renderKv('Preferred Board(s)', l.preferredBoard || l.board || 'CBSE')}
+                            {renderKv('School Type Preference', boardingMap[String(l.boardingPreference || '').toLowerCase()] || l.boardingPreference || 'Full Boarding')}
+                            {renderKv('School Gender Pref', schoolGenderMap[String(l.remarksJson?.schoolGenderPref || '').toLowerCase()] || l.remarksJson?.schoolGenderPref || 'Co-ed')}
+                            {renderKv('Previous Class %', l.previousClassPercentage ? `${l.previousClassPercentage}%` : 'N/A')}
+                          </div>
+                        </div>
+
+                        {/* Section 3: Parent & Contact Information */}
+                        <div className="crm-profile-section">
+                          <div className="crm-profile-section-header">
+                            <span>Parent &amp; Contact Information</span>
+                          </div>
+                          <div className="crm-profile-kv-grid">
+                            {renderKv("Father's Name", l.fatherName || l.parentName || 'N/A')}
+                            {renderKv("Father's Occupation", l.fatherOccupation || 'N/A')}
+                            {renderKv("Mother's Name", l.motherName || l.remarksJson?.motherName || 'N/A')}
+                            {renderKv("Mother's Occupation", l.motherOccupation || 'N/A')}
+                            {renderKv('Primary Mobile', l.parentPhone || l.fatherPhone || l.mobile || 'N/A')}
+                            {renderKv('WhatsApp Number', l.whatsappNumber || l.parentPhone || l.mobile || 'N/A')}
+                            {renderKv('Alternate Mobile', l.alternateMobile || 'N/A')}
+                            {renderKv('Parent Email', l.parentEmail || l.email || l.remarksJson?.parentEmail || 'N/A')}
+                            {renderKv('Guardian Name', l.guardianName || 'N/A')}
+                            {renderKv('Guardian Mobile', l.guardianMobile || 'N/A')}
+                            {renderKv('Preferred Calling Time', l.preferredContactTime || 'Anytime')}
+                          </div>
+                        </div>
+
+                        {/* Section 4: Location, Budget & Requirements */}
+                        <div className="crm-profile-section">
+                          <div className="crm-profile-section-header">
+                            <span>Location, Budget &amp; Requirements</span>
+                          </div>
+                          <div className="crm-profile-kv-grid">
+                            {renderKv('Resident City', l.city || 'N/A')}
+                            {renderKv('Preferred State(s)', selectedLead.loc.states.join(', ') || l.remarksJson?.state || 'N/A')}
+                            {renderKv('Preferred School Cities', selectedLead.loc.cities.join(', ') || selectedLead.loc.displayLocation || 'N/A')}
+                            {renderKv('Annual Budget', <strong style={{ color: '#0F2D59' }}>{l.annualBudget || 'N/A'}</strong>)}
+                            {renderKv('Max Budget Cap', l.budgetMax ? `₹${Number(l.budgetMax).toLocaleString('en-IN')}` : 'N/A')}
+                            {renderKv('Parent Requirements', l.parentRequirements || 'N/A')}
+                            {renderKv('Saved Reminder / Notes', l.notes || 'None')}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* Strict Location + Budget Matched Schools */}
                   <div>
@@ -1293,6 +1397,15 @@ export default function StudentDetailView({
             </div>
           </div>
         </div>
+      )}
+      {fullEditLead && (
+        <EditLeadModal
+          lead={fullEditLead}
+          zIndex={2300}
+          onClose={() => setFullEditLead(null)}
+          onRefresh={onRefresh}
+          onShowToast={onShowToast}
+        />
       )}
     </div>
   );
