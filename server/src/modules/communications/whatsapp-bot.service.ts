@@ -2995,7 +2995,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       data: {
         leadNumber: uniqueNum,
         studentName: 'Unknown Lead (WhatsApp)',
-        applyingForGrade: 'TBD',
+        applyingForGrade: '',
         parentName: contactName,
         parentPhone: formattedPhone,
         whatsappNumber: formattedPhone,

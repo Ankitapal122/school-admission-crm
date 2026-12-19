@@ -32,9 +32,11 @@ export default function EditLeadModal({
   );
   const [academicYear, setAcademicYear] = useState(lead.academicYear || '2026-27');
   const [currentGrade, setCurrentGrade] = useState(lead.currentGrade || 'Class 5');
-  const [applyingForGrade, setApplyingForGrade] = useState(
-    lead.applyingForGrade || (lead.classGrade ? `Class ${lead.classGrade}` : 'Class 6')
-  );
+  const [applyingForGrade, setApplyingForGrade] = useState(() => {
+    const raw = String(lead.applyingForGrade || '').trim();
+    if (raw && raw.toUpperCase() !== 'TBD') return raw;
+    return lead.classGrade ? `Class ${lead.classGrade}` : '';
+  });
   const [preferredBoard, setPreferredBoard] = useState(lead.preferredBoard || 'CBSE');
   const [selectedBoards, setSelectedBoards] = useState<string[]>(() => {
     const raw = String(lead.preferredBoard || 'CBSE').trim();
@@ -434,11 +436,10 @@ export default function EditLeadModal({
                   />
                 </div>
                 <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Applying For Grade / Class *</label>
+                  <label className="form-label" style={{ fontWeight: 600 }}>Applying For Grade / Class</label>
                   <input
                     type="text"
                     className="form-control"
-                    required
                     value={applyingForGrade}
                     onChange={(e) => setApplyingForGrade(e.target.value)}
                     placeholder="e.g. Class 6"
