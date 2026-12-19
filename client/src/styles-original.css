@@ -2363,15 +2363,15 @@ textarea.form-control {
     max-width: 100% !important;
   }
 
-  /* Sub-tabs inside Lead Detail Modal scroll horizontally with touch */
-  .modal-content > div[style*="border-bottom"] {
+  /* Sub-tabs inside non-dossier Modals scroll horizontally with touch */
+  .modal-content:not(.lead-dossier-modal) > div[style*="border-bottom"] {
     flex-wrap: nowrap !important;
     overflow-x: auto !important;
     -webkit-overflow-scrolling: touch;
     padding: 8px 12px !important;
   }
 
-  .modal-content > div[style*="border-bottom"] .btn {
+  .modal-content:not(.lead-dossier-modal) > div[style*="border-bottom"] .btn {
     flex-shrink: 0;
   }
 }
