@@ -5506,13 +5506,13 @@ function LeadDetailModal({
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
-        className="modal-content"
+        className="modal-content lead-dossier-modal"
         style={{ maxWidth: '1160px', width: '96vw', maxHeight: '93vh', overflowY: 'auto', borderRadius: '14px' }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Enterprise Header (Matching Reference Image) */}
         <div
-          className="modal-header lead-modal-header"
+          className="modal-header lead-modal-header lead-dossier-header"
           style={{
             padding: '14px 20px',
             borderBottom: '1px solid #E2E8F0',
@@ -5571,7 +5571,7 @@ function LeadDetailModal({
               )}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="lead-dossier-actions" style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
             {onOpenWhatsAppSchools && (
               <button
                 type="button"
@@ -5618,6 +5618,7 @@ function LeadDetailModal({
 
         {/* Hero Profile + 5-Metric Summary Bar (Matching Reference Image) */}
         <div
+          className="lead-dossier-hero"
           style={{
             padding: '12px 20px',
             background: '#F8FAFC',
@@ -5675,6 +5676,7 @@ function LeadDetailModal({
 
           {/* Right 5-KPI Strip */}
           <div
+            className="lead-dossier-kpi-strip"
             style={{
               background: '#FFFFFF',
               border: '1px solid #E2E8F0',
@@ -5726,7 +5728,7 @@ function LeadDetailModal({
         </div>
 
         {/* Sub-Tabs */}
-        <div style={{ display: 'flex', gap: '6px', padding: '10px 20px', borderBottom: '1px solid #E2E8F0', flexWrap: 'wrap', background: '#FFFFFF' }}>
+        <div className="lead-dossier-tabs" style={{ display: 'flex', gap: '6px', padding: '10px 20px', borderBottom: '1px solid #E2E8F0', flexWrap: 'wrap', background: '#FFFFFF' }}>
           {(
             [
               ['overview', 'Full Dossier (Complete Record)'],
