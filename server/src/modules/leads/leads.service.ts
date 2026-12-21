@@ -124,11 +124,17 @@ export class LeadsService implements OnModuleInit {
   private parseBudgetMax(budgetRange?: string | null, min?: number | null, max?: number | null): number {
     if (max && Number.isFinite(max)) return max;
     if (min && Number.isFinite(min)) return min * 1.3;
-    const raw = String(budgetRange || '');
-    const nums = raw.match(/\d+(\.\d+)?/g)?.map((n) => parseFloat(n)) || [];
-    if (nums.length === 0) return 500000;
-    const largest = Math.max(...nums);
-    return /l|lakh/i.test(raw) ? largest * 100000 : largest < 100 ? largest * 100000 : largest;
+    const raw = String(budgetRange || '').replace(/,/g, '');
+    const tokens = Array.from(raw.matchAll(/(\d+(?:\.\d+)?)\s*(l|lac|lakh|lakhs)?/gi));
+    if (tokens.length === 0) return 500000;
+    const values = tokens
+      .map((m) => {
+        const num = parseFloat(m[1]);
+        if (Number.isNaN(num)) return 0;
+        return m[2] || num < 1000 ? num * 100000 : num;
+      })
+      .filter((v) => v > 0);
+    return values.length > 0 ? Math.max(...values) : 500000;
   }
 
   private async getScoringWeights(): Promise<Record<string, number>> {
@@ -1257,6 +1263,12 @@ export class LeadsService implements OnModuleInit {
     }
     if (body.parentRequirements !== undefined || body.parent_requirements !== undefined) {
       updateData.parentRequirements = body.parent_requirements ?? body.parentRequirements;
+    }
+    if (body.budgetMin !== undefined || body.budget_min !== undefined) {
+      const rawMin = Number(body.budget_min ?? body.budgetMin);
+      if (Number.isFinite(rawMin) && rawMin >= 0) {
+        updateData.budgetMin = rawMin;
+      }
     }
     if (body.budgetMax !== undefined || body.budget_max !== undefined) {
       const rawBudget = Number(body.budget_max ?? body.budgetMax);

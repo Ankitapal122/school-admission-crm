@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import CrmIcon from '../../components/CrmIcon';
+import BudgetDropdown from '../../components/BudgetDropdown';
 import CallRecordingsDrawer from '../../components/CallRecordingsDrawer';
 import { apiCall, downloadApiFile } from '../../lib/api';
 import { useAuthStore } from '../../stores/authStore';
@@ -8,7 +9,7 @@ import KanbanBoard from '../kanban/KanbanBoard';
 import LeadReportModal from '../leads/LeadReportModal';
 import EditLeadModal from '../leads/EditLeadModal';
 import { ALL_INDIA_STATES, CITY_TO_STATE_MAP } from '../../lib/indiaLocations';
-import { formatFeeWithRupee, useLeadFormOptions } from '../../lib/formOptionsStore';
+import { formatFeeWithRupee, parseCustomBudgetInput, useLeadFormOptions } from '../../lib/formOptionsStore';
 
 export function LeadsView({
   leads = [],
@@ -133,6 +134,9 @@ export function LeadsView({
   const [callFbGenuine, setCallFbGenuine] = useState(true);
   const leadFormOpts = useLeadFormOptions();
   const [callFbBudget, setCallFbBudget] = useState('');
+  const [callFbBudgetLabel, setCallFbBudgetLabel] = useState('');
+  const [callFbBudgetMinLakhs, setCallFbBudgetMinLakhs] = useState('');
+  const [callFbBudgetMaxLakhs, setCallFbBudgetMaxLakhs] = useState('');
   const [callFbBudgetSelect, setCallFbBudgetSelect] = useState('');
   const [callFbBoard, setCallFbBoard] = useState('');
   const [callFbStates, setCallFbStates] = useState<string[]>([]);
@@ -306,11 +310,21 @@ export function LeadsView({
   const parseFeeRangeToBudgetMax = (label: string): number | undefined => {
     const str = String(label || '').trim();
     if (!str) return undefined;
-    const nums = str.match(/\d+(?:\.\d+)?/g)?.map(Number).filter((n) => !Number.isNaN(n)) || [];
-    if (nums.length === 0) return undefined;
-    const maxNum = Math.max(...nums);
-    if (/above/i.test(str)) return Math.round((maxNum + 4) * 100000);
-    return Math.round(maxNum * 100000);
+    const clean = str.replace(/,/g, '');
+    const tokens = Array.from(clean.matchAll(/(\d+(?:\.\d+)?)\s*(l|lac|lakh|lakhs)?/gi));
+    if (tokens.length === 0) return undefined;
+    const values = tokens
+      .map((m) => {
+        const num = parseFloat(m[1]);
+        if (Number.isNaN(num)) return 0;
+        const hasLakhUnit = Boolean(m[2]);
+        return hasLakhUnit || num < 1000 ? Math.round(num * 100000) : Math.round(num);
+      })
+      .filter((v) => v > 0);
+    if (values.length === 0) return undefined;
+    const maxVal = Math.max(...values);
+    if (/above/i.test(str)) return maxVal + 400000;
+    return maxVal;
   };
 
   const mapBudgetNumToFormState = (numVal: any) => {
@@ -401,14 +415,24 @@ export function LeadsView({
         : isMoveToFollowUp
           ? new Date().toISOString()
           : undefined;
-      const resolvedBudgetMax =
-        callFbBudgetSelect === '__MANUAL__'
-          ? callFbBudget
-            ? Number(callFbBudget)
-            : undefined
-          : callFbBudgetSelect
-            ? parseFeeRangeToBudgetMax(callFbBudgetSelect)
-            : undefined;
+      let resolvedBudgetMin: number | undefined = undefined;
+      let resolvedBudgetMax: number | undefined = undefined;
+      let resolvedAnnualBudget: string | undefined = undefined;
+      if (callFbBudgetSelect === '__MANUAL__') {
+        const parsed = parseCustomBudgetInput(callFbBudgetMinLakhs, callFbBudgetMaxLakhs);
+        if (parsed.valid) {
+          resolvedBudgetMin = parsed.budgetMin;
+          resolvedBudgetMax = parsed.budgetMax;
+          resolvedAnnualBudget = parsed.label;
+        } else if (callFbBudget) {
+          resolvedBudgetMax = Number(callFbBudget);
+        }
+      } else if (callFbBudgetSelect) {
+        resolvedBudgetMax = parseFeeRangeToBudgetMax(callFbBudgetSelect);
+        resolvedAnnualBudget = formatFeeWithRupee(callFbBudgetSelect);
+        const mRange = callFbBudgetSelect.match(/(\d+(?:\.\d+)?)\s*(?:l|lac|lakh|lakhs)?\s*[–-]\s*₹?\s*(\d+(?:\.\d+)?)/i);
+        if (mRange) resolvedBudgetMin = Math.round(parseFloat(mRange[1]) * 100000);
+      }
       const statesJoined = callFbStates.join(', ');
       const citiesJoined = callFbCities.join(', ');
       const resolvedPreferredLocation =
@@ -420,7 +444,9 @@ export function LeadsView({
         outcome: callFbOutcome,
         duration_seconds: callFbDurationSec,
         isGenuine: isCallLaterOutcomeSelected ? false : callFbGenuine,
+        budgetMin: resolvedBudgetMin,
         budgetMax: resolvedBudgetMax,
+        annualBudget: resolvedAnnualBudget,
         preferredBoard: callFbBoard || undefined,
         preferredLocation: resolvedPreferredLocation,
         city: citiesJoined || undefined,
@@ -454,6 +480,9 @@ export function LeadsView({
       setCallFbDurationSec(0);
       setCallFbNotes('');
       setCallFbBudget('');
+      setCallFbBudgetLabel('');
+      setCallFbBudgetMinLakhs('');
+      setCallFbBudgetMaxLakhs('');
       setCallFbBudgetSelect('');
       setCallFbBoard('');
       setCallFbStates([]);
@@ -4389,33 +4418,31 @@ export function LeadsView({
 
                 <div className="form-group" style={{ margin: 0 }}>
                   <label className="form-label">Updated Budget (₹ Annual — Optional)</label>
-                  <select
-                    className="form-control"
+                  <BudgetDropdown
+                    options={leadFormOpts.feeRanges}
                     value={callFbBudgetSelect}
-                    onChange={(e) => {
-                      const val = e.target.value;
+                    customValue="__MANUAL__"
+                    customLabel={callFbBudgetLabel}
+                    customMin={callFbBudgetMinLakhs}
+                    customMax={callFbBudgetMaxLakhs}
+                    allowEmpty
+                    formatOptions
+                    onChange={(val) => {
                       setCallFbBudgetSelect(val);
-                      if (val !== '__MANUAL__') setCallFbBudget('');
+                      if (val !== '__MANUAL__') {
+                        setCallFbBudget('');
+                        setCallFbBudgetLabel('');
+                        setCallFbBudgetMinLakhs('');
+                        setCallFbBudgetMaxLakhs('');
+                      }
                     }}
-                  >
-                    <option value="">-- Select Annual Fee Budget --</option>
-                    {leadFormOpts.feeRanges.map((range) => (
-                      <option key={range} value={range}>
-                        {formatFeeWithRupee(range)}
-                      </option>
-                    ))}
-                    <option value="__MANUAL__">Manual (Enter Custom Amount)</option>
-                  </select>
-                  {callFbBudgetSelect === '__MANUAL__' && (
-                    <input
-                      type="number"
-                      className="form-control"
-                      style={{ marginTop: '7px' }}
-                      placeholder="Enter custom annual budget in ₹ (e.g. 450000)"
-                      value={callFbBudget}
-                      onChange={(e) => setCallFbBudget(e.target.value)}
-                    />
-                  )}
+                    onApplyCustom={({ label, budgetMin: lo, budgetMax: hi }) => {
+                      setCallFbBudgetSelect('__MANUAL__');
+                      setCallFbBudgetLabel(label);
+                      setCallFbBudgetMinLakhs(String(lo));
+                      setCallFbBudgetMaxLakhs(String(hi));
+                    }}
+                  />
                 </div>
 
                 <div className="form-group" style={{ margin: 0 }}>
@@ -8556,19 +8583,15 @@ const LEAD_STATES = [
   'Other / NRI',
 ];
 const LEAD_BUDGETS = [
-  { value: 'Under ₹1L', label: 'Under ₹1L', min: 50000, max: 100000 },
-  { value: '₹1L – ₹2L', label: '₹1L – ₹2L', min: 100000, max: 200000 },
-  { value: '₹2L – ₹3L', label: '₹2L – ₹3L', min: 200000, max: 300000 },
-  { value: '₹3L – ₹4L', label: '₹3L – ₹4L', min: 300000, max: 400000 },
-  { value: '₹4L – ₹5L', label: '₹4L – ₹5L', min: 400000, max: 500000 },
-  { value: '₹5L – ₹6L', label: '₹5L – ₹6L', min: 500000, max: 600000 },
-  { value: '₹6L – ₹7L', label: '₹6L – ₹7L', min: 600000, max: 700000 },
-  { value: '₹7L – ₹8L', label: '₹7L – ₹8L', min: 700000, max: 800000 },
-  { value: '₹8L – ₹10L', label: '₹8L – ₹10L', min: 800000, max: 1000000 },
-  { value: '₹10L – ₹12L', label: '₹10L – ₹12L', min: 1000000, max: 1200000 },
-  { value: '₹12L – ₹15L', label: '₹12L – ₹15L', min: 1200000, max: 1500000 },
-  { value: '₹15L – ₹20L', label: '₹15L – ₹20L', min: 1500000, max: 2000000 },
-  { value: 'Above ₹20L', label: 'Above ₹20L', min: 2000000, max: 3000000 },
+  { value: '₹50,000 – ₹1L', label: '₹50,000 – ₹1L', min: 50000, max: 100000 },
+  ...Array.from({ length: 40 }, (_, i) => {
+    const start = 1 + i * 0.5;
+    const end = start + 0.5;
+    const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+    const lbl = `₹${fmt(start)}L – ₹${fmt(end)}L`;
+    return { value: lbl, label: lbl, min: Math.round(start * 100000), max: Math.round(end * 100000) };
+  }),
+  { value: 'Above ₹21L', label: 'Above ₹21L', min: 2100000, max: 3000000 },
 ];
 const LEAD_SOURCES = [
   'Call', 'WhatsApp', 'Website', 'Referral', 'Ad', 'Walk-in',
@@ -8611,6 +8634,8 @@ export function CreateLeadModal({
     state: 'Uttarakhand',
     budget: '₹3L – ₹4L',
     customBudget: '',
+    customBudgetMin: '',
+    customBudgetMax: '',
     studentGender: 'male',
     schoolGenderPref: 'co_ed',
     prevClassPct: '',
@@ -8909,6 +8934,8 @@ export function CreateLeadModal({
       customAcademicYear: '',
       budget: masterOpts.feeRanges[3] || masterOpts.feeRanges[0] || '₹3L – ₹4L',
       customBudget: '',
+      customBudgetMin: '',
+      customBudgetMax: '',
     }));
     setSelectedStates([]);
     setStateSearch('');
@@ -8963,7 +8990,19 @@ export function CreateLeadModal({
       return;
     }
 
-    const rawBudgetString = (f.budget === 'custom' ? f.customBudget : f.budget || '').trim();
+    let rawBudgetString = (f.budget === 'custom' ? f.customBudget : f.budget || '').trim();
+    let customParsedBudget: ReturnType<typeof parseCustomBudgetInput> | null = null;
+    if (f.budget === 'custom') {
+      const parsed = parseCustomBudgetInput(f.customBudgetMin, f.customBudgetMax);
+      if (parsed.valid) {
+        customParsedBudget = parsed;
+        rawBudgetString = parsed.label;
+      }
+      if (!rawBudgetString) {
+        onShowToast('Please enter Min or Max custom budget (e.g. 2.4 or 240000 to 5).', 'warning');
+        return;
+      }
+    }
     const resolvedAcademicYear =
       f.academicYear === 'custom'
         ? f.customAcademicYear.trim() || '2026-27'
@@ -8971,7 +9010,10 @@ export function CreateLeadModal({
     const matchedPreset = LEAD_BUDGETS.find((b) => b.value === rawBudgetString || b.label === rawBudgetString);
     let budgetMin = 200000;
     let budgetMax = 300000;
-    if (matchedPreset && matchedPreset.value !== 'custom') {
+    if (customParsedBudget && customParsedBudget.valid) {
+      budgetMin = customParsedBudget.budgetMin;
+      budgetMax = customParsedBudget.budgetMax;
+    } else if (matchedPreset && matchedPreset.value !== 'custom') {
       budgetMin = matchedPreset.min;
       budgetMax = matchedPreset.max;
     } else if (rawBudgetString) {
@@ -9899,37 +9941,32 @@ export function CreateLeadModal({
               </div>
               <div className="form-group">
                 <label className="form-label">Annual Fees / Budget (₹) *</label>
-                <select
-                  className="form-control"
+                <BudgetDropdown
+                  options={masterOpts.feeRanges}
                   value={f.budget}
-                  onChange={(e) => {
-                    const val = e.target.value;
+                  customValue="custom"
+                  customLabel={f.customBudget}
+                  customMin={f.customBudgetMin}
+                  customMax={f.customBudgetMax}
+                  onChange={(val) => {
                     setF((prev) => ({
                       ...prev,
                       budget: val,
                       customBudget: val === 'custom' ? prev.customBudget : '',
+                      customBudgetMin: val === 'custom' ? prev.customBudgetMin : '',
+                      customBudgetMax: val === 'custom' ? prev.customBudgetMax : '',
                     }));
                   }}
-                  required
-                >
-                  {masterOpts.feeRanges.map((fr) => (
-                    <option key={fr} value={fr}>
-                      {fr}
-                    </option>
-                  ))}
-                  <option value="custom">+ Manual Entry (Custom Fees)</option>
-                </select>
-                {f.budget === 'custom' && (
-                  <input
-                    type="text"
-                    className="form-control"
-                    required
-                    style={{ marginTop: '6px' }}
-                    placeholder="Enter fees manually (e.g. 5.5 Lakh, 4L - 6L, or 450000)"
-                    value={f.customBudget}
-                    onChange={set('customBudget')}
-                  />
-                )}
+                  onApplyCustom={({ label, budgetMin: lo, budgetMax: hi }) => {
+                    setF((prev) => ({
+                      ...prev,
+                      budget: 'custom',
+                      customBudget: label,
+                      customBudgetMin: String(lo),
+                      customBudgetMax: String(hi),
+                    }));
+                  }}
+                />
               </div>
               <div className="form-group">
                 <label className="form-label">Student Gender</label>

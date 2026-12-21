@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import CrmIcon from '../../components/CrmIcon';
+import BudgetDropdown from '../../components/BudgetDropdown';
 import { apiCall } from '../../lib/api';
+import { DEFAULT_FEE_RANGES, parseCustomBudgetInput } from '../../lib/formOptionsStore';
 
 interface EditLeadModalProps {
   lead: any;
@@ -13,35 +15,18 @@ interface EditLeadModalProps {
 }
 
 const BOARD_OPTIONS = ['CBSE', 'ICSE', 'IB', 'Cambridge / IGCSE', 'State Board'];
-const BUDGET_OPTIONS = [
-  'Under ₹1L',
-  '₹1L – ₹2L',
-  '₹2L – ₹3L',
-  '₹3L – ₹4L',
-  '₹4L – ₹5L',
-  '₹5L – ₹6L',
-  '₹6L – ₹7L',
-  '₹7L – ₹8L',
-  '₹8L – ₹10L',
-  '₹10L – ₹12L',
-  '₹12L – ₹15L',
-  '₹15L – ₹20L',
-  'Above ₹20L',
-];
+const BUDGET_OPTIONS = DEFAULT_FEE_RANGES;
 const BUDGET_MAP: Record<string, number> = {
-  'Under ₹1L': 100000,
-  '₹1L – ₹2L': 200000,
-  '₹2L – ₹3L': 300000,
-  '₹3L – ₹4L': 400000,
-  '₹4L – ₹5L': 500000,
-  '₹5L – ₹6L': 600000,
-  '₹6L – ₹7L': 700000,
-  '₹7L – ₹8L': 800000,
-  '₹8L – ₹10L': 1000000,
-  '₹10L – ₹12L': 1200000,
-  '₹12L – ₹15L': 1500000,
-  '₹15L – ₹20L': 2000000,
-  'Above ₹20L': 2500000,
+  '₹50,000 – ₹1L': 100000,
+  ...Object.fromEntries(
+    Array.from({ length: 40 }, (_, i) => {
+      const start = 1 + i * 0.5;
+      const end = start + 0.5;
+      const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+      return [`₹${fmt(start)}L – ₹${fmt(end)}L`, Math.round(end * 100000)];
+    }),
+  ),
+  'Above ₹21L': 2500000,
 };
 const CLASS_OPTIONS = [
   'Nursery', 'LKG', 'UKG',
@@ -111,9 +96,50 @@ export default function EditLeadModal({
     return parts.length > 0 ? parts : ['CBSE'];
   });
   const [boardingPreference, setBoardingPreference] = useState(lead.boardingPreference || 'boarding');
+  const initialAnnualBudget =
+    lead.annualBudget || (lead.budgetMax ? `₹${(lead.budgetMax / 100000).toFixed(1)} Lakhs` : '₹3L – ₹4L');
+  const isInitialPresetBudget = BUDGET_OPTIONS.includes(initialAnnualBudget);
+  const parseInitialLakhsRange = (rawStr: string, minVal?: any, maxVal?: any): { min: string; max: string } => {
+    const clean = String(rawStr || '').replace(/,/g, '');
+    const mRange = clean.match(/(\d+(?:\.\d+)?)\s*(?:l|lac|lakh|lakhs)?\s*(?:-|to|–|—)\s*₹?\s*(\d+(?:\.\d+)?)/i);
+    if (mRange) {
+      const n1 = parseFloat(mRange[1]);
+      const n2 = parseFloat(mRange[2]);
+      return {
+        min: String(n1 >= 1000 ? Number((n1 / 100000).toFixed(2)) : n1),
+        max: String(n2 >= 1000 ? Number((n2 / 100000).toFixed(2)) : n2),
+      };
+    }
+    const minNum = Number(minVal);
+    const maxNum = Number(maxVal);
+    if (Number.isFinite(minNum) && minNum > 0 && Number.isFinite(maxNum) && maxNum > 0 && minNum !== maxNum) {
+      return {
+        min: String(Number((minNum / 100000).toFixed(2))),
+        max: String(Number((maxNum / 100000).toFixed(2))),
+      };
+    }
+    const single = clean.match(/(\d+(?:\.\d+)?)/);
+    if (single) {
+      const n = parseFloat(single[1]);
+      const l = n >= 1000 ? Number((n / 100000).toFixed(2)) : n;
+      return { min: '', max: String(l) };
+    }
+    return { min: '', max: '' };
+  };
+  const initCustomRange = parseInitialLakhsRange(initialAnnualBudget, lead.budgetMin, lead.budgetMax);
   const [annualBudget, setAnnualBudget] = useState(
-    lead.annualBudget || (lead.budgetMax ? `₹${(lead.budgetMax / 100000).toFixed(1)} Lakhs` : '₹3L – ₹4L')
+    isInitialPresetBudget ? initialAnnualBudget : '__CUSTOM__'
   );
+  const [customBudgetLabel, setCustomBudgetLabel] = useState(
+    isInitialPresetBudget ? '' : initialAnnualBudget
+  );
+  const [customBudgetMinLakhs, setCustomBudgetMinLakhs] = useState(
+    isInitialPresetBudget ? '' : (lead.budgetMin ? String(lead.budgetMin) : initCustomRange.min)
+  );
+  const [customBudgetMaxLakhs, setCustomBudgetMaxLakhs] = useState(
+    isInitialPresetBudget ? '' : (lead.budgetMax ? String(lead.budgetMax) : initCustomRange.max)
+  );
+  const [budgetMin, setBudgetMin] = useState(Number(lead.budgetMin || 0));
   const [budgetMax, setBudgetMax] = useState(Number(lead.budgetMax || 500000));
   const [studentGender, setStudentGender] = useState(lead.studentGender || 'male');
   const [schoolGenderPref, setSchoolGenderPref] = useState(lead.remarksJson?.schoolGenderPref || 'co_ed');
@@ -239,6 +265,21 @@ export default function EditLeadModal({
 
     setSaving(true);
     try {
+      let finalAnnualBudget = annualBudget;
+      let finalBudgetMin = Number(budgetMin) || 0;
+      let finalBudgetMax = Number(budgetMax) || 500000;
+      if (annualBudget === '__CUSTOM__') {
+        const parsed = parseCustomBudgetInput(customBudgetMinLakhs, customBudgetMaxLakhs);
+        if (!parsed.valid) {
+          onShowToast('Please enter Min or Max custom budget (e.g. 2.4 or 240000 to 5).', 'warning');
+          setSaving(false);
+          return;
+        }
+        finalAnnualBudget = parsed.label;
+        finalBudgetMin = parsed.budgetMin;
+        finalBudgetMax = parsed.budgetMax;
+      }
+
       const res = await apiCall(`/leads/${lead.id}`, 'PUT', {
         version: lead.version ?? 1,
         studentName: studentName.trim(),
@@ -258,8 +299,9 @@ export default function EditLeadModal({
         preferredLocation: preferredLocation.trim(),
         preferredBoard,
         boardingPreference,
-        annualBudget,
-        budgetMax: Number(budgetMax) || 500000,
+        annualBudget: finalAnnualBudget,
+        budgetMin: finalBudgetMin || undefined,
+        budgetMax: finalBudgetMax,
         studentGender,
         previousClassPercentage: previousClassPercentage.trim() || null,
         leadSource,
@@ -783,22 +825,35 @@ export default function EditLeadModal({
 
             <div className="crm-horizontal-form-row">
               <label className="crm-horizontal-form-label">Annual Fees / Budget (₹) <span style={{ color: '#DC2626' }}>*</span></label>
-              <select
-                className="form-control"
-                value={annualBudget}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setAnnualBudget(val);
-                  if (BUDGET_MAP[val]) setBudgetMax(BUDGET_MAP[val]);
-                }}
-              >
-                {BUDGET_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>{opt}</option>
-                ))}
-                {!BUDGET_OPTIONS.includes(annualBudget) && (
-                  <option value={annualBudget}>{annualBudget}</option>
-                )}
-              </select>
+              <div>
+                <BudgetDropdown
+                  options={BUDGET_OPTIONS}
+                  value={annualBudget}
+                  customValue="__CUSTOM__"
+                  customLabel={customBudgetLabel}
+                  customMin={customBudgetMinLakhs}
+                  customMax={customBudgetMaxLakhs}
+                  onChange={(val) => {
+                    setAnnualBudget(val);
+                    if (val !== '__CUSTOM__' && BUDGET_MAP[val]) {
+                      setCustomBudgetLabel('');
+                      setCustomBudgetMinLakhs('');
+                      setCustomBudgetMaxLakhs('');
+                      setBudgetMax(BUDGET_MAP[val]);
+                      const mRange = val.match(/(\d+(?:\.\d+)?)\s*L\s*[–-]\s*₹?(\d+(?:\.\d+)?)\s*L/i);
+                      setBudgetMin(mRange ? Math.round(parseFloat(mRange[1]) * 100000) : 0);
+                    }
+                  }}
+                  onApplyCustom={({ label, budgetMin: lo, budgetMax: hi }) => {
+                    setAnnualBudget('__CUSTOM__');
+                    setCustomBudgetLabel(label);
+                    setCustomBudgetMinLakhs(String(lo));
+                    setCustomBudgetMaxLakhs(String(hi));
+                    setBudgetMin(lo);
+                    setBudgetMax(hi);
+                  }}
+                />
+              </div>
             </div>
 
             <div className="crm-horizontal-form-row">

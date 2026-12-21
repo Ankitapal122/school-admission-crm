@@ -22,6 +22,64 @@ export interface LeadFormMasterOptions {
   genderPrefs: string[];
 }
 
+export const DEFAULT_FEE_RANGES: string[] = [
+  '₹50,000 – ₹1L',
+  ...Array.from({ length: 40 }, (_, i) => {
+    const start = 1 + i * 0.5;
+    const end = start + 0.5;
+    const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+    return `₹${fmt(start)}L – ₹${fmt(end)}L`;
+  }),
+  'Above ₹21L',
+];
+
+/**
+ * Smart custom budget parser:
+ * - Accepts Lakhs with any decimal (e.g. 2.4, 2.45, 5, 6)
+ * - Accepts exact Rupees (e.g. 50000, 240000, 500000)
+ * - Even allows mixing them (e.g. Min: 240000, Max: 5 -> ₹2.4L – ₹5L)
+ */
+export function parseCustomBudgetInput(
+  minRaw: string,
+  maxRaw: string,
+): {
+  valid: boolean;
+  budgetMin: number;
+  budgetMax: number;
+  label: string;
+  rupeePreview: string;
+} {
+  const toRupees = (raw: string): number | null => {
+    const clean = String(raw || '').replace(/,/g, '').trim();
+    if (!clean) return null;
+    const n = parseFloat(clean);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return n >= 1000 ? Math.round(n) : Math.round(n * 100000);
+  };
+  const fmtLakhShort = (rupees: number): string => {
+    if (rupees < 100000) return `₹${rupees.toLocaleString('en-IN')}`;
+    const lakhs = rupees / 100000;
+    const formatted = Number.isInteger(lakhs)
+      ? String(lakhs)
+      : String(Number(lakhs.toFixed(2)));
+    return `₹${formatted}L`;
+  };
+
+  const r1 = toRupees(minRaw);
+  const r2 = toRupees(maxRaw);
+  if (r1 === null && r2 === null) {
+    return { valid: false, budgetMin: 0, budgetMax: 0, label: '', rupeePreview: '' };
+  }
+  const lo = r1 !== null && r2 !== null ? Math.min(r1, r2) : (r1 ?? r2!);
+  const hi = r1 !== null && r2 !== null ? Math.max(r1, r2) : (r2 ?? r1!);
+  const isRange = r1 !== null && r2 !== null && lo !== hi;
+  const label = isRange ? `${fmtLakhShort(lo)} – ${fmtLakhShort(hi)}` : fmtLakhShort(hi);
+  const rupeePreview = isRange
+    ? `₹${lo.toLocaleString('en-IN')} – ₹${hi.toLocaleString('en-IN')}`
+    : `₹${hi.toLocaleString('en-IN')}`;
+  return { valid: true, budgetMin: lo, budgetMax: hi, label, rupeePreview };
+}
+
 export const DEFAULT_LEAD_FORM_OPTIONS: LeadFormMasterOptions = {
   academicYears: ['2025-26', '2026-27', '2027-28', '2028-29'],
   classes: [
@@ -30,30 +88,7 @@ export const DEFAULT_LEAD_FORM_OPTIONS: LeadFormMasterOptions = {
     'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12',
   ],
   boards: ['CBSE', 'ICSE', 'IB', 'IGCSE', 'State Board'],
-  feeRanges: [
-    'Under ₹1L',
-    '₹1L – ₹2L',
-    '₹2L – ₹3L',
-    '₹3L – ₹4L',
-    '₹4L – ₹5L',
-    '₹5L – ₹6L',
-    '₹6L – ₹7L',
-    '₹7L – ₹8L',
-    '₹8L – ₹9L',
-    '₹9L – ₹10L',
-    '₹10L – ₹11L',
-    '₹11L – ₹12L',
-    '₹12L – ₹13L',
-    '₹13L – ₹14L',
-    '₹14L – ₹15L',
-    '₹15L – ₹16L',
-    '₹16L – ₹17L',
-    '₹17L – ₹18L',
-    '₹18L – ₹19L',
-    '₹19L – ₹20L',
-    '₹20L – ₹21L',
-    'Above ₹21L',
-  ],
+  feeRanges: DEFAULT_FEE_RANGES,
   schoolTypes: ['Boarding', 'Day-Boarding', 'Day School'],
   leadSources: ['Call', 'WhatsApp', 'Website', 'Referral', 'Ad', 'Walk-in'],
   contactTimes: ['Morning', 'Afternoon', 'Evening', 'Anytime'],
@@ -62,6 +97,44 @@ export const DEFAULT_LEAD_FORM_OPTIONS: LeadFormMasterOptions = {
 
 const STORAGE_KEY = 'crm_lead_form_master_options_v1';
 const EVENT_NAME = 'crm-form-options-updated';
+
+export function sortFeeRangesAscending(ranges: string[]): string[] {
+  const parseSortKey = (label: string) => {
+    const clean = String(label || '').replace(/,/g, '').trim();
+    const low = clean.toLowerCase();
+    const tokens = Array.from(clean.matchAll(/(\d+(?:\.\d+)?)\s*(l|lac|lakh|lakhs)?/gi));
+    const values = tokens
+      .map((m) => {
+        const num = parseFloat(m[1]);
+        if (Number.isNaN(num)) return null;
+        if (num === 0) return 0;
+        return m[2] || num < 1000 ? Math.round(num * 100000) : Math.round(num);
+      })
+      .filter((v): v is number => v !== null);
+
+    if (values.length === 0) {
+      return { isOpenEnded: 2, min: Number.MAX_SAFE_INTEGER, max: Number.MAX_SAFE_INTEGER };
+    }
+    if (/^(above|over|more\s+than)\b/i.test(low) || /\+$/.test(low)) {
+      return { isOpenEnded: 1, min: values[0], max: Number.MAX_SAFE_INTEGER };
+    }
+    if (/^(under|below|upto|up\s+to)\b/i.test(low)) {
+      return { isOpenEnded: 0, min: 0, max: values[0] };
+    }
+    if (values.length >= 2) {
+      return { isOpenEnded: 0, min: Math.min(values[0], values[1]), max: Math.max(values[0], values[1]) };
+    }
+    return { isOpenEnded: 0, min: values[0], max: values[0] };
+  };
+
+  return [...ranges].sort((a, b) => {
+    const ka = parseSortKey(a);
+    const kb = parseSortKey(b);
+    if (ka.isOpenEnded !== kb.isOpenEnded) return ka.isOpenEnded - kb.isOpenEnded;
+    if (ka.min !== kb.min) return ka.min - kb.min;
+    return ka.max - kb.max;
+  });
+}
 
 function mergeWithDefaults(raw: any): LeadFormMasterOptions {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_LEAD_FORM_OPTIONS };
@@ -80,11 +153,42 @@ function mergeWithDefaults(raw: any): LeadFormMasterOptions {
     }
     return out.length > 0 ? out : [...fallback];
   };
+  const normalizeFeeRanges = (val: any, fallback: string[]) => {
+    const cleaned = cleanArr(val, fallback);
+    const expanded: string[] = [];
+    const seen = new Set<string>();
+    const pushUnique = (label: string) => {
+      const k = label.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        expanded.push(label);
+      }
+    };
+    for (const item of cleaned) {
+      const low = item.toLowerCase().replace(/\s+/g, ' ');
+      if (low === 'under ₹1l' || low === 'under 1l') {
+        pushUnique('₹50,000 – ₹1L');
+        continue;
+      }
+      const wholeLakhMatch = item.match(/^₹?\s*(\d+)\s*l\s*[–-]\s*₹?\s*(\d+)\s*l$/i);
+      if (wholeLakhMatch) {
+        const n1 = parseInt(wholeLakhMatch[1], 10);
+        const n2 = parseInt(wholeLakhMatch[2], 10);
+        if (n2 === n1 + 1 && n1 >= 1 && n1 <= 20) {
+          pushUnique(`₹${n1}L – ₹${n1}.5L`);
+          pushUnique(`₹${n1}.5L – ₹${n2}L`);
+          continue;
+        }
+      }
+      pushUnique(item);
+    }
+    return sortFeeRangesAscending(expanded.length > 0 ? expanded : [...fallback]);
+  };
   return {
     academicYears: cleanArr(raw.academicYears, DEFAULT_LEAD_FORM_OPTIONS.academicYears),
     classes: cleanArr(raw.classes, DEFAULT_LEAD_FORM_OPTIONS.classes),
     boards: cleanArr(raw.boards, DEFAULT_LEAD_FORM_OPTIONS.boards),
-    feeRanges: cleanArr(raw.feeRanges, DEFAULT_LEAD_FORM_OPTIONS.feeRanges),
+    feeRanges: normalizeFeeRanges(raw.feeRanges, DEFAULT_LEAD_FORM_OPTIONS.feeRanges),
     schoolTypes: cleanArr(raw.schoolTypes, DEFAULT_LEAD_FORM_OPTIONS.schoolTypes),
     leadSources: cleanArr(raw.leadSources, DEFAULT_LEAD_FORM_OPTIONS.leadSources),
     contactTimes: cleanArr(raw.contactTimes, DEFAULT_LEAD_FORM_OPTIONS.contactTimes),

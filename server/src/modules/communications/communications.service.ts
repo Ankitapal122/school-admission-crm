@@ -889,12 +889,19 @@ export class CommunicationsService {
     const preferredBoard = String(
       body.preferredBoard || body.preferred_board || body.board || '',
     ).trim() || null;
+    const budgetMin =
+      body.budget_min !== undefined && body.budget_min !== null
+        ? Number(body.budget_min)
+        : body.budgetMin !== undefined && body.budgetMin !== null
+          ? Number(body.budgetMin)
+          : null;
     const budgetMax =
       body.budget_max !== undefined && body.budget_max !== null
         ? Number(body.budget_max)
         : body.budgetMax !== undefined && body.budgetMax !== null
           ? Number(body.budgetMax)
           : null;
+    const annualBudgetLabel = String(body.annualBudget || body.budget_range || '').trim() || null;
     const parentWhom = body.parentWhom || body.parent_whom || 'Father';
     const parentName = body.parentName || body.parent_name || lead.parentName || lead.fatherName || lead.motherName || 'Parent';
 
@@ -924,7 +931,15 @@ export class CommunicationsService {
         ...(preferredLocation ? { preferredLocation } : {}),
         ...(updatedCity ? { city: updatedCity.slice(0, 120) } : {}),
         ...(preferredBoard ? { preferredBoard } : {}),
-        ...(budgetMax ? { budgetMax, annualBudget: `₹${(budgetMax / 100000).toFixed(1)} Lakhs` } : {}),
+        ...(budgetMin !== null && Number.isFinite(budgetMin) ? { budgetMin } : {}),
+        ...(budgetMax
+          ? {
+              budgetMax,
+              annualBudget: annualBudgetLabel || `₹${(budgetMax / 100000).toFixed(1)} Lakhs`,
+            }
+          : annualBudgetLabel
+            ? { annualBudget: annualBudgetLabel }
+            : {}),
         ...(body.recording_consent ? { dpdpConsent: true, dpdpConsentAt: now } : {}),
         ...(nextFollowUpDate
           ? { nextFollowUpDate }
@@ -972,7 +987,9 @@ export class CommunicationsService {
     // - If a Manager sets a Next Follow-up / Parent Call Reminder, notify ONLY that particular Manager (never Admin or other Managers/Counsellors)
     // - Admin views scheduled vs completed/missed call records inside Student Dossier
     try {
-      const budgetDisplay = budgetMax ? `₹${(budgetMax / 100000).toFixed(1)}L` : lead.annualBudget || 'N/A';
+      const budgetDisplay =
+        annualBudgetLabel ||
+        (budgetMax ? `₹${(budgetMax / 100000).toFixed(1)}L` : lead.annualBudget || 'N/A');
       const actorCanonRole = normalizeCanonicalRole(actor.role);
       const isManagerFollowUpSave = actorCanonRole === 'SENIOR_MANAGER' && Boolean(nextFollowUpDate);
 
