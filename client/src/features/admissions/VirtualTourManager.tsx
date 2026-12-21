@@ -590,7 +590,9 @@ export function VirtualTourManager({
                       lineHeight: 1.45,
                     }}
                   >
-                    <strong>⚠️ Genuine Lead Check Required:</strong> This parent has viewed/tried{' '}
+                    <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <CrmIcon name="alert" size={13} color="#DC2626" /> Genuine Lead Check Required:
+                    </strong> This parent has viewed/tried{' '}
                     <strong>{distinctSchoolsArr.length} different schools</strong> ({distinctSchoolsArr.join(', ')}) without liking or finalizing any. Please verify if this lead is genuine!
                   </div>
                 )}

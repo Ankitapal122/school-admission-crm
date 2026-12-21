@@ -89,7 +89,7 @@ export class SchoolsController {
     );
   }
 
-  @Roles('SUPER_ADMIN')
+  @Roles('SUPER_ADMIN', 'SENIOR_MANAGER')
   @Put(':id')
   async updateSchool(@Param('id') id: string, @Body() body: any, @Req() req: any) {
     const school = await this.schoolsService.update(id, body, req.user);

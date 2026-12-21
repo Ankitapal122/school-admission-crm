@@ -2200,9 +2200,9 @@ export function LeadsView({
               </div>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                 {([
-                  { key: 'all', label: `All Visits (${scopedToursList.length})` },
-                  { key: 'missed', label: `⚠ Did Not Visit / Missed (${scopedToursList.filter((t: any) => isTourMissedNoShow(t)).length})` },
-                  { key: 'upcoming', label: `📅 Scheduled / Completed (${scopedToursList.filter((t: any) => !isTourMissedNoShow(t)).length})` },
+                  { key: 'all', icon: null, label: `All Visits (${scopedToursList.length})` },
+                  { key: 'missed', icon: 'alert' as const, label: `Did Not Visit / Missed (${scopedToursList.filter((t: any) => isTourMissedNoShow(t)).length})` },
+                  { key: 'upcoming', icon: 'calendar' as const, label: `Scheduled / Completed (${scopedToursList.filter((t: any) => !isTourMissedNoShow(t)).length})` },
                 ] as const).map((pill) => (
                   <button
                     key={pill.key}
@@ -2217,9 +2217,13 @@ export function LeadsView({
                       border: visitSubFilter === pill.key ? '1.5px solid #D97706' : '1px solid #E2E8F0',
                       background: visitSubFilter === pill.key ? '#FEF3C7' : '#FFFFFF',
                       color: visitSubFilter === pill.key ? '#92400E' : '#334155',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
                     }}
                   >
-                    {pill.label}
+                    {pill.icon && <CrmIcon name={pill.icon} size={13} />}
+                    <span>{pill.label}</span>
                   </button>
                 ))}
               </div>
@@ -2284,8 +2288,9 @@ export function LeadsView({
                             <div style={{ fontWeight: 700, color: '#1E293B', fontSize: '12.5px' }}>
                               {t.school?.name || t.schoolName || 'School'}
                             </div>
-                            <span style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>
-                              {t.tourType === 'VISIT_PHYSICAL' ? '🏫 Physical Campus Visit' : '💻 Online Zoom Tour'}
+                            <span style={{ fontSize: '11px', fontWeight: 600, color: '#475569', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                              <CrmIcon name={t.tourType === 'VISIT_PHYSICAL' ? 'school' : 'laptop'} size={12} />
+                              {t.tourType === 'VISIT_PHYSICAL' ? 'Physical Campus Visit' : 'Online Zoom Tour'}
                             </span>
                           </td>
                           <td style={{ whiteSpace: 'nowrap', fontSize: '12px', color: '#334155', fontWeight: 600 }}>
@@ -2302,16 +2307,16 @@ export function LeadsView({
                           </td>
                           <td style={{ whiteSpace: 'nowrap' }}>
                             {missed ? (
-                              <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800, background: '#FEE2E2', color: '#B91C1C', border: '1px solid #FECACA' }}>
-                                ⚠ Did Not Attend (Missed Visit)
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800, background: '#FEE2E2', color: '#B91C1C', border: '1px solid #FECACA' }}>
+                                <CrmIcon name="alert" size={11} color="#B91C1C" /> Did Not Attend (Missed Visit)
                               </span>
                             ) : isCompleted ? (
-                              <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800, background: '#DCFCE7', color: '#15803D', border: '1px solid #BBF7D0' }}>
-                                ✓ Visit Completed
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800, background: '#DCFCE7', color: '#15803D', border: '1px solid #BBF7D0' }}>
+                                <CrmIcon name="check-circle" size={11} color="#15803D" /> Visit Completed
                               </span>
                             ) : (
-                              <span style={{ display: 'inline-block', padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800, background: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE' }}>
-                                📅 {t.status || 'SCHEDULED'}
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '3px 9px', borderRadius: '999px', fontSize: '11px', fontWeight: 800, background: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE' }}>
+                                <CrmIcon name="calendar" size={11} color="#1D4ED8" /> {t.status || 'SCHEDULED'}
                               </span>
                             )}
                           </td>
@@ -2439,10 +2444,10 @@ export function LeadsView({
 
                   <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
                     {([
-                      { key: 'all', label: `All Fee Records (${enrichedFees.length})` },
-                      { key: 'full', label: `✓ Full Fees Paid (${fullPaidCount})` },
-                      { key: 'installment', label: `📊 Installment Plan (${installmentCount})` },
-                      { key: 'pending', label: `⏳ Balance Pending (${enrichedFees.filter((r) => r.balance > 0).length})` },
+                      { key: 'all', icon: null, label: `All Fee Records (${enrichedFees.length})` },
+                      { key: 'full', icon: 'check-circle' as const, label: `Full Fees Paid (${fullPaidCount})` },
+                      { key: 'installment', icon: 'bar-chart' as const, label: `Installment Plan (${installmentCount})` },
+                      { key: 'pending', icon: 'clock' as const, label: `Balance Pending (${enrichedFees.filter((r) => r.balance > 0).length})` },
                     ] as const).map((pill) => (
                       <button
                         key={pill.key}
@@ -2457,9 +2462,13 @@ export function LeadsView({
                           border: feeSubFilter === pill.key ? '1.5px solid #16A34A' : '1px solid #E2E8F0',
                           background: feeSubFilter === pill.key ? '#DCFCE7' : '#FFFFFF',
                           color: feeSubFilter === pill.key ? '#15803D' : '#334155',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
                         }}
                       >
-                        {pill.label}
+                        {pill.icon && <CrmIcon name={pill.icon} size={13} />}
+                        <span>{pill.label}</span>
                       </button>
                     ))}
                   </div>
@@ -2518,8 +2527,8 @@ export function LeadsView({
                                     {isFullPaid
                                       ? '✓ Full Payment Completed'
                                       : isInstallmentPlan
-                                        ? `📊 Installment Plan (${paidInsts.length}/${insts.length} Paid)`
-                                        : '⏳ Payment Pending / Partial'}
+                                        ? `Installment Plan (${paidInsts.length}/${insts.length} Paid)`
+                                        : 'Payment Pending / Partial'}
                                   </span>
                                 </td>
                                 <td style={{ minWidth: '300px', verticalAlign: 'top' }}>
@@ -3139,7 +3148,9 @@ export function LeadsView({
                             }}
                             title={l.scoreBreakdown?.invalid_reason || 'No schools available in requested location'}
                           >
-                            ⚠️ Invalid Lead (No Schools in Location)
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                              <CrmIcon name="alert" size={11} color="#DC2626" /> Invalid Lead (No Schools in Location)
+                            </span>
                           </div>
                         )}
                         {l.verificationStatus === 'RETURNED' && (
@@ -5054,7 +5065,7 @@ function LeadDetailModal({
         durationSeconds: dossierCallOutcome.toLowerCase().includes('connected') ? 180 : 0,
       });
       await apiCall(`/leads/${lead.id}/remarks`, 'POST', {
-        content: `📞 Call Logged (${dossierCallOutcome}): ${dossierCallNotes.trim() || 'No additional notes'}`,
+        content: `Call Logged (${dossierCallOutcome}): ${dossierCallNotes.trim() || 'No additional notes'}`,
       }).catch(() => {});
       onShowToast('Call feedback saved to Dossier!', 'success');
       setDossierCallNotes('');
@@ -6800,7 +6811,9 @@ function LeadDetailModal({
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <strong style={{ fontSize: '13px', color: '#166534' }}>
-                        📞 Post-Call Feedback (Phone / Desktop Call)
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <CrmIcon name="phone" size={14} /> Post-Call Feedback (Phone / Desktop Call)
+                      </span>
                       </strong>
                       <button type="button" className="btn btn-sm btn-outline" onClick={() => setShowDossierCallForm(false)}>
                         Close
@@ -7371,7 +7384,9 @@ function LeadDetailModal({
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '10px' }}>
                   <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden', background: '#FFFFFF' }}>
                     <div style={{ background: '#F8FAFC', padding: '9px 12px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <strong style={{ fontSize: '12px', color: '#0F172A' }}>📞 Call &amp; Feedback Log ({detailCallLogs.length})</strong>
+                      <strong style={{ fontSize: '12px', color: '#0F172A', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                        <CrmIcon name="phone" size={13} color="#2563EB" /> Call &amp; Feedback Log ({detailCallLogs.length})
+                      </strong>
                       <button type="button" className="btn btn-sm btn-outline" style={{ fontSize: '10.5px', padding: '2px 7px' }} onClick={() => setShowDossierCallForm(true)}>
                         + Log Call
                       </button>
@@ -7400,7 +7415,9 @@ function LeadDetailModal({
 
                   <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden', background: '#FFFFFF' }}>
                     <div style={{ background: '#F8FAFC', padding: '9px 12px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <strong style={{ fontSize: '12px', color: '#0F172A' }}>💬 Schools Sent on WhatsApp ({waSharedSchoolsList.length})</strong>
+                      <strong style={{ fontSize: '12px', color: '#0F172A', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                        <CrmIcon name="message-circle" size={13} color="#16A34A" /> Schools Sent on WhatsApp ({waSharedSchoolsList.length})
+                      </strong>
                       <span style={{ fontSize: '10.5px', color: '#15803D', fontWeight: 700 }}>{outboundWaLogs.length} WA Sent</span>
                     </div>
                     <div style={{ padding: '10px 12px', maxHeight: '190px', overflowY: 'auto' }}>
@@ -7482,8 +7499,16 @@ function LeadDetailModal({
                             </div>
                             <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '3px' }}>
                               Scheduled: <strong>{fmtDateTime(t.scheduledAt)}</strong>
-                              {t.proceedAdmission === true && <span style={{ marginLeft: '8px', color: '#15803D', fontWeight: 700 }}>• ✅ Liked School &amp; Proceeded to Admission</span>}
-                              {t.proceedAdmission === false && <span style={{ marginLeft: '8px', color: '#DC2626', fontWeight: 700 }}>• ❌ Did Not Like School (Moved to Next School)</span>}
+                              {t.proceedAdmission === true && (
+                                <span style={{ marginLeft: '8px', color: '#15803D', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                  • <CrmIcon name="check-circle" size={12} color="#15803D" /> Liked School &amp; Proceeded to Admission
+                                </span>
+                              )}
+                              {t.proceedAdmission === false && (
+                                <span style={{ marginLeft: '8px', color: '#DC2626', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                  • <CrmIcon name="x-circle" size={12} color="#DC2626" /> Did Not Like School (Moved to Next School)
+                                </span>
+                              )}
                             </div>
                             {t.postTourFeedback && (
                               <div style={{ fontSize: '11.5px', color: '#475569', fontStyle: 'italic', marginTop: '3px' }}>

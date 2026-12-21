@@ -442,7 +442,7 @@ export default function StudentDetailView({
       if (reminderNote.trim()) {
         await Promise.allSettled([
           apiCall(`/leads/${l.id}/remarks`, 'POST', {
-            note: `🔔 Reminder / Alternative School Note: ${reminderNote.trim()}`,
+            note: `Reminder / Alternative School Note: ${reminderNote.trim()}`,
           }),
           apiCall('/follow-ups', 'POST', {
             leadId: l.id,
@@ -906,10 +906,12 @@ export default function StudentDetailView({
                         color: '#991B1B',
                       }}
                     >
-                      <strong>⚠️ {item.invalidReason}</strong>
+                      <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                        <CrmIcon name="alert" size={13} color="#DC2626" /> {item.invalidReason}
+                      </strong>
                       {item.alternativeCities.length > 0 && (
-                        <div style={{ marginTop: '3px', color: '#1E3A8A', fontWeight: 600 }}>
-                          💡 Matching cities in budget:{' '}
+                        <div style={{ marginTop: '3px', color: '#1E3A8A', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                          <CrmIcon name="lightbulb" size={13} color="#1D4ED8" /> Matching cities in budget:{' '}
                           {item.alternativeCities
                             .slice(0, 5)
                             .map((ac) => `${ac.city} (${ac.schools.length})`)
@@ -1048,7 +1050,9 @@ export default function StudentDetailView({
                       </div>
                       {selectedLead.invalidReason && (
                         <div style={{ fontSize: '12.5px', color: '#991B1B', marginTop: '3px' }}>
-                          ⚠️ {selectedLead.invalidReason}
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                            <CrmIcon name="alert" size={13} color="#DC2626" /> {selectedLead.invalidReason}
+                          </span>
                         </div>
                       )}
                     </div>
@@ -1520,7 +1524,9 @@ export default function StudentDetailView({
                       }}
                     >
                       <div style={{ fontSize: '13px', fontWeight: 800, color: '#92400E', marginBottom: '8px' }}>
-                        🔔 Add Reminder / Alternative City School Note (Saves to Reminders &amp; Lead History)
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                          <CrmIcon name="bell" size={13} color="#92400E" /> Add Reminder / Alternative City School Note (Saves to Reminders &amp; Lead History)
+                        </span>
                       </div>
                       <div className="add-detail-grid">
                         <div className="form-group" style={{ gridColumn: '1 / -1', marginBottom: '8px' }}>

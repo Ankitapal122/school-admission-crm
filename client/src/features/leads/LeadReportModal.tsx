@@ -301,7 +301,7 @@ export default function LeadReportModal({
 
       // Log permanent remark in History Timeline so Admin & Manager track which school received parent details
       await apiCall(`/leads/${lead.id}/remarks`, 'POST', {
-        note: `🏫 Sent Parent & Student Details to School (${schoolName} • +91${cleanNum}) via WhatsApp${sentViaBot ? ' (Direct Bot)' : ' (WhatsApp Web)'}.`,
+        note: `Sent Parent & Student Details to School (${schoolName} • +91${cleanNum}) via WhatsApp${sentViaBot ? ' (Direct Bot)' : ' (WhatsApp Web)'}.`,
       }).catch(() => {});
 
       if (!sentViaBot) {
@@ -3353,7 +3353,9 @@ export default function LeadReportModal({
                         lineHeight: 1.45,
                       }}
                     >
-                      ⚠️ {invalidReason}
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                        <CrmIcon name="alert" size={13} color="#DC2626" /> {invalidReason}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -3854,9 +3856,15 @@ export default function LeadReportModal({
                   }}
                 >
                   {recordedCallSeconds >= 30 ? (
-                    <>✅ Valid Call Duration: {callDuration} (30s+ — Call Outcome unlocked)</>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      <CrmIcon name="check-circle" size={14} color="#16A34A" />
+                      Valid Call Duration: {callDuration} (30s+ — Call Outcome unlocked)
+                    </span>
                   ) : (
-                    <>⚠️ Call duration was only {callDuration}. Minimum 30 seconds talk time is required to select Call Outcome. Lead stays in Fresher Lead!</>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      <CrmIcon name="alert" size={14} color="#DC2626" />
+                      Call duration was only {callDuration}. Minimum 30 seconds talk time is required to select Call Outcome. Lead stays in Fresher Lead!
+                    </span>
                   )}
                 </div>
                 <div>
@@ -3899,8 +3907,8 @@ export default function LeadReportModal({
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: '11px', fontWeight: 700 }}>
-                    🔗 Paste Call Recording Link (3rd-Party App / Drive Link — Optional)
+                  <label style={{ fontSize: '11px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    <CrmIcon name="globe" size={12} /> Paste Call Recording Link (3rd-Party App / Drive Link — Optional)
                   </label>
                   <input
                     type="url"
@@ -3911,8 +3919,8 @@ export default function LeadReportModal({
                   />
                 </div>
                 <div>
-                  <label style={{ fontSize: '11px', fontWeight: 700 }}>
-                    📎 Or Upload Call Recording File (Optional)
+                  <label style={{ fontSize: '11px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    <CrmIcon name="upload" size={12} /> Or Upload Call Recording File (Optional)
                   </label>
                   <input
                     type="file"

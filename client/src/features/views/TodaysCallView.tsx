@@ -672,7 +672,9 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
                                 ▶ Open Recording
                               </a>
                               <span style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>
-                                🔗 Linked Audio {isAdmin || isManagerView ? `• ${c.callerName}` : ''}
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                          <CrmIcon name="globe" size={12} /> Linked Audio {isAdmin || isManagerView ? `• ${c.callerName}` : ''}
+                        </span>
                               </span>
                             </div>
                           )
@@ -800,7 +802,9 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
                     className={`btn btn-sm ${attachMode === 'link' ? 'btn-primary' : 'btn-outline'}`}
                     style={{ flex: 1 }}
                   >
-                    🔗 Paste Recording Link
+                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
+                      <CrmIcon name="globe" size={13} /> Paste Recording Link
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -808,7 +812,9 @@ export default function TodaysCallView({ onNavigateTab, onShowToast }: TodaysCal
                     className={`btn btn-sm ${attachMode === 'file' ? 'btn-primary' : 'btn-outline'}`}
                     style={{ flex: 1 }}
                   >
-                    📎 Upload Audio File
+                    <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
+                      <CrmIcon name="upload" size={13} /> Upload Audio File
+                    </span>
                   </button>
                 </div>
 

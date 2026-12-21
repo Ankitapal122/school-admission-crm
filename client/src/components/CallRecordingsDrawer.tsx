@@ -293,7 +293,9 @@ export default function CallRecordingsDrawer({
                     color: addMode === 'link' ? '#1D4ED8' : '#475569',
                   }}
                 >
-                  🔗 Paste Recording Link
+                  <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
+                    <CrmIcon name="globe" size={13} /> Paste Recording Link
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -313,7 +315,9 @@ export default function CallRecordingsDrawer({
                     color: addMode === 'file' ? '#1D4ED8' : '#475569',
                   }}
                 >
-                  📎 Upload Audio File
+                  <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}>
+                    <CrmIcon name="upload" size={13} /> Upload Audio File
+                  </span>
                 </button>
               </div>
 
@@ -493,7 +497,7 @@ export default function CallRecordingsDrawer({
                         }}
                       >
                         <span style={{ fontSize: '11.5px', color: '#475569', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '250px' }}>
-                          🔗 {rec.audioUrl}
+                          <CrmIcon name="globe" size={11} /> {rec.audioUrl}
                         </span>
                         <a
                           href={rec.audioUrl}

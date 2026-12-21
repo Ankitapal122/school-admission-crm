@@ -697,11 +697,14 @@ export class SchoolsService {
     const srComm = Number(body.sr_commission ?? body.srCommission ?? existing.srCommission);
     const netProfit = Math.max(0, companyComm - jrComm - srComm);
 
+    const normalizedBoards = Array.isArray(body.boards)
+      ? body.boards.map((b: any) => String(b || '').trim()).filter(Boolean)
+      : null;
     const updateData: any = {
       name: body.name ?? existing.name,
       city: body.city ?? existing.city,
       state: body.state ?? existing.state,
-      board: body.board ?? existing.board,
+      board: normalizedBoards && normalizedBoards.length > 0 ? normalizedBoards.join(', ') : (body.board ?? existing.board),
       genderType: body.type ?? body.genderType ?? existing.genderType,
       category: body.category ?? existing.category,
       rank: Number(body.ranking ?? body.rank ?? existing.rank),
@@ -742,7 +745,13 @@ export class SchoolsService {
         ? body.class_fees
         : null;
 
-    if (body.address !== undefined || body.reviewNotes !== undefined || incomingClassFees !== null) {
+    if (
+      body.address !== undefined ||
+      body.reviewNotes !== undefined ||
+      body.contactPerson !== undefined ||
+      normalizedBoards !== null ||
+      incomingClassFees !== null
+    ) {
       const prevDetails =
         existing.details && typeof existing.details === 'object' ? (existing.details as Record<string, any>) : {};
       const sanitizedClassFees = incomingClassFees
@@ -769,6 +778,8 @@ export class SchoolsService {
       updateData.details = {
         ...prevDetails,
         ...(body.address !== undefined ? { address: body.address } : {}),
+        ...(body.contactPerson !== undefined ? { contactPerson: body.contactPerson } : {}),
+        ...(normalizedBoards !== null ? { boards: normalizedBoards } : {}),
         ...(body.reviewNotes !== undefined ? { review_notes: body.reviewNotes } : {}),
         ...(sanitizedClassFees !== undefined
           ? {

@@ -566,7 +566,10 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
               }}
               onClick={() => handleDownloadExcel(false)}
             >
-              {exportingExcel ? 'Exporting...' : '📊 Export Important Points to Excel (.xlsx)'}
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <CrmIcon name="file-spreadsheet" size={14} color="#FFFFFF" />
+                {exportingExcel ? 'Exporting...' : 'Export Important Points to Excel (.xlsx)'}
+              </span>
             </button>
             <button
               type="button"
@@ -797,7 +800,9 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
                                 borderRadius: '6px',
                               }}
                             >
-                              👤 {h}
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                <CrmIcon name="user" size={12} /> {h}
+                              </span>
                             </span>
                           ))}
                         </div>

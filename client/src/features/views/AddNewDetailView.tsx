@@ -287,8 +287,9 @@ export default function AddNewDetailView({
                 gap: '10px',
               }}
             >
-              <div style={{ fontSize: '13px', color: '#065F46', fontWeight: 600 }}>
-                ✅ <strong>{lastCreatedSchool.name}</strong> saved to database and live in School Management!
+              <div style={{ fontSize: '13px', color: '#065F46', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <CrmIcon name="check-circle" size={15} color="#059669" />
+                <span><strong>{lastCreatedSchool.name}</strong> saved to database and live in School Management!</span>
               </div>
               <button type="button" className="btn btn-sm btn-primary" onClick={onNavigateSchools}>
                 View in School Management →

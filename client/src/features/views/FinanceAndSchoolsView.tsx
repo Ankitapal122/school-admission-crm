@@ -3414,7 +3414,157 @@ export function SchoolsView({
     visits: any[];
     feePayments: any[];
   } | null>(null);
-  const [dossierTab, setDossierTab] = useState<'leads' | 'visits' | 'fees' | 'performance' | 'prospectus'>('leads');
+  const [dossierTab, setDossierTab] = useState<'leads' | 'visits' | 'fees' | 'performance' | 'prospectus' | 'details'>('leads');
+  const [schoolDetailForm, setSchoolDetailForm] = useState({
+    name: '',
+    feesDisplay: '',
+    state: 'Uttarakhand',
+    city: '',
+    phone: '',
+    admissionsEmail: '',
+    contactPerson: '',
+    category: 'boarding',
+    genderType: 'co_ed',
+    classesOffered: '1 - 12',
+    website: '',
+    defaultCommission: '35000',
+    address: '',
+  });
+  const [schoolDetailBoards, setSchoolDetailBoards] = useState<string[]>([]);
+  const [newExtraBoard, setNewExtraBoard] = useState('');
+  const [schoolDetailFacilities, setSchoolDetailFacilities] = useState<string[]>([]);
+  const [newExtraFacility, setNewExtraFacility] = useState('');
+  const [savingSchoolDetail, setSavingSchoolDetail] = useState(false);
+
+  const hydrateSchoolDetailForm = (sc: any) => {
+    if (!sc) return;
+    const rawBoards: string[] = Array.isArray(sc.boards) && sc.boards.length > 0
+      ? sc.boards
+      : Array.isArray(sc.details?.boards) && sc.details.boards.length > 0
+        ? sc.details.boards
+        : String(sc.board || 'CBSE')
+            .split(/[,/&]/)
+            .map((b: string) => b.trim())
+            .filter(Boolean);
+    const rawFacilities: string[] = Array.isArray(sc.sports)
+      ? sc.sports
+      : Array.isArray(sc.facilities)
+        ? sc.facilities
+        : [];
+    setSchoolDetailForm({
+      name: String(sc.name || ''),
+      feesDisplay: String(
+        sc.feesDisplay ||
+          (sc.minFeeAnnual && sc.maxFeeAnnual
+            ? `₹${(Number(sc.minFeeAnnual) / 100000).toFixed(2)}L - ₹${(Number(sc.maxFeeAnnual) / 100000).toFixed(2)}L`
+            : sc.minFeeAnnual
+              ? `₹${(Number(sc.minFeeAnnual) / 100000).toFixed(2)}L`
+              : '')
+      ),
+      state: String(sc.state || 'Uttarakhand'),
+      city: String(sc.city || ''),
+      phone: String(sc.phone || ''),
+      admissionsEmail: String(sc.admissionsEmail || sc.email || ''),
+      contactPerson: String(sc.details?.contactPerson || sc.contactPerson || ''),
+      category: String(sc.category || 'boarding'),
+      genderType: String(sc.genderType || sc.gender || 'co_ed'),
+      classesOffered: String(sc.classesOffered || '1 - 12'),
+      website: String(sc.website || ''),
+      defaultCommission: String(sc.defaultCommission ?? 35000),
+      address: String(sc.details?.address || sc.address || ''),
+    });
+    setSchoolDetailBoards(Array.from(new Set(rawBoards.map((b) => b.trim()).filter(Boolean))));
+    setSchoolDetailFacilities(Array.from(new Set(rawFacilities.map((f) => String(f || '').trim()).filter(Boolean))));
+    setNewExtraBoard('');
+    setNewExtraFacility('');
+  };
+
+  useEffect(() => {
+    if (dossierSchool) {
+      hydrateSchoolDetailForm(dossierSchool);
+    }
+  }, [dossierSchool?.id]);
+
+  const handleSaveSchoolDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dossierSchool) return;
+    if (!schoolDetailForm.name.trim()) {
+      onShowToast('School Name is required.', 'warning');
+      return;
+    }
+    if (schoolDetailBoards.length === 0) {
+      onShowToast('Please keep at least one Board selected for this school.', 'warning');
+      return;
+    }
+    setSavingSchoolDetail(true);
+    try {
+      // Parse fee range into numeric min/max if entered
+      let minFeeAnnual = Number(dossierSchool.minFeeAnnual || 0);
+      let maxFeeAnnual = Number(dossierSchool.maxFeeAnnual || 0);
+      const feeStr = schoolDetailForm.feesDisplay.replace(/,/g, '').trim();
+      if (feeStr) {
+        const tokens = Array.from(feeStr.matchAll(/(\d+(?:\.\d+)?)\s*(l|lac|lakh|lakhs)?/gi))
+          .map((m) => {
+            const n = parseFloat(m[1]);
+            if (Number.isNaN(n)) return 0;
+            return m[2] || n < 1000 ? Math.round(n * 100000) : Math.round(n);
+          })
+          .filter((v) => v > 0);
+        if (tokens.length >= 2) {
+          minFeeAnnual = Math.min(tokens[0], tokens[1]);
+          maxFeeAnnual = Math.max(tokens[0], tokens[1]);
+        } else if (tokens.length === 1) {
+          minFeeAnnual = tokens[0];
+          maxFeeAnnual = tokens[0];
+        }
+      }
+
+      const payload = {
+        name: schoolDetailForm.name.trim(),
+        feesDisplay: schoolDetailForm.feesDisplay.trim() || undefined,
+        minFeeAnnual,
+        maxFeeAnnual,
+        board: schoolDetailBoards.join(', '),
+        boards: schoolDetailBoards,
+        state: schoolDetailForm.state.trim(),
+        city: schoolDetailForm.city.trim(),
+        phone: schoolDetailForm.phone.trim(),
+        admissionsEmail: schoolDetailForm.admissionsEmail.trim(),
+        contactPerson: schoolDetailForm.contactPerson.trim(),
+        category: schoolDetailForm.category,
+        genderType: schoolDetailForm.genderType,
+        classesOffered: schoolDetailForm.classesOffered.trim() || '1 - 12',
+        website: schoolDetailForm.website.trim(),
+        defaultCommission: Number(schoolDetailForm.defaultCommission) || 0,
+        address: schoolDetailForm.address.trim(),
+        facilities: schoolDetailFacilities,
+        sports: schoolDetailFacilities,
+      };
+
+      const res = await apiCall(`/schools/${dossierSchool.id}`, 'PUT', payload);
+      const updated = res?.school || res?.data?.school || res?.data || {};
+      setDossierSchool((prev: any) => ({
+        ...prev,
+        ...updated,
+        ...payload,
+        boards: schoolDetailBoards,
+        sports: schoolDetailFacilities,
+        details: {
+          ...(prev?.details || {}),
+          ...(updated?.details || {}),
+          address: payload.address,
+          contactPerson: payload.contactPerson,
+          boards: schoolDetailBoards,
+        },
+      }));
+      onShowToast(`School details for "${payload.name}" saved successfully!`, 'success');
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to save school details.', 'danger');
+    } finally {
+      setSavingSchoolDetail(false);
+    }
+  };
   const [dossierViewRole, setDossierViewRole] = useState<'admin' | 'manager' | 'counsellor'>(
     isSuperAdminEditor ? 'admin' : 'manager'
   );
@@ -4403,7 +4553,9 @@ export function SchoolsView({
                             lineHeight: 1.3,
                           }}
                         >
-                          ★ {Number(s.rating || 4.3).toFixed(1)}
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                          <CrmIcon name="star" size={12} color="#D97706" /> {Number(s.rating || 4.3).toFixed(1)}
+                        </span>
                         </span>
                       </div>
                     </td>
@@ -5038,7 +5190,9 @@ export function SchoolsView({
                                     border: '1px solid #FDE68A',
                                   }}
                                 >
-                                  ★ {Number(sc.rating || 4.3).toFixed(1)} / 5
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                          <CrmIcon name="star" size={12} color="#D97706" /> {Number(sc.rating || 4.3).toFixed(1)} / 5
+                        </span>
                                 </span>
                               </div>
                             </td>
@@ -5333,7 +5487,7 @@ export function SchoolsView({
           const low = String(ch || '').toLowerCase();
           if (low.includes('fee') || low.includes('paid')) return { bg: '#D1FAE5', color: '#047857', border: '#A7F3D0', icon: '₹' };
           if (low.includes('completed')) return { bg: '#DCFCE7', color: '#15803D', border: '#BBF7D0', icon: '✓' };
-          if (low.includes('visit') || low.includes('scheduled')) return { bg: '#F3E8FF', color: '#7C3AED', border: '#DDD6FE', icon: '📅' };
+          if (low.includes('visit') || low.includes('scheduled')) return { bg: '#F3E8FF', color: '#7C3AED', border: '#DDD6FE', icon: '•' };
           if (low.includes('shortlist')) return { bg: '#FEF3C7', color: '#B45309', border: '#FDE68A', icon: 'â±' };
           return { bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE', icon: '✓' };
         };
@@ -5425,7 +5579,7 @@ export function SchoolsView({
                           gap: '5px',
                         }}
                       >
-                        <span style={{ color: '#2563EB' }}>★</span>
+                        <CrmIcon name="star" size={11} color="#2563EB" />
                         {dossierViewRole === 'admin'
                           ? 'Admin Audit View'
                           : dossierViewRole === 'manager'
@@ -5476,7 +5630,10 @@ export function SchoolsView({
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {dossierDemoMode ? '● Demo Preview Active (Back to Live)' : '✨ Preview Demo Data'}
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                      <CrmIcon name="sparkles" size={13} />
+                      {dossierDemoMode ? 'Demo Preview Active (Back to Live)' : 'Preview Demo Data'}
+                    </span>
                   </button>
 
                   {/* Role View Switcher Dropdown */}
@@ -5499,7 +5656,7 @@ export function SchoolsView({
                           gap: '6px',
                         }}
                       >
-                        <span>👑</span>
+                        <CrmIcon name="crown" size={13} color="#B45309" />
                         <span>
                           {dossierViewRole === 'admin'
                             ? 'Admin View (Switch to Manager / Counsellor)'
@@ -5724,11 +5881,12 @@ export function SchoolsView({
                     <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'flex-end', borderBottom: '1px solid #E2E8F0', marginBottom: '14px' }}>
                       {(
                         [
-                          { key: 'leads', label: `✓ All Lead (${allSentLeads.length})` },
-                          { key: 'visits', label: `📅 School Visits (${allVisits.length})` },
-                          { key: 'fees', label: `💳 Fee Payments (${allFees.length})` },
-                          { key: 'performance', label: `👤 Manager Performance (${mgrStats.filter((s) => !String(s.name || '').toLowerCase().includes('counsellor')).length})` },
-                          { key: 'prospectus', label: '💰 School Fees' },
+                          { key: 'leads', icon: 'check-circle' as const, label: `All Lead (${allSentLeads.length})` },
+                          { key: 'visits', icon: 'calendar' as const, label: `School Visits (${allVisits.length})` },
+                          { key: 'fees', icon: 'credit-card' as const, label: `Fee Payments (${allFees.length})` },
+                          { key: 'performance', icon: 'user' as const, label: `Manager Performance (${mgrStats.filter((s) => !String(s.name || '').toLowerCase().includes('counsellor')).length})` },
+                          { key: 'prospectus', icon: 'rupee' as const, label: 'School Fees' },
+                          { key: 'details', icon: 'building' as const, label: 'School Details' },
                         ] as const
                       ).map((t) => {
                         const active = dossierTab === t.key;
@@ -5748,9 +5906,13 @@ export function SchoolsView({
                               borderBottom: active ? '1px solid #2563EB' : '1px solid #E2E8F0',
                               background: active ? '#2563EB' : '#F8FAFC',
                               color: active ? '#FFFFFF' : '#334155',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '6px',
                             }}
                           >
-                            {t.label}
+                            <CrmIcon name={t.icon} size={13} color={active ? '#FFFFFF' : '#475569'} />
+                            <span>{t.label}</span>
                           </button>
                         );
                       })}
@@ -5766,10 +5928,10 @@ export function SchoolsView({
                             value={dossierDateFilter}
                             onChange={(e) => setDossierDateFilter(e.target.value as any)}
                           >
-                            <option value="all">📅 All Leads ({allSentLeads.length})</option>
-                            <option value="today">📅 Today Only ({summary?.leadsToday ?? 0})</option>
-                            <option value="yesterday">📅 Yesterday Only ({summary?.leadsYesterday ?? 0})</option>
-                            <option value="today_yesterday">📅 Today &amp; Yesterday ({dateRangeStr})</option>
+                            <option value="all">All Leads ({allSentLeads.length})</option>
+                            <option value="today">Today Only ({summary?.leadsToday ?? 0})</option>
+                            <option value="yesterday">Yesterday Only ({summary?.leadsYesterday ?? 0})</option>
+                            <option value="today_yesterday">Today &amp; Yesterday ({dateRangeStr})</option>
                           </select>
                           {isSuperAdminEditor && (
                             <select
@@ -6633,6 +6795,536 @@ export function SchoolsView({
                           </div>
                         )}
                       </div>
+                    )}
+
+                    {/* TAB 6: SCHOOL DETAILS (EXACT ADD SCHOOL FORMAT — EDIT BOARDS, FEES, FACILITIES & DETAILS) */}
+                    {dossierTab === 'details' && (
+                      <form
+                        onSubmit={handleSaveSchoolDetails}
+                        style={{
+                          border: '1px solid #E2E8F0',
+                          borderRadius: '12px',
+                          overflow: 'hidden',
+                          background: '#FFFFFF',
+                          marginBottom: '10px',
+                        }}
+                      >
+                        <div
+                          style={{
+                            background: 'linear-gradient(135deg, #1E3A8A 0%, #2563EB 100%)',
+                            color: '#FFFFFF',
+                            padding: '12px 18px',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: '8px',
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <CrmIcon name="building" size={16} color="#FFFFFF" />
+                            <div>
+                              <div style={{ fontSize: '14px', fontWeight: 800 }}>
+                                School Details — {dossierSchool.name}
+                              </div>
+                              <div style={{ fontSize: '11.5px', opacity: 0.88 }}>
+                                Update school profile, add or remove boards, edit fees, and manage campus &amp; hostel facilities directly.
+                              </div>
+                            </div>
+                          </div>
+                          <span style={{ fontSize: '11.5px', fontWeight: 700, background: 'rgba(255,255,255,0.16)', padding: '3px 10px', borderRadius: '999px' }}>
+                            {dossierSchool.schoolCode || 'SCHOOL'}
+                          </span>
+                        </div>
+
+                        <div style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                          {/* Row 1: 4-Column Core Info */}
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
+                            <div className="form-group" style={{ margin: 0 }}>
+                              <label className="form-label" style={{ fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+                                SCHOOL NAME *
+                              </label>
+                              <input
+                                type="text"
+                                className="form-control"
+                                required
+                                value={schoolDetailForm.name}
+                                onChange={(e) => setSchoolDetailForm((p) => ({ ...p, name: e.target.value }))}
+                                placeholder="e.g. The Doon School"
+                              />
+                            </div>
+                            <div className="form-group" style={{ margin: 0 }}>
+                              <label className="form-label" style={{ fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+                                ANNUAL SCHOOL FEES *
+                              </label>
+                              <input
+                                type="text"
+                                className="form-control"
+                                value={schoolDetailForm.feesDisplay}
+                                onChange={(e) => setSchoolDetailForm((p) => ({ ...p, feesDisplay: e.target.value }))}
+                                placeholder="e.g. ₹4.50L - ₹6.00L or 5 Lakh"
+                              />
+                            </div>
+                            <div className="form-group" style={{ margin: 0 }}>
+                              <label className="form-label" style={{ fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+                                STATE *
+                              </label>
+                              <select
+                                className="form-control"
+                                value={schoolDetailForm.state}
+                                onChange={(e) => setSchoolDetailForm((p) => ({ ...p, state: e.target.value }))}
+                              >
+                                {ALL_INDIA_STATES.map((st) => (
+                                  <option key={st} value={st}>{st}</option>
+                                ))}
+                                {!ALL_INDIA_STATES.includes(schoolDetailForm.state) && schoolDetailForm.state && (
+                                  <option value={schoolDetailForm.state}>{schoolDetailForm.state}</option>
+                                )}
+                              </select>
+                            </div>
+                            <div className="form-group" style={{ margin: 0 }}>
+                              <label className="form-label" style={{ fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+                                CITY *
+                              </label>
+                              <input
+                                type="text"
+                                className="form-control"
+                                required
+                                value={schoolDetailForm.city}
+                                onChange={(e) => setSchoolDetailForm((p) => ({ ...p, city: e.target.value }))}
+                                placeholder="e.g. Dehradun, Mumbai, Jaipur"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Row 2: Multi-Board Manager (Add / Remove Boards & Extra Boards) */}
+                          <div
+                            style={{
+                              background: '#F8FAFC',
+                              border: '1px solid #E2E8F0',
+                              borderRadius: '10px',
+                              padding: '12px 14px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '10px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                              <label style={{ fontSize: '11px', fontWeight: 800, color: '#1E3A8A', textTransform: 'uppercase', margin: 0 }}>
+                                BOARDS OFFERED * ({schoolDetailBoards.length} Selected — Click × to Remove or Add Extra Board)
+                              </label>
+                            </div>
+
+                            {/* Active Selected Board Chips */}
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px' }}>
+                              {schoolDetailBoards.length === 0 ? (
+                                <span style={{ fontSize: '12px', color: '#DC2626', fontWeight: 600 }}>
+                                  No board selected — please add at least one board below.
+                                </span>
+                              ) : (
+                                schoolDetailBoards.map((brd) => (
+                                  <span
+                                    key={brd}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '6px',
+                                      padding: '4px 10px',
+                                      borderRadius: '999px',
+                                      background: '#DBEAFE',
+                                      border: '1px solid #93C5FD',
+                                      color: '#1E40AF',
+                                      fontSize: '12px',
+                                      fontWeight: 700,
+                                    }}
+                                  >
+                                    <span>{brd}</span>
+                                    <button
+                                      type="button"
+                                      title={`Remove ${brd}`}
+                                      onClick={() =>
+                                        setSchoolDetailBoards((prev) =>
+                                          prev.filter((b) => b.toLowerCase() !== brd.toLowerCase())
+                                        )
+                                      }
+                                      style={{
+                                        border: 'none',
+                                        background: '#1E40AF',
+                                        color: '#FFFFFF',
+                                        borderRadius: '999px',
+                                        width: '16px',
+                                        height: '16px',
+                                        fontSize: '11px',
+                                        lineHeight: 1,
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        padding: 0,
+                                      }}
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                ))
+                              )}
+                            </div>
+
+                            {/* Quick-Add Standard Boards + Custom Extra Board Input */}
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                              {Array.from(new Set([...(masterOpts.boards || []), 'CBSE', 'ICSE', 'IB', 'IGCSE', 'Cambridge', 'ISC', 'State Board'])).map((opt) => {
+                                const already = schoolDetailBoards.some((b) => b.toLowerCase() === opt.toLowerCase());
+                                if (already) return null;
+                                return (
+                                  <button
+                                    key={opt}
+                                    type="button"
+                                    onClick={() => setSchoolDetailBoards((prev) => [...prev, opt])}
+                                    style={{
+                                      padding: '4px 10px',
+                                      borderRadius: '999px',
+                                      border: '1px dashed #94A3B8',
+                                      background: '#FFFFFF',
+                                      color: '#334155',
+                                      fontSize: '11.5px',
+                                      fontWeight: 600,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    + {opt}
+                                  </button>
+                                );
+                              })}
+                              <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', flex: '1 1 200px', maxWidth: '280px' }}>
+                                <input
+                                  type="text"
+                                  className="form-control"
+                                  style={{ fontSize: '12px', padding: '5px 9px' }}
+                                  placeholder="Add extra board (e.g. NIOS, IBDP)..."
+                                  value={newExtraBoard}
+                                  onChange={(e) => setNewExtraBoard(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      const v = newExtraBoard.trim();
+                                      if (v && !schoolDetailBoards.some((b) => b.toLowerCase() === v.toLowerCase())) {
+                                        setSchoolDetailBoards((prev) => [...prev, v]);
+                                      }
+                                      setNewExtraBoard('');
+                                    }
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const v = newExtraBoard.trim();
+                                    if (v && !schoolDetailBoards.some((b) => b.toLowerCase() === v.toLowerCase())) {
+                                      setSchoolDetailBoards((prev) => [...prev, v]);
+                                    }
+                                    setNewExtraBoard('');
+                                  }}
+                                  style={{
+                                    padding: '5px 11px',
+                                    borderRadius: '6px',
+                                    border: 'none',
+                                    background: '#2563EB',
+                                    color: '#FFFFFF',
+                                    fontSize: '12px',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  + Add
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Row 3: Contact & Website (4-Column) */}
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
+                            <div className="form-group" style={{ margin: 0 }}>
+                              <label className="form-label" style={{ fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+                                CONTACT NUMBER / PHONE *
+                              </label>
+                              <input
+                                type="text"
+                                className="form-control"
+                                value={schoolDetailForm.phone}
+                                onChange={(e) => setSchoolDetailForm((p) => ({ ...p, phone: e.target.value }))}
+                                placeholder="e.g. +91 9876543210"
+                              />
+                            </div>
+                            <div className="form-group" style={{ margin: 0 }}>
+                              <label className="form-label" style={{ fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+                                SCHOOL EMAIL ID
+                              </label>
+                              <input
+                                type="email"
+                                className="form-control"
+                                value={schoolDetailForm.admissionsEmail}
+                                onChange={(e) => setSchoolDetailForm((p) => ({ ...p, admissionsEmail: e.target.value }))}
+                                placeholder="e.g. admissions@schoolname.edu.in"
+                              />
+                            </div>
+                            <div className="form-group" style={{ margin: 0 }}>
+                              <label className="form-label" style={{ fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+                                CONTACT PERSON NAME
+                              </label>
+                              <input
+                                type="text"
+                                className="form-control"
+                                value={schoolDetailForm.contactPerson}
+                                onChange={(e) => setSchoolDetailForm((p) => ({ ...p, contactPerson: e.target.value }))}
+                                placeholder="e.g. Admission Coordinator / Principal"
+                              />
+                            </div>
+                            <div className="form-group" style={{ margin: 0 }}>
+                              <label className="form-label" style={{ fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+                                WEBSITE URL
+                              </label>
+                              <input
+                                type="text"
+                                className="form-control"
+                                value={schoolDetailForm.website}
+                                onChange={(e) => setSchoolDetailForm((p) => ({ ...p, website: e.target.value }))}
+                                placeholder="e.g. https://www.schoolname.edu.in"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Row 4: School Type, Gender, Classes, Commission (4-Column) */}
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
+                            <div className="form-group" style={{ margin: 0 }}>
+                              <label className="form-label" style={{ fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+                                SCHOOL TYPE
+                              </label>
+                              <select
+                                className="form-control"
+                                value={schoolDetailForm.category}
+                                onChange={(e) => setSchoolDetailForm((p) => ({ ...p, category: e.target.value }))}
+                              >
+                                <option value="boarding">Boarding</option>
+                                <option value="day_boarding">Day-Boarding</option>
+                                <option value="day_school">Day School</option>
+                              </select>
+                            </div>
+                            <div className="form-group" style={{ margin: 0 }}>
+                              <label className="form-label" style={{ fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+                                GENDER TYPE
+                              </label>
+                              <select
+                                className="form-control"
+                                value={schoolDetailForm.genderType}
+                                onChange={(e) => setSchoolDetailForm((p) => ({ ...p, genderType: e.target.value }))}
+                              >
+                                <option value="co_ed">Co-Ed</option>
+                                <option value="boys">Boys</option>
+                                <option value="girls">Girls</option>
+                              </select>
+                            </div>
+                            <div className="form-group" style={{ margin: 0 }}>
+                              <label className="form-label" style={{ fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+                                CLASSES OFFERED
+                              </label>
+                              <input
+                                type="text"
+                                className="form-control"
+                                value={schoolDetailForm.classesOffered}
+                                onChange={(e) => setSchoolDetailForm((p) => ({ ...p, classesOffered: e.target.value }))}
+                                placeholder="1 - 12"
+                              />
+                            </div>
+                            {isSuperAdminEditor && (
+                              <div className="form-group" style={{ margin: 0 }}>
+                                <label className="form-label" style={{ fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+                                  COMPANY COMMISSION (₹)
+                                </label>
+                                <input
+                                  type="number"
+                                  className="form-control"
+                                  value={schoolDetailForm.defaultCommission}
+                                  onChange={(e) => setSchoolDetailForm((p) => ({ ...p, defaultCommission: e.target.value }))}
+                                  placeholder="35000"
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Row 5: Full Location / Campus Address */}
+                          <div className="form-group" style={{ margin: 0 }}>
+                            <label className="form-label" style={{ fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase' }}>
+                              FULL LOCATION / CAMPUS ADDRESS
+                            </label>
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={schoolDetailForm.address}
+                              onChange={(e) => setSchoolDetailForm((p) => ({ ...p, address: e.target.value }))}
+                              placeholder="Complete street address, landmark, pin code..."
+                            />
+                          </div>
+
+                          {/* Row 6: Campus & Hostel Facilities / Features Manager (Add or Remove Any Feature) */}
+                          <div
+                            style={{
+                              background: '#F8FAFC',
+                              border: '1px solid #E2E8F0',
+                              borderRadius: '10px',
+                              padding: '12px 14px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '10px',
+                            }}
+                          >
+                            <label style={{ fontSize: '11px', fontWeight: 800, color: '#1E3A8A', textTransform: 'uppercase', margin: 0 }}>
+                              CAMPUS &amp; HOSTEL FACILITIES / FEATURES ({schoolDetailFacilities.length} — Add or Remove Features)
+                            </label>
+
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px' }}>
+                              {schoolDetailFacilities.length === 0 ? (
+                                <span style={{ fontSize: '12px', color: '#64748B' }}>
+                                  No facilities added yet. Add features below (e.g. Hostel, Mess, Sports Complex, Swimming Pool, Smart Classrooms).
+                                </span>
+                              ) : (
+                                schoolDetailFacilities.map((fac) => (
+                                  <span
+                                    key={fac}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '6px',
+                                      padding: '4px 10px',
+                                      borderRadius: '999px',
+                                      background: '#ECFDF5',
+                                      border: '1px solid #A7F3D0',
+                                      color: '#065F46',
+                                      fontSize: '12px',
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    <span>{fac}</span>
+                                    <button
+                                      type="button"
+                                      title={`Remove ${fac}`}
+                                      onClick={() =>
+                                        setSchoolDetailFacilities((prev) =>
+                                          prev.filter((f) => f.toLowerCase() !== fac.toLowerCase())
+                                        )
+                                      }
+                                      style={{
+                                        border: 'none',
+                                        background: '#059669',
+                                        color: '#FFFFFF',
+                                        borderRadius: '999px',
+                                        width: '16px',
+                                        height: '16px',
+                                        fontSize: '11px',
+                                        lineHeight: 1,
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        padding: 0,
+                                      }}
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                ))
+                              )}
+                            </div>
+
+                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                              <input
+                                type="text"
+                                className="form-control"
+                                style={{ flex: '1 1 240px', fontSize: '12.5px' }}
+                                placeholder="Add facility or feature (comma separated, e.g. Swimming Pool, Horse Riding, Robotics Lab)..."
+                                value={newExtraFacility}
+                                onChange={(e) => setNewExtraFacility(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    const items = newExtraFacility.split(',').map((s) => s.trim()).filter(Boolean);
+                                    if (items.length > 0) {
+                                      setSchoolDetailFacilities((prev) => {
+                                        const next = [...prev];
+                                        items.forEach((it) => {
+                                          if (!next.some((x) => x.toLowerCase() === it.toLowerCase())) next.push(it);
+                                        });
+                                        return next;
+                                      });
+                                    }
+                                    setNewExtraFacility('');
+                                  }
+                                }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const items = newExtraFacility.split(',').map((s) => s.trim()).filter(Boolean);
+                                  if (items.length > 0) {
+                                    setSchoolDetailFacilities((prev) => {
+                                      const next = [...prev];
+                                      items.forEach((it) => {
+                                        if (!next.some((x) => x.toLowerCase() === it.toLowerCase())) next.push(it);
+                                      });
+                                      return next;
+                                    });
+                                  }
+                                  setNewExtraFacility('');
+                                }}
+                                style={{
+                                  padding: '7px 14px',
+                                  borderRadius: '7px',
+                                  border: 'none',
+                                  background: '#059669',
+                                  color: '#FFFFFF',
+                                  fontSize: '12px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                + Add Feature
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Save / Reset Actions */}
+                          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap', paddingTop: '6px', borderTop: '1px solid #F1F5F9' }}>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline"
+                              onClick={() => hydrateSchoolDetailForm(dossierSchool)}
+                            >
+                              Reset Changes
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={savingSchoolDetail}
+                              style={{
+                                background: '#2563EB',
+                                color: '#FFFFFF',
+                                border: 'none',
+                                borderRadius: '8px',
+                                padding: '8px 20px',
+                                fontSize: '13px',
+                                fontWeight: 700,
+                                cursor: savingSchoolDetail ? 'not-allowed' : 'pointer',
+                                opacity: savingSchoolDetail ? 0.7 : 1,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                              }}
+                            >
+                              <CrmIcon name="save" size={14} color="#FFFFFF" />
+                              <span>{savingSchoolDetail ? 'Saving...' : 'Save School Details'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </form>
                     )}
                   </>
                 )}
