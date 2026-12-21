@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import CrmIcon from '../../components/CrmIcon';
 import BudgetDropdown from '../../components/BudgetDropdown';
@@ -9,6 +9,7 @@ interface EditLeadModalProps {
   lead: any;
   zIndex?: number;
   inline?: boolean;
+  focusBoard?: boolean;
   onClose: () => void;
   onRefresh: () => void;
   onShowToast: (msg: string, type?: 'success' | 'danger' | 'warning') => void;
@@ -39,12 +40,22 @@ export default function EditLeadModal({
   lead,
   zIndex = 2100,
   inline = false,
+  focusBoard = false,
   onClose,
   onRefresh,
   onShowToast,
 }: EditLeadModalProps) {
   const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
+  const boardSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (focusBoard && boardSectionRef.current) {
+      setTimeout(() => {
+        boardSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 120);
+    }
+  }, [focusBoard]);
 
   // Exact fields from CreateLeadModal (Lead Form) — zero extra fields
   const [studentName, setStudentName] = useState(lead.studentName || '');
@@ -769,7 +780,21 @@ export default function EditLeadModal({
               />
             </div>
 
-            <div className="crm-horizontal-form-row">
+            <div
+              ref={boardSectionRef}
+              className="crm-horizontal-form-row"
+              style={
+                focusBoard
+                  ? {
+                      backgroundColor: '#FFFBEB',
+                      border: '1.5px solid #F59E0B',
+                      borderRadius: '10px',
+                      padding: '12px',
+                      margin: '6px -6px',
+                    }
+                  : undefined
+              }
+            >
               <label className="crm-horizontal-form-label">Board <span style={{ color: '#DC2626' }}>*</span></label>
               <div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>

@@ -2453,9 +2453,9 @@ export class LeadsService implements OnModuleInit {
     });
 
     const locFilters = this.parseLeadLocationFilters(lead);
-    const schools = allActiveSchools.filter((s) => this.schoolMatchesLeadLocation(s, locFilters));
+    const locationMatchedSchools = allActiveSchools.filter((s) => this.schoolMatchesLeadLocation(s, locFilters));
 
-    if ((locFilters.cities.length > 0 || locFilters.states.length > 0) && schools.length === 0) {
+    if ((locFilters.cities.length > 0 || locFilters.states.length > 0) && locationMatchedSchools.length === 0) {
       return {
         weights_used: weights,
         total_matched: 0,
@@ -2464,6 +2464,39 @@ export class LeadsService implements OnModuleInit {
         schools: [],
       };
     }
+
+    const leadBoardTokens = String(lead.preferredBoard || lead.board || '')
+      .split(/[,/&+]/)
+      .map((b) => b.trim().toLowerCase())
+      .filter((b) => b && !['any', 'all', 'open'].includes(b));
+
+    const schoolMatchesLeadBoard = (s: any): boolean => {
+      if (leadBoardTokens.length === 0) return true;
+      const primaryBoardStr = String(s?.board || '').trim();
+      const sBoards = (
+        primaryBoardStr
+          ? primaryBoardStr.split(/[,/&+]/)
+          : Array.isArray((s?.details as any)?.boards)
+            ? (s.details as any).boards
+            : []
+      )
+        .map((b: any) => String(b || '').trim().toLowerCase())
+        .filter(Boolean);
+      if (sBoards.length === 0) return false;
+      return leadBoardTokens.some((lb) =>
+        sBoards.some((sb: string) => {
+          if (sb === lb) return true;
+          if ((lb.includes('igcse') || lb.includes('cambridge')) && (sb.includes('igcse') || sb.includes('cambridge'))) return true;
+          if (lb === 'icse' && (sb === 'icse' || sb === 'isc')) return true;
+          if (lb.includes('state') && sb.includes('state')) return true;
+          if (lb === 'ib' && (sb === 'ib' || sb === 'ibdp')) return true;
+          return false;
+        }),
+      );
+    };
+
+    // Strictly filter auto-suggested schools to the lead's selected board(s)
+    const schools = locationMatchedSchools.filter((s) => schoolMatchesLeadBoard(s));
 
     const targetClass = parseClassGrade(lead.classGrade || lead.applyingForGrade, 6);
     const targetBoard = String(lead.preferredBoard || lead.board || 'CBSE').toLowerCase();
@@ -2602,6 +2635,41 @@ export class LeadsService implements OnModuleInit {
     if (!school) throw new NotFoundException('School not found.');
     if (school.status === 'inactive') {
       throw new BadRequestException('Cannot shortlist an inactive school.');
+    }
+
+    // Strict Board-Matching Validation: block shortlisting a school whose board is not in the lead's saved board(s)
+    const leadBoardTokens = String(lead.preferredBoard || '')
+      .split(/[,/&+]/)
+      .map((b) => b.trim().toLowerCase())
+      .filter((b) => b && !['any', 'all', 'open'].includes(b));
+    if (leadBoardTokens.length > 0) {
+      const primaryBoardStr = String(school.board || '').trim();
+      const sBoards = (
+        primaryBoardStr
+          ? primaryBoardStr.split(/[,/&+]/)
+          : Array.isArray((school.details as any)?.boards)
+            ? (school.details as any).boards
+            : []
+      )
+        .map((b: any) => String(b || '').trim().toLowerCase())
+        .filter(Boolean);
+      const isBoardMatch =
+        sBoards.length > 0 &&
+        leadBoardTokens.some((lb) =>
+          sBoards.some((sb: string) => {
+            if (sb === lb) return true;
+            if ((lb.includes('igcse') || lb.includes('cambridge')) && (sb.includes('igcse') || sb.includes('cambridge'))) return true;
+            if (lb === 'icse' && (sb === 'icse' || sb === 'isc')) return true;
+            if (lb.includes('state') && sb.includes('state')) return true;
+            if (lb === 'ib' && (sb === 'ib' || sb === 'ibdp')) return true;
+            return false;
+          }),
+        );
+      if (!isBoardMatch) {
+        throw new BadRequestException(
+          `Board mismatch: Update the lead form with ${school.board || 'this board'} before sending ${school.name}.`,
+        );
+      }
     }
 
     const dup = await this.prisma.shortlist.findFirst({

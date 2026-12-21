@@ -35,6 +35,16 @@ export default function LeadReportModal({
 
   const [lead, setLead] = useState<any>(initialLead);
   const [showFullEditModal, setShowFullEditModal] = useState(false);
+  const [editModalFocusBoard, setEditModalFocusBoard] = useState(false);
+  const [pendingBoardAddSchool, setPendingBoardAddSchool] = useState<any | null>(null);
+  const [reopenWaAfterEdit, setReopenWaAfterEdit] = useState(false);
+  const [boardMismatchPrompt, setBoardMismatchPrompt] = useState<{
+    schoolName: string;
+    schoolBoard: string;
+    leadBoards: string;
+    fromWaModal: boolean;
+    schoolObj: any;
+  } | null>(null);
   const [remarks, setRemarks] = useState<any[]>([]);
   const [newRemark, setNewRemark] = useState('');
   const [savingRemark, setSavingRemark] = useState(false);
@@ -238,7 +248,13 @@ export default function LeadReportModal({
       (lead.budgetMin || lead.budgetMax
         ? `₹${(Number(lead.budgetMin || 300000) / 100000).toFixed(1)}L – ₹${(Number(lead.budgetMax || 600000) / 100000).toFixed(1)}L`
         : 'Open');
-    const prefArea = leadPreferredAreaRaw || lead.city || 'India';
+    const schoolCity = String(sc?.city || '').trim();
+    const schoolState = String(sc?.state || '').trim();
+    const prefArea = schoolCity
+      ? schoolState
+        ? `${schoolCity}, ${schoolState}`
+        : schoolCity
+      : leadPreferredAreaRaw || lead.city || 'India';
     const fatherName = lead.fatherName || lead.parentName || 'N/A';
     const motherName = lead.motherName || 'N/A';
     const parentPhone = lead.parentPhone || lead.fatherPhone || lead.mobile || 'N/A';
@@ -804,12 +820,13 @@ export default function LeadReportModal({
       combined.push(sc);
     };
 
-    // 1. Collect up to 2 auto-suggested schools matching the lead's selected area (city first, then same state if city has < 2 schools)
+    // 1. Collect up to 2 auto-suggested schools matching BOTH the lead's selected board(s) AND selected area
     const autoAreaSchools: any[] = [];
     const addAuto = (raw: any) => {
       if (autoAreaSchools.length >= 2) return;
       const sc = raw?.school || raw;
       if (!sc || !sc.name) return;
+      if (!matchesLeadBoard(sc)) return;
       const key = String(sc.id || sc._id || sc.name).trim().toLowerCase();
       if (autoAreaSchools.some((x) => String(x.id || x._id || x.name).trim().toLowerCase() === key)) return;
       autoAreaSchools.push(sc);
@@ -893,10 +910,12 @@ export default function LeadReportModal({
       }
     }
 
-    // 2. Add the 2 auto-suggested area schools FIRST, then merge ALL manually shortlisted schools together!
+    // 2. Add the 2 auto-suggested area schools FIRST, then merge ONLY board-matching manually shortlisted schools!
     autoAreaSchools.forEach(addUnique);
     if (shortlistedSchools && shortlistedSchools.length > 0) {
-      shortlistedSchools.forEach(addUnique);
+      shortlistedSchools
+        .filter((item: any) => matchesLeadBoard(item?.school || item))
+        .forEach(addUnique);
     }
 
     return combined;
@@ -1090,6 +1109,18 @@ export default function LeadReportModal({
       onShowToast('Parent mobile number not found.', 'danger');
       return;
     }
+    // Double safety gate: verify EVERY school in "Schools in Message" matches the lead's saved board(s)
+    const activeToSend = waSelectedSchools.length > 0 ? waSelectedSchools : getActiveSchoolsForWhatsApp();
+    const firstMismatched = activeToSend
+      .map((item: any) => item?.school || item)
+      .find((sc: any) => sc && !matchesLeadBoard(sc));
+    if (firstMismatched) {
+      guardBoardBeforeAdd(firstMismatched, true);
+      return;
+    }
+    const activeSchoolIds = activeToSend
+      .map((item: any) => (item?.school || item)?.id)
+      .filter(Boolean);
     const msgToSend = getFinalMessageToSend();
     // 1. If CRM WhatsApp Bot is connected, send directly in background (ZERO pop-up!)
     try {
@@ -1097,6 +1128,7 @@ export default function LeadReportModal({
         phone: cleanPhone,
         message: msgToSend,
         leadId: lead.id,
+        schoolIds: activeSchoolIds,
       });
       const botData = botRes?.data || botRes;
       if (botData?.delivered) {
@@ -1114,6 +1146,7 @@ export default function LeadReportModal({
     apiCall('/whatsapp/generate-link', 'POST', {
       lead_id: lead.id,
       message: msgToSend,
+      schoolIds: activeSchoolIds,
     })
       .then((res) => {
         if (res?.logUuid || res?.log_id) setLastWaLogUuid(res.logUuid || res.log_id);
@@ -1133,6 +1166,17 @@ export default function LeadReportModal({
 
   // Confirm WhatsApp Sent (Logs to timeline & resolves pending queue)
   const handleConfirmWhatsAppSent = async () => {
+    const activeToSend = waSelectedSchools.length > 0 ? waSelectedSchools : getActiveSchoolsForWhatsApp();
+    const firstMismatched = activeToSend
+      .map((item: any) => item?.school || item)
+      .find((sc: any) => sc && !matchesLeadBoard(sc));
+    if (firstMismatched) {
+      guardBoardBeforeAdd(firstMismatched, true);
+      return;
+    }
+    const activeSchoolIds = activeToSend
+      .map((item: any) => (item?.school || item)?.id)
+      .filter(Boolean);
     const cleanPhone = String(lead.fatherPhone || lead.mobile || lead.parentPhone || '').replace(/\D/g, '').slice(-10);
     const msgToSend = getFinalMessageToSend();
     setIsSendingWa(true);
@@ -1142,8 +1186,12 @@ export default function LeadReportModal({
         log_uuid: lastWaLogUuid,
         recipient_mobile: cleanPhone,
         message: msgToSend,
+        schoolIds: activeSchoolIds,
         notes: `Shortlist sent (${selectedLanguage.toUpperCase()}) via WhatsApp Web`,
-      }).catch(async () => {
+      }).catch(async (err: any) => {
+        if (String(err?.message || '').toLowerCase().includes('board mismatch')) {
+          throw err;
+        }
         // Fallback: log remark
         await apiCall(`/leads/${lead.id}/remarks`, 'POST', {
           note: `WhatsApp shortlist sent to parent (${cleanPhone}) in ${selectedLanguage.toUpperCase()}`,
@@ -1325,7 +1373,52 @@ export default function LeadReportModal({
     ? masterSchoolsList.filter((s: any) => matchesLeadAreaEffective(s)).length
     : masterSchoolsList.length;
 
-  // Filtered manual schools for search, state & partner/tie-up filter (Partner schools sorted first)
+  const leadAllowedBoards = String(lead.preferredBoard || lead.board || '')
+    .split(/[,/&+]/)
+    .map((b) => b.trim())
+    .filter((b) => b && !['any', 'all', 'open'].includes(b.toLowerCase()));
+
+  const matchesLeadBoard = (s: any): boolean => {
+    if (leadAllowedBoards.length === 0) return true;
+    const primaryBoardStr = String(s?.board || '').trim();
+    const schoolBoardsRaw = (
+      primaryBoardStr
+        ? primaryBoardStr.split(/[,/&+]/)
+        : [
+            ...(Array.isArray(s?.boards) ? s.boards : []),
+            ...(Array.isArray(s?.details?.boards) ? s.details.boards : []),
+          ]
+    )
+      .map((b: any) => String(b || '').trim().toLowerCase())
+      .filter(Boolean);
+    if (schoolBoardsRaw.length === 0) return false;
+    return leadAllowedBoards.some((lbRaw) => {
+      const lb = lbRaw.toLowerCase();
+      return schoolBoardsRaw.some((sb) => {
+        if (sb === lb) return true;
+        if ((lb.includes('igcse') || lb.includes('cambridge')) && (sb.includes('igcse') || sb.includes('cambridge'))) return true;
+        if (lb === 'icse' && (sb === 'icse' || sb === 'isc')) return true;
+        if (lb.includes('state') && sb.includes('state')) return true;
+        if (lb === 'ib' && (sb === 'ib' || sb === 'ibdp')) return true;
+        return false;
+      });
+    });
+  };
+
+  const guardBoardBeforeAdd = (sc: any, closeWaFirst = false): boolean => {
+    if (matchesLeadBoard(sc)) return true;
+    const schoolBoard = String(sc?.board || 'Other').trim();
+    setBoardMismatchPrompt({
+      schoolName: String(sc?.name || 'This school'),
+      schoolBoard,
+      leadBoards: leadAllowedBoards.join(', '),
+      fromWaModal: closeWaFirst,
+      schoolObj: sc,
+    });
+    return false;
+  };
+
+  // Filtered manual schools for search, state & partner/tie-up filter (Matching board first, then Partner schools)
   const filteredManualSchools = masterSchoolsList
     .filter((s: any) => {
       const isPartner = Boolean(s.isPartner);
@@ -1341,7 +1434,11 @@ export default function LeadReportModal({
       const searchableText = `${s.name || ''} ${s.city || ''} ${s.state || ''} ${s.board || ''} ${s.gender || s.genderType || s.type || ''} ${s.schoolCode || ''} ${s.area || s.locality || ''} ${s.classes || ''} ${s.boardingType || ''}`.toLowerCase();
       return tokens.every((token) => searchableText.includes(token));
     })
-    .sort((a: any, b: any) => (b.isPartner ? 1 : 0) - (a.isPartner ? 1 : 0));
+    .sort((a: any, b: any) => {
+      const bmDiff = (matchesLeadBoard(b) ? 1 : 0) - (matchesLeadBoard(a) ? 1 : 0);
+      if (bmDiff !== 0) return bmDiff;
+      return (b.isPartner ? 1 : 0) - (a.isPartner ? 1 : 0);
+    });
 
   // Handle Direct Call & Log
   const handleLogCallAction = async (e: React.FormEvent) => {
@@ -2395,7 +2492,8 @@ export default function LeadReportModal({
                     <button
                       type="button"
                       onClick={() => {
-                        const recSchools = suggestedSchools.length > 0 ? suggestedSchools.slice(0, 4) : getActiveSchoolsForWhatsApp();
+                        const boardMatchedRecs = suggestedSchools.filter((s: any) => matchesLeadBoard(s.school || s));
+                        const recSchools = boardMatchedRecs.length > 0 ? boardMatchedRecs.slice(0, 4) : getActiveSchoolsForWhatsApp();
                         setWaSelectedSchools(recSchools);
                         const eng = generateEnglishMessage(recSchools);
                         const trans = generateTranslatedMessage(selectedLanguage, recSchools);
@@ -2615,11 +2713,38 @@ export default function LeadReportModal({
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
                       <div style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        <CrmIcon name="search" size={14} color="#2563EB" /> Search &amp; Add School Manually (All Document Schools):
+                        <CrmIcon name="search" size={14} color="#2563EB" /> Search &amp; Add School Manually:
                       </div>
-                      <span style={{ fontSize: '11px', color: '#059669', fontWeight: 700, backgroundColor: '#DCFCE7', padding: '2px 8px', borderRadius: '4px' }}>
-                        Showing {filteredManualSchools.length} of {masterSchoolsList.length} Schools
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                        {leadAllowedBoards.length > 0 && (
+                          <span style={{ fontSize: '11px', color: '#1E40AF', fontWeight: 700, backgroundColor: '#DBEAFE', padding: '2px 8px', borderRadius: '4px' }}>
+                            Board: {leadAllowedBoards.join(', ')}
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowFullEditModal(true)}
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            color: '#1D4ED8',
+                            backgroundColor: '#FFFFFF',
+                            border: '1px solid #93C5FD',
+                            borderRadius: '5px',
+                            padding: '2px 8px',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                          }}
+                          title="Edit Lead Form to add another board (e.g. State Board, ICSE, IB)"
+                        >
+                          <CrmIcon name="edit" size={11} color="#1D4ED8" /> Edit Lead Board
+                        </button>
+                        <span style={{ fontSize: '11px', color: '#059669', fontWeight: 700, backgroundColor: '#DCFCE7', padding: '2px 8px', borderRadius: '4px' }}>
+                          Showing {filteredManualSchools.length} Schools
+                        </span>
+                      </div>
                     </div>
 
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
@@ -2888,24 +3013,38 @@ export default function LeadReportModal({
                                 >
                                   <CrmIcon name="book" size={12} /> Dossier
                                 </button>
-                                <button
-                                  type="button"
-                                  disabled={isShortlisted || addingSchoolId === s.id}
-                                  onClick={() => handleAddSchoolToShortlist(s)}
-                                  style={{
-                                    backgroundColor: isShortlisted ? '#DCFCE7' : '#1D4ED8',
-                                    color: isShortlisted ? '#15803D' : '#FFFFFF',
-                                    border: isShortlisted ? '1px solid #86EFAC' : 'none',
-                                    borderRadius: '6px',
-                                    padding: '5px 12px',
-                                    fontSize: '11px',
-                                    fontWeight: 700,
-                                    cursor: isShortlisted ? 'default' : 'pointer',
-                                    whiteSpace: 'nowrap',
-                                  }}
-                                >
-                                  {isShortlisted ? 'Shortlisted' : addingSchoolId === s.id ? 'Adding...' : '+ Add to Shortlist'}
-                                </button>
+                                {(() => {
+                                  const boardOk = matchesLeadBoard(s);
+                                  return (
+                                    <button
+                                      type="button"
+                                      disabled={isShortlisted || addingSchoolId === s.id}
+                                      onClick={() => {
+                                        if (!guardBoardBeforeAdd(s, false)) return;
+                                        handleAddSchoolToShortlist(s);
+                                      }}
+                                      style={{
+                                        backgroundColor: isShortlisted ? '#DCFCE7' : boardOk ? '#1D4ED8' : '#FEF3C7',
+                                        color: isShortlisted ? '#15803D' : boardOk ? '#FFFFFF' : '#92400E',
+                                        border: isShortlisted ? '1px solid #86EFAC' : boardOk ? 'none' : '1px solid #FCD34D',
+                                        borderRadius: '6px',
+                                        padding: '5px 12px',
+                                        fontSize: '11px',
+                                        fontWeight: 700,
+                                        cursor: isShortlisted ? 'default' : 'pointer',
+                                        whiteSpace: 'nowrap',
+                                      }}
+                                    >
+                                      {isShortlisted
+                                        ? 'Shortlisted'
+                                        : addingSchoolId === s.id
+                                          ? 'Adding...'
+                                          : boardOk
+                                            ? '+ Add to Shortlist'
+                                            : 'Edit Board to Add'}
+                                    </button>
+                                  );
+                                })()}
                               </div>
                             </div>
                           );
@@ -3990,6 +4129,8 @@ export default function LeadReportModal({
               return waSearchTokens.every((t) => hay.includes(t));
             })
             .sort((a: any, b: any) => {
+              const bmDiff = (matchesLeadBoard(b.school || b) ? 1 : 0) - (matchesLeadBoard(a.school || a) ? 1 : 0);
+              if (bmDiff !== 0) return bmDiff;
               const ap = isSchoolTieUp(a.school || a) ? 1 : 0;
               const bp = isSchoolTieUp(b.school || b) ? 1 : 0;
               return bp - ap;
@@ -4127,6 +4268,9 @@ export default function LeadReportModal({
                         </span>
                       </span>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '12px', color: '#1E3A8A', fontWeight: 700, background: '#E0E7FF', padding: '2px 8px', borderRadius: '6px' }}>
+                          Board: {leadAllowedBoards.length > 0 ? leadAllowedBoards.join(', ') : 'Any'}
+                        </span>
                         <span style={{ fontSize: '12.5px', color: '#1D4ED8', fontWeight: 700 }}>
                           Budget: {lead.annualBudget || lead.budget_range || '₹4L – ₹5L'}
                         </span>
@@ -4163,6 +4307,51 @@ export default function LeadReportModal({
                           marginBottom: '10px',
                         }}
                       >
+                        {/* Board Lock Banner + Quick Edit Lead Board Button */}
+                        {leadAllowedBoards.length > 0 && (
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              flexWrap: 'wrap',
+                              gap: '6px',
+                              marginBottom: '8px',
+                              padding: '6px 10px',
+                              borderRadius: '7px',
+                              backgroundColor: '#EFF6FF',
+                              border: '1px solid #BFDBFE',
+                              fontSize: '11.5px',
+                              color: '#1E3A8A',
+                            }}
+                          >
+                            <span>
+                              Lead Board: <strong>{leadAllowedBoards.join(', ')}</strong> — To add another board&apos;s school, update Lead Form first.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowWhatsAppModal(false);
+                                setShowFullEditModal(true);
+                              }}
+                              style={{
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                color: '#FFFFFF',
+                                backgroundColor: '#2563EB',
+                                border: 'none',
+                                borderRadius: '5px',
+                                padding: '3px 9px',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                              }}
+                            >
+                              <CrmIcon name="edit" size={11} color="#FFFFFF" /> Edit Lead Board
+                            </button>
+                          </div>
+                        )}
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
                           <input
                             type="text"
@@ -4328,11 +4517,15 @@ export default function LeadReportModal({
                             availableSchoolsToAdd.map((s: any, i: number) => {
                               const sc = s.school || s;
                               const isTieUp = isSchoolTieUp(sc);
+                              const boardOk = matchesLeadBoard(sc);
                               return (
                                 <button
                                   key={sc.id || i}
                                   type="button"
-                                  onClick={() => handleAddSchoolInWaModal(sc)}
+                                  onClick={() => {
+                                    if (!guardBoardBeforeAdd(sc, true)) return;
+                                    handleAddSchoolInWaModal(sc);
+                                  }}
                                   style={{
                                     display: 'flex',
                                     justifyContent: 'space-between',
@@ -4343,8 +4536,8 @@ export default function LeadReportModal({
                                     textAlign: 'left',
                                     padding: '6px 10px',
                                     borderRadius: '8px',
-                                    border: isTieUp ? '1px solid #A7F3D0' : '1px solid #E2E8F0',
-                                    backgroundColor: isTieUp ? '#F0FDF4' : '#F8FAFC',
+                                    border: !boardOk ? '1px solid #FDE68A' : isTieUp ? '1px solid #A7F3D0' : '1px solid #E2E8F0',
+                                    backgroundColor: !boardOk ? '#FFFBEB' : isTieUp ? '#F0FDF4' : '#F8FAFC',
                                     cursor: 'pointer',
                                     fontSize: '12px',
                                   }}
@@ -4372,16 +4565,17 @@ export default function LeadReportModal({
                                     </span>
                                     <span
                                       style={{
-                                        color: '#1D4ED8',
+                                        color: boardOk ? '#1D4ED8' : '#92400E',
                                         fontWeight: 800,
                                         fontSize: '11px',
                                         flexShrink: 0,
-                                        backgroundColor: '#DBEAFE',
+                                        backgroundColor: boardOk ? '#DBEAFE' : '#FEF3C7',
+                                        border: boardOk ? 'none' : '1px solid #FCD34D',
                                         padding: '3px 9px',
                                         borderRadius: '6px',
                                       }}
                                     >
-                                      + Add
+                                      {boardOk ? '+ Add' : `Different Board: ${sc.board || 'Other'}`}
                                     </span>
                                   </span>
                                 </button>
@@ -4439,6 +4633,20 @@ export default function LeadReportModal({
                                 {idx + 1}
                               </span>
                               <span style={{ wordBreak: 'break-word' }}>{sc.name}</span>
+                              <span
+                                style={{
+                                  fontSize: '10px',
+                                  fontWeight: 800,
+                                  padding: '2px 7px',
+                                  borderRadius: '999px',
+                                  backgroundColor: matchesLeadBoard(sc) ? '#EFF6FF' : '#FEF3C7',
+                                  color: matchesLeadBoard(sc) ? '#1D4ED8' : '#92400E',
+                                  border: matchesLeadBoard(sc) ? '1px solid #BFDBFE' : '1px solid #FCD34D',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {sc.board || 'CBSE'}
+                              </span>
                               <span style={{ color: '#2563EB', fontSize: '11.5px', fontWeight: 600, flexShrink: 0 }}>
                                 ({formatSchoolFee(sc)})
                               </span>
@@ -5661,18 +5869,185 @@ export default function LeadReportModal({
           </div>
         )}
 
+        {boardMismatchPrompt && (
+          <div
+            className="modal-overlay"
+            style={{
+              zIndex: 2500,
+              backgroundColor: 'rgba(15, 23, 42, 0.65)',
+              backdropFilter: 'blur(3px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px',
+            }}
+            onClick={() => setBoardMismatchPrompt(null)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                backgroundColor: '#FFFFFF',
+                borderRadius: '14px',
+                border: '1.5px solid #FCD34D',
+                maxWidth: '440px',
+                width: '100%',
+                boxShadow: '0 20px 45px rgba(15, 23, 42, 0.28)',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  backgroundColor: '#FFFBEB',
+                  borderBottom: '1px solid #FDE68A',
+                  padding: '14px 18px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#92400E', fontWeight: 800, fontSize: '14.5px' }}>
+                  <CrmIcon name="alert" size={18} color="#D97706" />
+                  <span>Board Mismatch Detected</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBoardMismatchPrompt(null)}
+                  style={{ border: 'none', background: 'none', color: '#64748B', cursor: 'pointer', display: 'inline-flex' }}
+                >
+                  <CrmIcon name="x" size={16} />
+                </button>
+              </div>
+
+              <div style={{ padding: '16px 18px', fontSize: '13px', color: '#334155', lineHeight: 1.55 }}>
+                <p style={{ margin: '0 0 10px 0' }}>
+                  This lead is currently registered for{' '}
+                  <strong style={{ color: '#1D4ED8' }}>{boardMismatchPrompt.leadBoards}</strong>. You cannot send{' '}
+                  <strong>{boardMismatchPrompt.schoolName}</strong> (
+                  <strong style={{ color: '#B45309' }}>{boardMismatchPrompt.schoolBoard}</strong>) without updating the lead form first.
+                </p>
+                <p style={{ margin: 0, fontSize: '12.5px', color: '#475569' }}>
+                  Please edit the lead and add{' '}
+                  <strong>{boardMismatchPrompt.schoolBoard}</strong> to send this school.
+                </p>
+              </div>
+
+              <div
+                style={{
+                  padding: '12px 18px',
+                  borderTop: '1px solid #F1F5F9',
+                  backgroundColor: '#F8FAFC',
+                  display: 'flex',
+                  justifyContent: 'flex-end',
+                  gap: '10px',
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  onClick={() => setBoardMismatchPrompt(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const shouldCloseWa = boardMismatchPrompt.fromWaModal;
+                    const targetSchool = boardMismatchPrompt.schoolObj;
+                    setBoardMismatchPrompt(null);
+                    setPendingBoardAddSchool(targetSchool || null);
+                    setReopenWaAfterEdit(shouldCloseWa);
+                    if (shouldCloseWa) setShowWhatsAppModal(false);
+                    setEditModalFocusBoard(true);
+                    setShowFullEditModal(true);
+                  }}
+                  style={{
+                    backgroundColor: '#2563EB',
+                    color: '#FFFFFF',
+                    border: 'none',
+                    borderRadius: '7px',
+                    padding: '7px 15px',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <CrmIcon name="edit" size={13} color="#FFFFFF" />
+                  <span>Edit Lead Form &amp; Add Board</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {showFullEditModal && (
           <EditLeadModal
             lead={lead}
             zIndex={2450}
-            onClose={() => setShowFullEditModal(false)}
+            focusBoard={editModalFocusBoard}
+            onClose={() => {
+              setShowFullEditModal(false);
+              setEditModalFocusBoard(false);
+              if (reopenWaAfterEdit) {
+                setShowWhatsAppModal(true);
+                setReopenWaAfterEdit(false);
+              }
+              setPendingBoardAddSchool(null);
+            }}
             onRefresh={() => {
+              const queuedSchool = pendingBoardAddSchool;
+              const shouldReopenWa = reopenWaAfterEdit;
+              setPendingBoardAddSchool(null);
+              setReopenWaAfterEdit(false);
+              setEditModalFocusBoard(false);
               apiCall(`/leads/${lead.id}`)
                 .then((res) => {
                   const updated = res?.lead || res?.data?.lead || res?.data || res;
-                  if (updated && updated.id) setLead(updated);
+                  if (updated && updated.id) {
+                    setLead(updated);
+                    if (queuedSchool) {
+                      const updatedBoardTokens = String(updated.preferredBoard || updated.board || '')
+                        .split(/[,/&+]/)
+                        .map((b: string) => b.trim().toLowerCase())
+                        .filter((b: string) => b && !['any', 'all', 'open'].includes(b));
+                      const primaryBoardStr = String(queuedSchool?.board || '').trim();
+                      const sBoards = (primaryBoardStr ? primaryBoardStr.split(/[,/&+]/) : [])
+                        .map((b: string) => b.trim().toLowerCase())
+                        .filter(Boolean);
+                      const nowMatches =
+                        updatedBoardTokens.length === 0 ||
+                        updatedBoardTokens.some((lb: string) =>
+                          sBoards.some((sb: string) => {
+                            if (sb === lb) return true;
+                            if ((lb.includes('igcse') || lb.includes('cambridge')) && (sb.includes('igcse') || sb.includes('cambridge'))) return true;
+                            if (lb === 'icse' && (sb === 'icse' || sb === 'isc')) return true;
+                            if (lb.includes('state') && sb.includes('state')) return true;
+                            if (lb === 'ib' && (sb === 'ib' || sb === 'ibdp')) return true;
+                            return false;
+                          }),
+                        );
+                      if (nowMatches) {
+                        if (shouldReopenWa) {
+                          handleAddSchoolInWaModal(queuedSchool);
+                        } else {
+                          handleAddSchoolToShortlist(queuedSchool);
+                        }
+                      }
+                    }
+                  }
+                  if (shouldReopenWa) {
+                    setShowWhatsAppModal(true);
+                  }
                 })
-                .catch(() => {});
+                .catch(() => {
+                  if (shouldReopenWa) setShowWhatsAppModal(true);
+                })
+                .finally(() => {
+                  loadLeadDetailsAndHistory();
+                });
               if (onRefresh) onRefresh();
             }}
             onShowToast={onShowToast}

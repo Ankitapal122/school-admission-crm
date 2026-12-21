@@ -146,11 +146,57 @@ export class CommunicationsService {
     return out;
   }
 
+  private async validateSchoolsBoardMatch(lead: any, rawSchoolIds: any) {
+    if (!lead || !Array.isArray(rawSchoolIds) || rawSchoolIds.length === 0) return;
+    const ids = rawSchoolIds.map((x) => String(x || '').trim()).filter(Boolean);
+    if (ids.length === 0) return;
+    const leadBoardTokens = String(lead.preferredBoard || '')
+      .split(/[,/&+]/)
+      .map((b) => b.trim().toLowerCase())
+      .filter((b) => b && !['any', 'all', 'open'].includes(b));
+    if (leadBoardTokens.length === 0) return;
+
+    const matchedSchools = await this.prisma.school.findMany({
+      where: { id: { in: ids }, deletedAt: null },
+      select: { id: true, name: true, board: true, details: true },
+    });
+    for (const sc of matchedSchools) {
+      const primaryBoardStr = String(sc.board || '').trim();
+      const sBoards = (
+        primaryBoardStr
+          ? primaryBoardStr.split(/[,/&+]/)
+          : Array.isArray((sc.details as any)?.boards)
+            ? (sc.details as any).boards
+            : []
+      )
+        .map((b: any) => String(b || '').trim().toLowerCase())
+        .filter(Boolean);
+      const ok =
+        sBoards.length > 0 &&
+        leadBoardTokens.some((lb) =>
+          sBoards.some((sb: string) => {
+            if (sb === lb) return true;
+            if ((lb.includes('igcse') || lb.includes('cambridge')) && (sb.includes('igcse') || sb.includes('cambridge'))) return true;
+            if (lb === 'icse' && (sb === 'icse' || sb === 'isc')) return true;
+            if (lb.includes('state') && sb.includes('state')) return true;
+            if (lb === 'ib' && (sb === 'ib' || sb === 'ibdp')) return true;
+            return false;
+          }),
+        );
+      if (!ok) {
+        throw new BadRequestException(
+          `Board mismatch: Update the lead form with ${sc.board || 'this board'} before sending ${sc.name}.`,
+        );
+      }
+    }
+  }
+
   async generateWhatsappLink(body: any, actor: any) {
     const leadRef = body.lead_id || body.leadId;
     if (!leadRef) throw new BadRequestException('lead_id is required.');
 
     const lead = await this.resolveLead(leadRef);
+    await this.validateSchoolsBoardMatch(lead, body.schoolIds || body.school_ids);
     await this.enforceLayer3Gate(actor.id, lead.id, Boolean(body.force));
 
     const recipientType = body.recipient_type || body.recipientType || 'parent';
@@ -286,6 +332,9 @@ export class CommunicationsService {
     }
 
     let lead = leadRef ? await this.resolveLead(leadRef) : null;
+    if (lead) {
+      await this.validateSchoolsBoardMatch(lead, body.schoolIds || body.school_ids);
+    }
     if (!lead && recipientMobile) {
       const norm = normalizeIndianPhone(recipientMobile, false);
       if (norm) {
