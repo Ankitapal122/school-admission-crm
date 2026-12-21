@@ -2315,11 +2315,21 @@ export function LeadsView({
                               </span>
                             )}
                           </td>
-                          <td style={{ maxWidth: '240px', fontSize: '12px', color: '#475569' }}>
+                          <td
+                            style={{
+                              minWidth: '190px',
+                              maxWidth: '240px',
+                              fontSize: '12px',
+                              color: '#475569',
+                              whiteSpace: 'normal',
+                              wordBreak: 'break-word',
+                              lineHeight: 1.4,
+                            }}
+                          >
                             {t.postTourFeedback || (missed ? 'Scheduled date passed — call parent to reschedule.' : 'Scheduled visit pending')}
                           </td>
-                          <td style={{ whiteSpace: 'nowrap' }}>
-                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          <td style={{ whiteSpace: 'nowrap', minWidth: '175px', verticalAlign: 'middle' }}>
+                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'nowrap', alignItems: 'center' }}>
                               {phone && (
                                 <a
                                   href={`tel:${phone.replace(/\s+/g, '')}`}
@@ -2330,7 +2340,15 @@ export function LeadsView({
                                     }
                                   }}
                                   className="btn btn-sm btn-outline"
-                                  style={{ textDecoration: 'none', fontSize: '11.5px' }}
+                                  style={{
+                                    textDecoration: 'none',
+                                    fontSize: '11.5px',
+                                    flexShrink: 0,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    padding: '5px 10px',
+                                  }}
                                 >
                                   <CrmIcon name="phone" size={13} /> Call
                                 </a>
@@ -2339,6 +2357,12 @@ export function LeadsView({
                                 <button
                                   type="button"
                                   className="btn btn-sm btn-primary"
+                                  style={{
+                                    fontSize: '11.5px',
+                                    flexShrink: 0,
+                                    whiteSpace: 'nowrap',
+                                    padding: '5px 11px',
+                                  }}
                                   onClick={() => setSelectedLead(matchedLead)}
                                 >
                                   Open Dossier

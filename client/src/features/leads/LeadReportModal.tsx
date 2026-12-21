@@ -1467,18 +1467,18 @@ export default function LeadReportModal({
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Header Row */}
+        {/* Top Header Row (Matches Reference Mobile & Desktop Header) */}
         <div
           className="lead-modal-header"
           style={{
             backgroundColor: '#FFFFFF',
             borderBottom: '1px solid #E2E8F0',
-            padding: '12px 20px',
+            padding: '13px 18px',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
             flexWrap: 'wrap',
-            gap: '8px',
+            gap: '10px',
           }}
         >
           <button
@@ -1487,34 +1487,62 @@ export default function LeadReportModal({
             style={{
               background: 'none',
               border: 'none',
-              color: '#2563EB',
-              fontSize: '13px',
+              color: '#0F172A',
+              fontSize: '15px',
               fontWeight: 700,
               cursor: 'pointer',
-              display: 'flex',
+              display: 'inline-flex',
               alignItems: 'center',
-              gap: '6px',
+              gap: '8px',
+              padding: '2px 4px',
             }}
           >
-            ← Back to Leads
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F172A" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M19 12H5" />
+              <path d="m12 19-7-7 7-7" />
+            </svg>
+            <span>Leads</span>
           </button>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <span style={{ fontSize: '13px', color: '#475569', fontWeight: 600 }}>
               {lead.leadNumber || lead.id?.slice(0, 8) || 'LD000123'}
             </span>
             <span
               style={{
                 backgroundColor: '#2563EB',
                 color: '#FFFFFF',
-                fontSize: '10px',
-                fontWeight: 800,
-                padding: '2px 8px',
-                borderRadius: '6px',
-                letterSpacing: '0.5px',
+                fontSize: '12px',
+                fontWeight: 700,
+                padding: '4px 12px',
+                borderRadius: '999px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                lineHeight: 1.2,
               }}
             >
-              {String(lead.status || 'NEW').toUpperCase()}
+              <span
+                style={{
+                  width: '14px',
+                  height: '14px',
+                  borderRadius: '999px',
+                  background: '#FFFFFF',
+                  color: '#2563EB',
+                  fontSize: '10px',
+                  fontWeight: 900,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                ✓
+              </span>
+              <span>
+                {String(lead.status || 'New')
+                  .replace(/_/g, ' ')
+                  .replace(/\b\w/g, (c) => c.toUpperCase())}
+              </span>
             </span>
           </div>
         </div>
@@ -1531,152 +1559,516 @@ export default function LeadReportModal({
           >
             {/* LEFT COLUMN: Student Card, Budget Match Schools, Add Remark, History Timeline */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', minWidth: 0 }}>
-              {/* 1. Student Card Matching Image 2 */}
-              <div
-                style={{
-                  backgroundColor: '#FFFFFF',
-                  borderRadius: '12px',
-                  border: '1px solid #E2E8F0',
-                  padding: '16px',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: '14.5px',
-                    fontWeight: 800,
-                    color: '#0F172A',
-                    marginBottom: '12px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  <CrmIcon name="user" size={16} color="#2563EB" />
-                  <span>
-                    {lead.studentName || 'Student Name'} | Class {String(lead.admissionClass || lead.applyingForGrade || '6').replace(/^class\s*/i, '')} | {lead.board || lead.preferredBoard || 'CBSE'}
-                  </span>
-                </div>
+              {/* 1. Student Card (Desktop 2-col layout + Mobile 3-card layout matching Reference Image 3) */}
+              {(() => {
+                const rawPref = String(lead.preferredLocation || '').trim();
+                const pMatch = rawPref.match(/\(([^)]+)\)\s*$/);
+                const statesArr = pMatch
+                  ? pMatch[1].split(/[,&]/).map((s: string) => s.trim()).filter(Boolean)
+                  : String(lead.state || lead.remarksJson?.state || '')
+                      .split(/[,&]/)
+                      .map((s: string) => s.trim())
+                      .filter(Boolean);
+                const citiesStr = pMatch ? rawPref.slice(0, pMatch.index).trim() : rawPref;
+                const citiesArr = citiesStr
+                  ? citiesStr.split(',').map((c: string) => c.trim()).filter(Boolean)
+                  : [];
+                const compactCityText =
+                  citiesArr.length > 3
+                    ? `${citiesArr.slice(0, 3).join(', ')} (+${citiesArr.length - 3} more)`
+                    : citiesArr.join(', ') || lead.city || 'N/A';
+                const boardingMap: Record<string, string> = {
+                  boarding: 'Boarding School',
+                  day_boarding: 'Day Boarding',
+                  day_school: 'Day School',
+                };
+                const categoryText =
+                  boardingMap[String(lead.boardingPreference || '').toLowerCase()] || 'Boarding School';
+                const gradeText =
+                  (lead.applyingForGrade && String(lead.applyingForGrade).toUpperCase() !== 'TBD'
+                    ? lead.applyingForGrade
+                    : null) ||
+                  lead.admissionClass ||
+                  (lead.classGrade ? `Class ${lead.classGrade}` : 'N/A');
+                const regDateText = lead.createdAt
+                  ? new Date(lead.createdAt).toLocaleString('en-IN', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : 'N/A';
+                const mobileText = lead.parentPhone || lead.fatherPhone || lead.mobile || 'N/A';
+                const emailText = lead.parentEmail || lead.email || lead.remarksJson?.parentEmail || 'N/A';
+                const boardText = lead.preferredBoard || lead.board || 'CBSE';
+                const budgetText = lead.annualBudget || lead.budget_range || 'N/A';
+                const initials = String(lead.studentName || 'ST')
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((p: string) => p.charAt(0).toUpperCase())
+                  .join('') || 'ST';
+                const activeWaSchoolsCount = getActiveSchoolsForWhatsApp().length;
 
-                {!isEditing ? (() => {
-                  const rawPref = String(lead.preferredLocation || '').trim();
-                  const pMatch = rawPref.match(/\(([^)]+)\)\s*$/);
-                  const statesArr = pMatch
-                    ? pMatch[1].split(/[,&]/).map((s: string) => s.trim()).filter(Boolean)
-                    : String(lead.state || lead.remarksJson?.state || '')
-                        .split(/[,&]/)
-                        .map((s: string) => s.trim())
-                        .filter(Boolean);
-                  const citiesStr = pMatch ? rawPref.slice(0, pMatch.index).trim() : rawPref;
-                  const citiesArr = citiesStr
-                    ? citiesStr.split(',').map((c: string) => c.trim()).filter(Boolean)
-                    : [];
-                  const compactCityText =
-                    citiesArr.length > 3
-                      ? `${citiesArr.slice(0, 3).join(', ')} (+${citiesArr.length - 3} more)`
-                      : citiesArr.join(', ') || lead.city || 'N/A';
-                  const boardingMap: Record<string, string> = {
-                    boarding: 'Boarding School',
-                    day_boarding: 'Day Boarding',
-                    day_school: 'Day School',
-                  };
-                  const categoryText =
-                    boardingMap[String(lead.boardingPreference || '').toLowerCase()] || 'Boarding School';
-                  const gradeText =
-                    (lead.applyingForGrade && String(lead.applyingForGrade).toUpperCase() !== 'TBD'
-                      ? lead.applyingForGrade
-                      : null) ||
-                    lead.admissionClass ||
-                    (lead.classGrade ? `Class ${lead.classGrade}` : 'N/A');
-                  const regDateText = lead.createdAt
-                    ? new Date(lead.createdAt).toLocaleString('en-IN', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })
-                    : 'N/A';
-                  const mobileText = lead.parentPhone || lead.fatherPhone || lead.mobile || 'N/A';
+                return (
+                  <>
+                    {/* MOBILE VIEW (<= 768px): Exact 3-Card Layout + 2-Column Action Buttons */}
+                    {!isEditing && (
+                      <div className="lead-report-mobile-view">
+                        {/* Mobile Card 1: Avatar + Name + Subtitle + Budget & Matched Pills + Registered */}
+                        <div className="lead-report-mobile-card">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                            <div
+                              style={{
+                                width: '48px',
+                                height: '48px',
+                                borderRadius: '999px',
+                                background: '#1E40AF',
+                                color: '#FFFFFF',
+                                fontSize: '17px',
+                                fontWeight: 800,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0,
+                                letterSpacing: '0.02em',
+                              }}
+                            >
+                              {initials}
+                            </div>
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{ fontSize: '16.5px', fontWeight: 800, color: '#0F172A', lineHeight: 1.25 }}>
+                                {lead.studentName || 'Student Name'}
+                              </div>
+                              <div style={{ fontSize: '12px', color: '#64748B', fontWeight: 500, marginTop: '2px' }}>
+                                {gradeText} • {boardText} • {categoryText}
+                              </div>
+                            </div>
+                          </div>
 
-                  return (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '12px' }}>
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                padding: '4px 10px',
+                                borderRadius: '7px',
+                                background: '#EFF6FF',
+                                border: '1px solid #BFDBFE',
+                                color: '#1E3A8A',
+                                fontSize: '11.5px',
+                                fontWeight: 700,
+                              }}
+                            >
+                              <CrmIcon name="rupee" size={12} color="#1D4ED8" />
+                              Budget: {budgetText}
+                            </span>
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                padding: '4px 10px',
+                                borderRadius: '7px',
+                                background: '#ECFDF5',
+                                border: '1px solid #BBF7D0',
+                                color: '#15803D',
+                                fontSize: '11.5px',
+                                fontWeight: 700,
+                              }}
+                            >
+                              <CrmIcon name="school" size={12} color="#15803D" />
+                              {leadAreaSchoolsCount} Schools Matched
+                            </span>
+                          </div>
+
+                          <div style={{ textAlign: 'right', fontSize: '11px', color: '#64748B', marginTop: '10px' }}>
+                            Registered: {regDateText}
+                          </div>
+                        </div>
+
+                        {/* Mobile Card 2: STUDENT & PARENT DETAILS */}
+                        <div className="lead-report-mobile-card">
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              fontSize: '11.5px',
+                              fontWeight: 800,
+                              color: '#0F172A',
+                              letterSpacing: '0.03em',
+                              marginBottom: '12px',
+                            }}
+                          >
+                            <CrmIcon name="users" size={14} color="#334155" />
+                            <span>STUDENT &amp; PARENT DETAILS</span>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 10px' }}>
+                            <div>
+                              <div style={{ fontSize: '11px', color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <CrmIcon name="user" size={11} color="#64748B" /> Student Name
+                              </div>
+                              <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', marginTop: '2px', wordBreak: 'break-word' }}>
+                                {lead.studentName || 'N/A'}
+                              </div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '11px', color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <CrmIcon name="users" size={11} color="#64748B" /> Father&apos;s Name
+                              </div>
+                              <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', marginTop: '2px', wordBreak: 'break-word' }}>
+                                {lead.fatherName || lead.parentName || 'N/A'}
+                              </div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '11px', color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <CrmIcon name="phone" size={11} color="#64748B" /> Mobile
+                              </div>
+                              <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A', marginTop: '2px', wordBreak: 'break-word' }}>
+                                {mobileText}
+                              </div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '11px', color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <CrmIcon name="mail" size={11} color="#64748B" /> Email
+                              </div>
+                              <div style={{ fontSize: '12.5px', fontWeight: 600, color: '#0F172A', marginTop: '2px', wordBreak: 'break-all' }}>
+                                {emailText}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Mobile Card 3: ACADEMIC & LOCATION DETAILS */}
+                        <div className="lead-report-mobile-card">
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '6px',
+                              fontSize: '11.5px',
+                              fontWeight: 800,
+                              color: '#0F172A',
+                              letterSpacing: '0.03em',
+                              marginBottom: '12px',
+                            }}
+                          >
+                            <CrmIcon name="award" size={14} color="#334155" />
+                            <span>ACADEMIC &amp; LOCATION DETAILS</span>
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 10px' }}>
+                            <div>
+                              <div style={{ fontSize: '11px', color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <CrmIcon name="book-open" size={11} color="#64748B" /> Class &amp; Board
+                              </div>
+                              <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
+                                {gradeText} • {boardText}
+                              </div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '11px', color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <CrmIcon name="school" size={11} color="#64748B" /> Category
+                              </div>
+                              <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
+                                {categoryText}
+                              </div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '11px', color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <CrmIcon name="map-pin" size={11} color="#64748B" /> State
+                              </div>
+                              <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', marginTop: '2px', wordBreak: 'break-word' }}>
+                                {statesArr.join(', ') || 'N/A'}
+                              </div>
+                            </div>
+                            <div>
+                              <div style={{ fontSize: '11px', color: '#64748B', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <CrmIcon name="building" size={11} color="#64748B" /> Cities
+                              </div>
+                              <div style={{ fontSize: '12.5px', fontWeight: 600, color: '#0F172A', marginTop: '2px', wordBreak: 'break-word' }}>
+                                {compactCityText}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Mobile CALL ACTIONS (2 side-by-side buttons) */}
+                        <div>
+                          <div style={{ fontSize: '11px', fontWeight: 800, color: '#334155', letterSpacing: '0.04em', marginBottom: '7px' }}>
+                            CALL ACTIONS
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                            <button
+                              type="button"
+                              onClick={handleStartCall}
+                              style={{
+                                backgroundColor: activeCallStartMs ? '#15803D' : '#1D4ED8',
+                                color: '#FFFFFF',
+                                border: 'none',
+                                borderRadius: '10px',
+                                padding: '10px 10px',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '8px',
+                                textAlign: 'left',
+                              }}
+                            >
+                              <CrmIcon name="phone" size={16} color="#FFFFFF" />
+                              <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2, minWidth: 0 }}>
+                                <span style={{ fontSize: '12.5px', fontWeight: 700 }}>
+                                  {activeCallStartMs ? `On Call (${formatCallSeconds(activeCallElapsedSec)})` : 'Call Parent'}
+                                </span>
+                                <span style={{ fontSize: '10px', fontWeight: 500, opacity: 0.9, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {mobileText}
+                                </span>
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowCallSchoolModal(true)}
+                              style={{
+                                backgroundColor: '#2563EB',
+                                color: '#FFFFFF',
+                                border: 'none',
+                                borderRadius: '10px',
+                                padding: '10px 10px',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '8px',
+                                textAlign: 'left',
+                              }}
+                            >
+                              <CrmIcon name="phone" size={16} color="#FFFFFF" />
+                              <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
+                                <span style={{ fontSize: '12.5px', fontWeight: 700 }}>Call School</span>
+                                <span style={{ fontSize: '10px', fontWeight: 500, opacity: 0.9 }}>Partner Schools</span>
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Mobile WHATSAPP ACTIONS (2 side-by-side buttons: Solid Green + Outlined Green) */}
+                        <div>
+                          <div style={{ fontSize: '11px', fontWeight: 800, color: '#334155', letterSpacing: '0.04em', marginBottom: '7px' }}>
+                            WHATSAPP ACTIONS
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenWhatsAppModal(false)}
+                              style={{
+                                backgroundColor: '#16A34A',
+                                color: '#FFFFFF',
+                                border: 'none',
+                                borderRadius: '10px',
+                                padding: '10px 10px',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '8px',
+                                textAlign: 'left',
+                              }}
+                            >
+                              <CrmIcon name="whatsapp" size={17} color="#FFFFFF" />
+                              <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
+                                <span style={{ fontSize: '12.5px', fontWeight: 700 }}>WhatsApp Parent</span>
+                                <span style={{ fontSize: '10px', fontWeight: 500, opacity: 0.92 }}>
+                                  Share {activeWaSchoolsCount} Schools
+                                </span>
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenSchoolWaModal()}
+                              style={{
+                                backgroundColor: '#FFFFFF',
+                                color: '#0F172A',
+                                border: '1.5px solid #22C55E',
+                                borderRadius: '10px',
+                                padding: '10px 10px',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '8px',
+                                textAlign: 'left',
+                              }}
+                            >
+                              <CrmIcon name="whatsapp" size={17} color="#16A34A" />
+                              <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
+                                <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#0F172A' }}>WhatsApp School</span>
+                                <span style={{ fontSize: '10px', fontWeight: 500, color: '#475569' }}>Send Lead Details</span>
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Mobile OTHER ACTIONS (2 side-by-side buttons) */}
+                        <div>
+                          <div style={{ fontSize: '11px', fontWeight: 800, color: '#334155', letterSpacing: '0.04em', marginBottom: '7px' }}>
+                            OTHER ACTIONS
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                            <button
+                              type="button"
+                              onClick={() => openVisitCalendarModal()}
+                              style={{
+                                backgroundColor: '#4F46E5',
+                                color: '#FFFFFF',
+                                border: 'none',
+                                borderRadius: '10px',
+                                padding: '10px 10px',
+                                fontSize: '12.5px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '6px',
+                              }}
+                            >
+                              <CrmIcon name="calendar" size={14} color="#FFFFFF" />
+                              <span>Visit / Calendar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowFullEditModal(true)}
+                              style={{
+                                backgroundColor: '#FFFFFF',
+                                color: '#334155',
+                                border: '1.5px solid #CBD5E1',
+                                borderRadius: '10px',
+                                padding: '10px 10px',
+                                fontSize: '12.5px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '6px',
+                              }}
+                            >
+                              <CrmIcon name="edit" size={14} color="#334155" />
+                              <span>Edit Lead</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* DESKTOP VIEW (> 768px): Original 2-Column Student Card + 3-Column Action Grid */}
                     <div
+                      className="lead-report-desktop-card"
                       style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
-                        gap: '8px 28px',
-                        fontSize: '12.5px',
-                        color: '#475569',
-                        paddingTop: '4px',
+                        backgroundColor: '#FFFFFF',
+                        borderRadius: '12px',
+                        border: '1px solid #E2E8F0',
+                        padding: '16px',
+                        boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
                       }}
                     >
-                      {/* Column 1 */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
-                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
-                          <span style={{ color: '#64748B' }}>Student Name</span>
-                          <span>:</span>
-                          <span style={{ color: '#0F172A', fontWeight: 700 }}>{lead.studentName || 'N/A'}</span>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
-                          <span style={{ color: '#64748B' }}>Father Name</span>
-                          <span>:</span>
-                          <span style={{ color: '#334155', fontWeight: 500 }}>{lead.fatherName || lead.parentName || 'N/A'}</span>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
-                          <span style={{ color: '#64748B' }}>Email</span>
-                          <span>:</span>
-                          <span style={{ color: '#334155', wordBreak: 'break-word' }}>{lead.parentEmail || lead.email || lead.remarksJson?.parentEmail || 'N/A'}</span>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
-                          <span style={{ color: '#64748B' }}>Annual Budget</span>
-                          <span>:</span>
-                          <span style={{ color: '#0F2D59', fontWeight: 700 }}>{lead.annualBudget || lead.budget_range || 'N/A'}</span>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
-                          <span style={{ color: '#64748B' }}>City Name</span>
-                          <span>:</span>
-                          <span style={{ color: '#334155' }}>{compactCityText}</span>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
-                          <span style={{ color: '#64748B' }}>Registered On</span>
-                          <span>:</span>
-                          <span style={{ color: '#334155' }}>{regDateText}</span>
-                        </div>
+                      <div
+                        style={{
+                          fontSize: '14.5px',
+                          fontWeight: 800,
+                          color: '#0F172A',
+                          marginBottom: '12px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                        }}
+                      >
+                        <CrmIcon name="user" size={16} color="#2563EB" />
+                        <span>
+                          {lead.studentName || 'Student Name'} | Class {String(lead.admissionClass || lead.applyingForGrade || '6').replace(/^class\s*/i, '')} | {boardText}
+                        </span>
                       </div>
 
-                      {/* Column 2 */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
-                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
-                          <span style={{ color: '#64748B' }}>Category</span>
-                          <span>:</span>
-                          <span style={{ color: '#334155', fontWeight: 500 }}>{categoryText}</span>
+                      {!isEditing ? (
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+                            gap: '8px 28px',
+                            fontSize: '12.5px',
+                            color: '#475569',
+                            paddingTop: '4px',
+                          }}
+                        >
+                          {/* Column 1 */}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                              <span style={{ color: '#64748B' }}>Student Name</span>
+                              <span>:</span>
+                              <span style={{ color: '#0F172A', fontWeight: 700 }}>{lead.studentName || 'N/A'}</span>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                              <span style={{ color: '#64748B' }}>Father Name</span>
+                              <span>:</span>
+                              <span style={{ color: '#334155', fontWeight: 500 }}>{lead.fatherName || lead.parentName || 'N/A'}</span>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                              <span style={{ color: '#64748B' }}>Email</span>
+                              <span>:</span>
+                              <span style={{ color: '#334155', wordBreak: 'break-word' }}>{emailText}</span>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                              <span style={{ color: '#64748B' }}>Annual Budget</span>
+                              <span>:</span>
+                              <span style={{ color: '#0F2D59', fontWeight: 700 }}>{budgetText}</span>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                              <span style={{ color: '#64748B' }}>City Name</span>
+                              <span>:</span>
+                              <span style={{ color: '#334155' }}>{compactCityText}</span>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                              <span style={{ color: '#64748B' }}>Registered On</span>
+                              <span>:</span>
+                              <span style={{ color: '#334155' }}>{regDateText}</span>
+                            </div>
+                          </div>
+
+                          {/* Column 2 */}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                              <span style={{ color: '#64748B' }}>Category</span>
+                              <span>:</span>
+                              <span style={{ color: '#334155', fontWeight: 500 }}>{categoryText}</span>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                              <span style={{ color: '#64748B' }}>Mobile</span>
+                              <span>:</span>
+                              <span style={{ color: '#334155', fontWeight: 500 }}>{mobileText}</span>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                              <span style={{ color: '#64748B' }}>State Name</span>
+                              <span>:</span>
+                              <span style={{ color: '#334155' }}>{statesArr.join(', ') || 'N/A'}</span>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                              <span style={{ color: '#64748B' }}>Class / Board</span>
+                              <span>:</span>
+                              <span style={{ color: '#334155' }}>
+                                {gradeText} • {boardText}
+                              </span>
+                            </div>
+                            <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
+                              <span style={{ color: '#64748B' }}>Schools Matched</span>
+                              <span>:</span>
+                              <span style={{ color: '#15803D', fontWeight: 700 }}>{leadAreaSchoolsCount} Schools</span>
+                            </div>
+                          </div>
                         </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
-                          <span style={{ color: '#64748B' }}>Mobile</span>
-                          <span>:</span>
-                          <span style={{ color: '#334155', fontWeight: 500 }}>{mobileText}</span>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
-                          <span style={{ color: '#64748B' }}>State Name</span>
-                          <span>:</span>
-                          <span style={{ color: '#334155' }}>{statesArr.join(', ') || 'N/A'}</span>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
-                          <span style={{ color: '#64748B' }}>Class / Board</span>
-                          <span>:</span>
-                          <span style={{ color: '#334155' }}>
-                            {gradeText} • {lead.preferredBoard || lead.board || 'CBSE'}
-                          </span>
-                        </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: '110px 12px 1fr' }}>
-                          <span style={{ color: '#64748B' }}>Schools Matched</span>
-                          <span>:</span>
-                          <span style={{ color: '#15803D', fontWeight: 700 }}>{leadAreaSchoolsCount} Schools</span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })() : (
+                      ) : (
                   <form className="lead-form-grid-2" onSubmit={handleSaveEdit} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                     <div>
                       <label style={{ fontSize: '11px', fontWeight: 700 }}>Student Name</label>
@@ -1905,6 +2297,7 @@ export default function LeadReportModal({
                     </button>
                   </div>
                 </div>
+                    </div>
 
                 {/* Live Active Call Bar — Feedback opens ONLY after Manager ends the call */}
                 {activeCallStartMs && (
@@ -1968,7 +2361,9 @@ export default function LeadReportModal({
                     </div>
                   </div>
                 )}
-              </div>
+                  </>
+                );
+              })()}
 
               {/* 2. Recommended & Shortlisted Schools Matching Parent Budget Card */}
               <div

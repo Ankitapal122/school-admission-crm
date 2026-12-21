@@ -481,6 +481,7 @@ export function CommissionsView({
     <div style={{ backgroundColor: '#F8FAFC', minHeight: '100vh', fontFamily: 'system-ui, -apple-system, sans-serif' }}>
       {/* 29. Header Bar */}
       <div
+        className="comm-desktop-banner"
         style={{
           backgroundColor: '#1E3A8A',
           backgroundImage: 'linear-gradient(135deg, #1E3A8A 0%, #2563EB 100%)',
@@ -557,7 +558,455 @@ export function CommissionsView({
         </div>
       </div>
 
+      {/* MOBILE VIEW (<= 768px): Exact Reference Commissions & Earnings Layout */}
+      <div className="comm-mobile-view">
+        {/* Top Royal Blue Banner */}
+        <div
+          style={{
+            background: 'linear-gradient(135deg, #1D4ED8 0%, #1E40AF 100%)',
+            color: '#FFFFFF',
+            borderRadius: '12px',
+            padding: '14px 16px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '10px',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '16.5px', fontWeight: 800, lineHeight: 1.2 }}>
+              Commissions &amp; Earnings
+            </div>
+            <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.85)', marginTop: '2px' }}>
+              {isAdmin ? 'Admin Portal' : isManagerView ? 'Manager Portal' : 'Counsellor Portal'}
+            </div>
+          </div>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => handleOpenAddModal('counsellor')}
+              style={{
+                background: '#10B981',
+                color: '#FFFFFF',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '6px 10px',
+                fontSize: '11.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                flexShrink: 0,
+              }}
+            >
+              <CrmIcon name="plus" size={13} color="#FFFFFF" /> Add
+            </button>
+          )}
+        </div>
+
+        {/* 2x2 KPI Cards Grid */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+          <div className="comm-mobile-kpi-card" style={{ borderLeftColor: '#2563EB' }}>
+            <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', letterSpacing: '0.03em' }}>
+              TOTAL ACCRUED
+            </div>
+            <div style={{ fontSize: '19px', fontWeight: 900, color: '#1D4ED8', marginTop: '4px' }}>
+              ₹{totalAccrued.toLocaleString('en-IN')}
+            </div>
+            <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>Total generated</div>
+          </div>
+
+          <div className="comm-mobile-kpi-card" style={{ borderLeftColor: '#16A34A' }}>
+            <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', letterSpacing: '0.03em' }}>
+              RECEIVED
+            </div>
+            <div style={{ fontSize: '19px', fontWeight: 900, color: '#15803D', marginTop: '4px' }}>
+              ₹{receivedAmount.toLocaleString('en-IN')}
+            </div>
+            <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>Paid out</div>
+          </div>
+
+          <div className="comm-mobile-kpi-card" style={{ borderLeftColor: '#F59E0B' }}>
+            <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', letterSpacing: '0.03em' }}>
+              PENDING
+            </div>
+            <div style={{ fontSize: '19px', fontWeight: 900, color: '#D97706', marginTop: '4px' }}>
+              ₹{pendingAmount.toLocaleString('en-IN')}
+            </div>
+            <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>In process</div>
+          </div>
+
+          <div className="comm-mobile-kpi-card" style={{ borderLeftColor: '#EF4444' }}>
+            <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#64748B', letterSpacing: '0.03em' }}>
+              REVERSED
+            </div>
+            <div style={{ fontSize: '19px', fontWeight: 900, color: '#DC2626', marginTop: '4px' }}>
+              ₹{reversedAmount.toLocaleString('en-IN')}
+            </div>
+            <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>Cancelled/Refunded</div>
+          </div>
+        </div>
+
+        {/* 2x2 Filter Inputs + 2 Action Buttons */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '10.5px', fontWeight: 700, color: '#64748B', marginBottom: '4px' }}>
+                FROM
+              </label>
+              <input
+                type="date"
+                className="form-control"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                style={{ fontSize: '12.5px', padding: '7px 10px', borderRadius: '8px', background: '#FFFFFF' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '10.5px', fontWeight: 700, color: '#64748B', marginBottom: '4px' }}>
+                TO
+              </label>
+              <input
+                type="date"
+                className="form-control"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                style={{ fontSize: '12.5px', padding: '7px 10px', borderRadius: '8px', background: '#FFFFFF' }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '10.5px', fontWeight: 700, color: '#64748B', marginBottom: '4px' }}>
+                SCHOOL
+              </label>
+              <select
+                className="form-control"
+                value={selectedSchool}
+                onChange={(e) => setSelectedSchool(e.target.value)}
+                style={{ fontSize: '12.5px', padding: '7px 10px', borderRadius: '8px', background: '#FFFFFF' }}
+              >
+                <option value="All">All Schools</option>
+                {Array.from(new Set(ledgerItems.map((i) => i.schoolName).filter(Boolean))).map((sch) => (
+                  <option key={sch} value={sch}>
+                    {sch}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '10.5px', fontWeight: 700, color: '#64748B', marginBottom: '4px' }}>
+                STATUS
+              </label>
+              <select
+                className="form-control"
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                style={{ fontSize: '12.5px', padding: '7px 10px', borderRadius: '8px', background: '#FFFFFF' }}
+              >
+                <option value="All">All Status</option>
+                <option value="received">Received</option>
+                <option value="pending">Pending</option>
+                <option value="paid out">Paid Out</option>
+                <option value="reversed">Reversed</option>
+              </select>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            <button
+              type="button"
+              onClick={handleApplyFilters}
+              style={{
+                background: '#2563EB',
+                color: '#FFFFFF',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '9px 12px',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+              }}
+            >
+              <CrmIcon name="search" size={14} color="#FFFFFF" /> Apply Filters
+            </button>
+            <button
+              type="button"
+              onClick={handleExport}
+              style={{
+                background: '#FFFFFF',
+                color: '#1E293B',
+                border: '1px solid #CBD5E1',
+                borderRadius: '8px',
+                padding: '9px 12px',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+              }}
+            >
+              <CrmIcon name="download" size={14} color="#1E293B" /> Export CSV
+            </button>
+          </div>
+        </div>
+
+        {/* MY COMMISSION EARNINGS + ACTIVE RATE BANNER */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0F172A', letterSpacing: '0.03em', textTransform: 'uppercase' }}>
+            {isAdmin
+              ? 'MANAGER & COUNSELLOR EARNINGS'
+              : isManagerView
+                ? 'MY MANAGER COMMISSION EARNINGS'
+                : 'MY COUNSELLOR COMMISSION EARNINGS'}
+          </div>
+
+          <div
+            style={{
+              background: '#ECFDF5',
+              border: '1px solid #BBF7D0',
+              borderRadius: '8px',
+              padding: '8px 12px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              fontSize: '12px',
+              fontWeight: 700,
+              color: '#047857',
+            }}
+          >
+            <span
+              style={{
+                width: '16px',
+                height: '16px',
+                borderRadius: '999px',
+                background: '#16A34A',
+                color: '#FFFFFF',
+                fontSize: '10px',
+                fontWeight: 900,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              ✓
+            </span>
+            <span>
+              {isAdmin
+                ? `Active Rates: Counsellor ₹${commissionRates.counsellorRate.toLocaleString('en-IN')}/adm • Manager ₹${commissionRates.managerRate.toLocaleString('en-IN')}/adm`
+                : isManagerView
+                  ? `Active Rate: ₹${commissionRates.managerRate.toLocaleString('en-IN')} / Admission (All Schools)`
+                  : `Active Rate: ₹${commissionRates.counsellorRate.toLocaleString('en-IN')} / Admission (All Schools)`}
+            </span>
+          </div>
+
+          {staffEarningsSummary.cards.map((st) => {
+            const pct = Math.min(100, Math.round((st.totalEarned / staffEarningsSummary.maxEarned) * 100));
+            const isSelected = selectedStaffFilter.toLowerCase() === st.name.toLowerCase();
+            const ratePerAdm = st.role === 'Manager' ? commissionRates.managerRate : commissionRates.counsellorRate;
+            return (
+              <button
+                key={`mob-${st.role}-${st.name}`}
+                type="button"
+                onClick={() => setSelectedStaffFilter(isSelected ? 'ALL' : st.name)}
+                style={{
+                  textAlign: 'left',
+                  background: isSelected ? '#EFF6FF' : '#FFFFFF',
+                  border: isSelected ? '1.5px solid #2563EB' : '1px solid #E2E8F0',
+                  borderRadius: '12px',
+                  padding: '14px',
+                  boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                  width: '100%',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                    <span
+                      style={{
+                        width: '36px',
+                        height: '36px',
+                        borderRadius: '10px',
+                        background: '#EFF6FF',
+                        color: '#1D4ED8',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <CrmIcon name={st.role === 'Manager' ? 'briefcase' : 'headphones'} size={17} color="#1D4ED8" />
+                    </span>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {st.name}
+                      </div>
+                      <div style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 500 }}>
+                        {st.role} level
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Total Earned:</div>
+                    <div style={{ fontSize: '17px', fontWeight: 900, color: '#15803D' }}>
+                      ₹{st.totalEarned.toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A', marginBottom: '6px' }}>
+                    {st.admissions} Admission{st.admissions === 1 ? '' : 's'} × ₹{ratePerAdm.toLocaleString('en-IN')}/adm
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{ flex: 1, height: '7px', borderRadius: '999px', background: '#E2E8F0', overflow: 'hidden' }}>
+                      <div
+                        style={{
+                          width: `${pct}%`,
+                          height: '100%',
+                          borderRadius: '999px',
+                          background: '#16A34A',
+                        }}
+                      />
+                    </div>
+                    <span style={{ fontSize: '12px', fontWeight: 800, color: '#15803D' }}>{pct}%</span>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* RECENT EARNINGS CARD LIST */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0F172A', letterSpacing: '0.03em', textTransform: 'uppercase' }}>
+            RECENT EARNINGS ({filteredLedger.length})
+          </div>
+
+          {filteredLedger.length === 0 ? (
+            <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', padding: '24px', textAlign: 'center', fontSize: '13px', color: '#64748B' }}>
+              No commission records found matching your filters.
+            </div>
+          ) : (
+            filteredLedger.map((item) => {
+              const rowTotal = isManagerView
+                ? item.srAmount
+                : isCounsellorView
+                  ? item.jrAmount
+                  : item.jrAmount + item.srAmount > 0
+                    ? item.jrAmount + item.srAmount
+                    : item.companyAmount;
+              const statusMeta =
+                item.status === 'paid_out'
+                  ? { label: 'Paid', bg: '#DCFCE7', color: '#15803D' }
+                  : item.status === 'received'
+                    ? { label: 'Received', bg: '#DBEAFE', color: '#1D4ED8' }
+                    : item.status === 'reversed'
+                      ? { label: 'Reversed', bg: '#FEE2E2', color: '#DC2626' }
+                      : { label: 'Pending', bg: '#FEF3C7', color: '#B45309' };
+              const dateLabel = item.date
+                ? new Date(item.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+                : '—';
+
+              return (
+                <div
+                  key={`mob-row-${item.id}`}
+                  onClick={() => setDetailsModalItem(item)}
+                  style={{
+                    background: '#FFFFFF',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '12px',
+                    padding: '13px 14px',
+                    boxShadow: '0 1px 4px rgba(15, 23, 42, 0.04)',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>
+                      ID: {item.commissionCode}
+                    </span>
+                    <span
+                      style={{
+                        background: statusMeta.bg,
+                        color: statusMeta.color,
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        padding: '3px 10px',
+                        borderRadius: '999px',
+                      }}
+                    >
+                      {statusMeta.label}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '12.5px', color: '#334155', fontWeight: 500 }}>
+                    {item.studentName} • {item.schoolName}
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', color: '#475569', marginTop: '2px' }}>
+                    <span style={{ fontWeight: 700, color: '#0F172A' }}>
+                      Rate: ₹{rowTotal.toLocaleString('en-IN')}
+                    </span>
+                    <span>Date: {dateLabel}</span>
+                  </div>
+
+                  {isAdmin && (item.status === 'pending' || item.status === 'received' || item.status === 'paid_out') && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      style={{ display: 'flex', gap: '8px', marginTop: '6px', paddingTop: '8px', borderTop: '1px solid #F1F5F9', flexWrap: 'wrap' }}
+                    >
+                      {item.status === 'pending' && (
+                        <button
+                          type="button"
+                          onClick={() => handleMarkReceived(item)}
+                          style={{ background: '#2563EB', color: '#FFFFFF', border: 'none', borderRadius: '6px', padding: '5px 10px', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Mark Received
+                        </button>
+                      )}
+                      {item.status === 'received' && (
+                        <button
+                          type="button"
+                          onClick={() => handleMarkPaid(item)}
+                          style={{ background: '#16A34A', color: '#FFFFFF', border: 'none', borderRadius: '6px', padding: '5px 10px', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Mark Paid
+                        </button>
+                      )}
+                      {item.status === 'paid_out' && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenReversalModal(item)}
+                          style={{ background: '#FEE2E2', color: '#DC2626', border: '1px solid #FECACA', borderRadius: '6px', padding: '5px 10px', fontSize: '11.5px', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Reverse
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* DESKTOP VIEW (> 768px): Original Commissions Ledger */}
       <div
+        className="comm-desktop-view"
         style={{
           backgroundColor: '#FFFFFF',
           borderRadius: '0 0 12px 12px',
