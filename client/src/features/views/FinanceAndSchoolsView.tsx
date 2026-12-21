@@ -9,6 +9,7 @@ import { VirtualTourManager } from '../admissions/VirtualTourManager';
 import { FeeInstallmentTracker } from '../admissions/FeeInstallmentTracker';
 import { formatFeeWithRupee, useLeadFormOptions } from '../../lib/formOptionsStore';
 import { ALL_INDIA_STATES } from '../../lib/indiaLocations';
+import EditLeadModal from '../leads/EditLeadModal';
 
 interface LedgerItem {
   id: string;
@@ -2929,6 +2930,8 @@ export function SchoolsView({
   };
 
   const [dossierSchool, setDossierSchool] = useState<any | null>(null);
+  const [expandedProfileLeadId, setExpandedProfileLeadId] = useState<string | null>(null);
+  const [editingDossierLead, setEditingDossierLead] = useState<any | null>(null);
   const [dossierData, setDossierData] = useState<{
     lastUpdatedAt?: string;
     summary: {
@@ -5525,7 +5528,7 @@ export function SchoolsView({
                       </div>
                     )}
 
-                    {/* ==================== TAB 1: ALL LEAD (PARENT DETAILS SENT TO SCHOOL) ==================== */}
+                    {/* ==================== TAB 1: ALL LEAD (PARENT DETAILS SENT TO SCHOOL — ADMISSION SEEKER CARD FORMAT) ==================== */}
                     {dossierTab === 'leads' && (
                       <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden', marginBottom: '10px' }}>
                         <div style={{ padding: '10px 16px', borderBottom: '1px solid #E2E8F0', fontSize: '13px', fontWeight: 800, color: '#0F172A', background: '#F8FAFC', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
@@ -5538,148 +5541,468 @@ export function SchoolsView({
                             Today: {summary?.leadsToday ?? 0} • Yesterday: {summary?.leadsYesterday ?? 0} • Total: {allSentLeads.length}
                           </span>
                         </div>
-                        <div style={{ overflowX: 'auto' }}>
-                          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
-                            <thead>
-                              <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', color: '#475569', fontSize: '11px' }}>
-                                <th style={{ padding: '10px 14px', fontWeight: 700 }}>Date &amp; Time</th>
-                                <th style={{ padding: '10px 14px', fontWeight: 700 }}>Student &amp; Class</th>
-                                <th style={{ padding: '10px 14px', fontWeight: 700 }}>Parent Name</th>
-                                <th style={{ padding: '10px 14px', fontWeight: 700 }}>Father&apos;s Name</th>
-                                <th style={{ padding: '10px 14px', fontWeight: 700 }}>Contact Numbers (Primary / Alt)</th>
-                                <th style={{ padding: '10px 14px', fontWeight: 700 }}>Sent By (Manager)</th>
-                                <th style={{ padding: '10px 14px', fontWeight: 700 }}>Assigned Counsellor</th>
-                                <th style={{ padding: '10px 14px', fontWeight: 700 }}>Status &amp; Notes</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {visibleLeads.length === 0 ? (
-                                <tr>
-                                  <td colSpan={8} style={{ textAlign: 'center', padding: '28px', color: '#64748B' }}>
-                                    No leads dispatched to {dossierSchool.name} matching your active filter.
-                                  </td>
-                                </tr>
-                              ) : (
-                                visibleLeads.map((row: any) => {
-                                  const st = getStatusStyle(row.channel);
-                                  return (
-                                    <tr key={row.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                                      <td style={{ padding: '11px 14px', whiteSpace: 'nowrap', color: '#475569' }}>
-                                        <div>
-                                          {row.sentAt
-                                            ? new Date(row.sentAt).toLocaleString('en-GB', {
-                                                day: '2-digit',
-                                                month: 'short',
-                                                hour: '2-digit',
-                                                minute: '2-digit',
-                                                hour12: true,
-                                              })
-                                            : '—'}
-                                        </div>
-                                        {row.isToday && (
-                                          <span style={{ display: 'inline-block', marginTop: '2px', fontSize: '10px', fontWeight: 800, padding: '1px 6px', borderRadius: '4px', background: '#DCFCE7', color: '#15803D' }}>
-                                            TODAY
-                                          </span>
-                                        )}
-                                      </td>
-                                      <td style={{ padding: '11px 14px', whiteSpace: 'nowrap' }}>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                          <span
-                                            style={{
-                                              width: '24px',
-                                              height: '24px',
-                                              borderRadius: '999px',
-                                              background: '#DBEAFE',
-                                              color: '#1D4ED8',
-                                              fontSize: '10px',
-                                              fontWeight: 800,
-                                              display: 'inline-flex',
-                                              alignItems: 'center',
-                                              justifyContent: 'center',
-                                              flexShrink: 0,
-                                            }}
-                                          >
-                                            {getInitials(row.studentName)}
-                                          </span>
-                                          <strong style={{ color: '#0F172A' }}>{row.studentName}</strong>
-                                          <span style={{ color: '#475569' }}>({row.classGrade}) • {row.studyMode || 'Boarding'}</span>
-                                        </div>
-                                      </td>
-                                      <td style={{ padding: '11px 14px', fontWeight: 600, color: '#1E293B', whiteSpace: 'nowrap' }}>{row.parentName}</td>
-                                      <td style={{ padding: '11px 14px', color: '#334155', whiteSpace: 'nowrap' }}>{row.fatherName}</td>
-                                      <td style={{ padding: '11px 14px', fontFamily: 'monospace', fontSize: '11.5px', whiteSpace: 'nowrap', color: '#334155' }}>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                          <span>
-                                            P: {row.mobile}
-                                            {row.altPhone ? ` • Alt: ${row.altPhone}` : ''}
-                                          </span>
-                                          {row.leadId && (
-                                            <button
-                                              type="button"
-                                              title="Open parent call recordings"
-                                              onClick={() =>
-                                                setDossierRecDrawerLead({
-                                                  leadId: row.leadId,
-                                                  leadNumber: row.leadNumber,
-                                                  studentName: row.studentName,
-                                                  parentName: row.parentName,
-                                                  phoneNumber: row.mobile,
-                                                })
-                                              }
-                                              style={{
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: '3px',
-                                                padding: '1px 7px',
-                                                borderRadius: '999px',
-                                                border: (dossierRecCounts[row.leadId] || 0) > 0 ? '1px solid #BFDBFE' : '1px solid #E2E8F0',
-                                                background: (dossierRecCounts[row.leadId] || 0) > 0 ? '#EFF6FF' : '#F8FAFC',
-                                                color: (dossierRecCounts[row.leadId] || 0) > 0 ? '#1D4ED8' : '#64748B',
-                                                fontSize: '10.5px',
-                                                fontWeight: 700,
-                                                fontFamily: 'inherit',
-                                                cursor: 'pointer',
-                                              }}
-                                            >
-                                              <CrmIcon name="phone" size={10} color={(dossierRecCounts[row.leadId] || 0) > 0 ? '#2563EB' : '#64748B'} />
-                                              <span>
-                                                {dossierRecCounts[row.leadId] || 0} {(dossierRecCounts[row.leadId] || 0) === 1 ? 'Call' : 'Calls'}
-                                              </span>
-                                            </button>
-                                          )}
-                                        </div>
-                                      </td>
-                                      <td style={{ padding: '11px 14px', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap' }}>
-                                        {row.sentBy} <span style={{ fontWeight: 400, color: '#64748B' }}>(Mgr)</span>
-                                      </td>
-                                      <td style={{ padding: '11px 14px', color: '#334155', whiteSpace: 'nowrap' }}>{row.assignedCounsellor}</td>
-                                      <td style={{ padding: '11px 14px', whiteSpace: 'nowrap' }}>
-                                        <span
+
+                        <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                          {visibleLeads.length === 0 ? (
+                            <div style={{ textAlign: 'center', padding: '28px', color: '#64748B', fontSize: '13px' }}>
+                              No leads dispatched to {dossierSchool.name} matching your active filter.
+                            </div>
+                          ) : (
+                            visibleLeads.map((row: any) => {
+                              const st = getStatusStyle(row.channel);
+                              const d = row.lead || {};
+                              const cardKey = String(row.leadId || row.id);
+                              const isExpanded = expandedProfileLeadId === cardKey;
+
+                              // Parse preferredLocation -> states & cities
+                              const rawPref = String(d.preferredLocation || '').trim();
+                              const trailingStateMatch = rawPref.match(/\(([^)]+)\)\s*$/);
+                              const parsedStates: string[] = [];
+                              if (trailingStateMatch) {
+                                trailingStateMatch[1].split(',').map((s) => s.trim()).filter(Boolean).forEach((s) => {
+                                  if (!parsedStates.some((x) => x.toLowerCase() === s.toLowerCase())) parsedStates.push(s);
+                                });
+                              }
+                              const remarkState = String(d.remarksJson?.state || '').trim();
+                              if (remarkState && parsedStates.length === 0) {
+                                remarkState.split(',').map((s) => s.trim()).filter(Boolean).forEach((s) => {
+                                  if (!parsedStates.some((x) => x.toLowerCase() === s.toLowerCase())) parsedStates.push(s);
+                                });
+                              }
+                              const citiesPart = trailingStateMatch
+                                ? rawPref.slice(0, trailingStateMatch.index).trim()
+                                : rawPref;
+                              const parsedCities = citiesPart
+                                ? citiesPart.split(',').map((c) => c.trim()).filter(Boolean)
+                                : d.city
+                                  ? [String(d.city).trim()]
+                                  : [];
+                              const compactCityDisplay =
+                                parsedCities.length > 3
+                                  ? `${parsedCities.slice(0, 3).join(', ')} (+${parsedCities.length - 3} more)`
+                                  : parsedCities.join(', ') || d.city || 'N/A';
+
+                              const boardingLabelMap: Record<string, string> = {
+                                boarding: 'Boarding School',
+                                day_boarding: 'Day Boarding',
+                                day_school: 'Day School',
+                              };
+                              const categoryLabel =
+                                boardingLabelMap[String(d.boardingPreference || row.studyMode || '').toLowerCase()] || 'Boarding School';
+
+                              const rawGrade = d.applyingForGrade || row.classGrade;
+                              const gradeDisplay =
+                                (rawGrade && String(rawGrade).toUpperCase() !== 'TBD' && String(rawGrade) !== '—' ? rawGrade : null) ||
+                                (d.classGrade ? `Class ${d.classGrade}` : 'N/A');
+
+                              const regDate = d.createdAt
+                                ? new Date(d.createdAt).toLocaleString('en-IN', {
+                                    day: 'numeric',
+                                    month: 'short',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })
+                                : row.sentAt
+                                  ? new Date(row.sentAt).toLocaleString('en-IN', {
+                                      day: 'numeric',
+                                      month: 'short',
+                                      year: 'numeric',
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })
+                                  : 'N/A';
+
+                              const regDtLong = d.createdAt
+                                ? new Date(d.createdAt).toLocaleString('en-IN', {
+                                    day: 'numeric',
+                                    month: 'long',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })
+                                : regDate;
+
+                              const sentDateStr = row.sentAt
+                                ? new Date(row.sentAt).toLocaleString('en-GB', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    hour12: true,
+                                  })
+                                : '—';
+
+                              const genderMap: Record<string, string> = {
+                                boy: 'Male (Boy)',
+                                male: 'Male (Boy)',
+                                girl: 'Female (Girl)',
+                                female: 'Female (Girl)',
+                              };
+                              const schoolGenderMap: Record<string, string> = {
+                                coed: 'Co-ed',
+                                'co-ed': 'Co-ed',
+                                boys: 'Boys Only',
+                                girls: 'Girls Only',
+                              };
+
+                              const renderKv = (label: string, value: React.ReactNode) => (
+                                <div className="crm-profile-kv-row">
+                                  <span className="crm-profile-kv-label">{label}</span>
+                                  <span className="crm-profile-kv-colon">:</span>
+                                  <span className="crm-profile-kv-val">{value}</span>
+                                </div>
+                              );
+
+                              // Compute matched schools count for this student
+                              const matchedSchoolsCount = (schools || []).filter((sc: any) => {
+                                if (parsedStates.length === 0 && parsedCities.length === 0) return false;
+                                const scState = String(sc.state || '').toLowerCase();
+                                const scCity = String(sc.city || '').toLowerCase();
+                                const stateHit = parsedStates.some((ps) => scState.includes(ps.toLowerCase()));
+                                const cityHit = parsedCities.some((pc) => scCity.includes(pc.toLowerCase()));
+                                return stateHit || cityHit;
+                              }).length;
+
+                              return (
+                                <div
+                                  key={row.id}
+                                  style={{
+                                    background: '#F7F8FA',
+                                    borderRadius: '6px',
+                                    border: '1px solid #E2E8F0',
+                                    overflow: 'hidden',
+                                    boxShadow: '0 1px 4px rgba(15, 23, 42, 0.04)',
+                                  }}
+                                >
+                                  {/* Top Header Row (Exact Admission Seeker Card Format) */}
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      justifyContent: 'space-between',
+                                      alignItems: 'center',
+                                      flexWrap: 'wrap',
+                                      gap: '10px',
+                                      padding: '11px 18px',
+                                      borderBottom: '1px solid #E2E8F0',
+                                      background: '#F7F8FA',
+                                    }}
+                                  >
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                      <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: '#475569' }}>
+                                        {d.studentName || row.studentName || 'Unnamed Student'}
+                                      </h3>
+                                      <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#0369A1', background: '#E0F2FE', padding: '2px 8px', borderRadius: '4px' }}>
+                                        {d.leadNumber || row.leadNumber || 'LEAD'}
+                                      </span>
+                                      {row.isToday && (
+                                        <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 7px', borderRadius: '4px', background: '#DCFCE7', color: '#15803D' }}>
+                                          TODAY
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', fontSize: '11.5px', color: '#475569' }}>
+                                      <span
+                                        style={{
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: '4px',
+                                          fontSize: '11px',
+                                          fontWeight: 700,
+                                          padding: '3px 8px',
+                                          borderRadius: '6px',
+                                          background: st.bg,
+                                          color: st.color,
+                                          border: `1px solid ${st.border}`,
+                                        }}
+                                      >
+                                        {st.icon} {row.channel}
+                                      </span>
+                                      <span>
+                                        Sent by <strong style={{ color: '#0F172A' }}>{row.sentBy}</strong> • {sentDateStr}
+                                      </span>
+                                      {row.leadId && (
+                                        <button
+                                          type="button"
+                                          title="Open parent call recordings"
+                                          onClick={() =>
+                                            setDossierRecDrawerLead({
+                                              leadId: row.leadId,
+                                              leadNumber: row.leadNumber,
+                                              studentName: row.studentName,
+                                              parentName: row.parentName,
+                                              phoneNumber: row.mobile,
+                                            })
+                                          }
                                           style={{
                                             display: 'inline-flex',
                                             alignItems: 'center',
                                             gap: '4px',
+                                            padding: '2px 8px',
+                                            borderRadius: '999px',
+                                            border: (dossierRecCounts[row.leadId] || 0) > 0 ? '1px solid #BFDBFE' : '1px solid #CBD5E1',
+                                            background: (dossierRecCounts[row.leadId] || 0) > 0 ? '#EFF6FF' : '#FFFFFF',
+                                            color: (dossierRecCounts[row.leadId] || 0) > 0 ? '#1D4ED8' : '#64748B',
                                             fontSize: '11px',
                                             fontWeight: 700,
-                                            padding: '3px 8px',
-                                            borderRadius: '6px',
-                                            background: st.bg,
-                                            color: st.color,
-                                            border: `1px solid ${st.border}`,
-                                            marginRight: '8px',
+                                            cursor: 'pointer',
                                           }}
                                         >
-                                          {st.icon} {row.channel}
-                                        </span>
-                                        <span style={{ fontSize: '11.5px', color: '#475569' }}>{row.notes}</span>
-                                      </td>
-                                    </tr>
-                                  );
-                                })
-                              )}
-                            </tbody>
-                          </table>
+                                          <CrmIcon name="phone" size={11} color={(dossierRecCounts[row.leadId] || 0) > 0 ? '#2563EB' : '#64748B'} />
+                                          <span>
+                                            {dossierRecCounts[row.leadId] || 0} {(dossierRecCounts[row.leadId] || 0) === 1 ? 'Call' : 'Calls'}
+                                          </span>
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Body: Left Avatar Silhouette + Right 2-Column Aligned Key-Value Grid */}
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      gap: '20px',
+                                      padding: '16px 18px',
+                                      alignItems: 'flex-start',
+                                      flexWrap: 'wrap',
+                                      background: '#FFFFFF',
+                                    }}
+                                  >
+                                    {/* Left Square Profile Avatar Box */}
+                                    <div
+                                      style={{
+                                        width: '122px',
+                                        height: '122px',
+                                        background: '#FFFFFF',
+                                        border: '1px solid #E2E8F0',
+                                        padding: '6px',
+                                        flexShrink: 0,
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        boxSizing: 'border-box',
+                                      }}
+                                    >
+                                      <div
+                                        style={{
+                                          width: '100%',
+                                          height: '100%',
+                                          background: '#CBD5E1',
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                          overflow: 'hidden',
+                                        }}
+                                      >
+                                        <svg viewBox="0 0 100 100" width="94" height="94" aria-hidden="true">
+                                          <circle cx="50" cy="36" r="19" fill="#FFFFFF" />
+                                          <path d="M16 96 C16 68, 84 68, 84 96 Z" fill="#FFFFFF" />
+                                        </svg>
+                                      </div>
+                                    </div>
+
+                                    {/* Right 2-Column Details + Action Buttons */}
+                                    <div style={{ flex: '1 1 420px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                      <div
+                                        style={{
+                                          display: 'grid',
+                                          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                                          gap: '8px 28px',
+                                          fontSize: '13px',
+                                          color: '#475569',
+                                        }}
+                                      >
+                                        {/* Column 1 */}
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                                          <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                                            <span style={{ color: '#64748B' }}>Student Name</span>
+                                            <span>:</span>
+                                            <span style={{ color: '#0F172A', fontWeight: 600 }}>{d.studentName || row.studentName || 'N/A'}</span>
+                                          </div>
+                                          <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                                            <span style={{ color: '#64748B' }}>Father Name</span>
+                                            <span>:</span>
+                                            <span style={{ color: '#334155', fontWeight: 500 }}>{d.fatherName || row.fatherName || row.parentName || 'N/A'}</span>
+                                          </div>
+                                          <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                                            <span style={{ color: '#64748B' }}>Email</span>
+                                            <span>:</span>
+                                            <span style={{ color: '#334155', wordBreak: 'break-word' }}>{d.parentEmail || d.remarksJson?.parentEmail || 'N/A'}</span>
+                                          </div>
+                                          <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                                            <span style={{ color: '#64748B' }}>Annual Budget</span>
+                                            <span>:</span>
+                                            <span style={{ color: '#0F2D59', fontWeight: 700 }}>{d.annualBudget || 'N/A'}</span>
+                                          </div>
+                                          <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                                            <span style={{ color: '#64748B' }}>City Name</span>
+                                            <span>:</span>
+                                            <span style={{ color: '#334155' }}>{compactCityDisplay}</span>
+                                          </div>
+                                          <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                                            <span style={{ color: '#64748B' }}>Registered On</span>
+                                            <span>:</span>
+                                            <span style={{ color: '#334155' }}>{regDate}</span>
+                                          </div>
+                                        </div>
+
+                                        {/* Column 2 */}
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                                          <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                                            <span style={{ color: '#64748B' }}>Category</span>
+                                            <span>:</span>
+                                            <span style={{ color: '#334155', fontWeight: 500 }}>{categoryLabel}</span>
+                                          </div>
+                                          <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                                            <span style={{ color: '#64748B' }}>Mobile</span>
+                                            <span>:</span>
+                                            <span style={{ color: '#334155', fontWeight: 500 }}>
+                                              {d.parentPhone || row.mobile || 'N/A'}
+                                              {row.altPhone ? ` / ${row.altPhone}` : ''}
+                                            </span>
+                                          </div>
+                                          <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                                            <span style={{ color: '#64748B' }}>State Name</span>
+                                            <span>:</span>
+                                            <span style={{ color: '#334155' }}>{parsedStates.join(', ') || 'N/A'}</span>
+                                          </div>
+                                          <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                                            <span style={{ color: '#64748B' }}>Class / Board</span>
+                                            <span>:</span>
+                                            <span style={{ color: '#334155' }}>
+                                              {gradeDisplay} • {d.preferredBoard || 'CBSE'}
+                                            </span>
+                                          </div>
+                                          <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                                            <span style={{ color: '#64748B' }}>Schools Matched</span>
+                                            <span>:</span>
+                                            <span style={{ color: '#15803D', fontWeight: 700 }}>
+                                              {matchedSchoolsCount > 0 ? `${matchedSchoolsCount} Schools` : '—'}
+                                            </span>
+                                          </div>
+                                          <div style={{ display: 'grid', gridTemplateColumns: '115px 12px 1fr' }}>
+                                            <span style={{ color: '#64748B' }}>Counsellor</span>
+                                            <span>:</span>
+                                            <span style={{ color: '#334155' }}>{row.assignedCounsellor || '—'}</span>
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      {/* Action Buttons Row */}
+                                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap', marginTop: '4px' }}>
+                                        <button
+                                          type="button"
+                                          onClick={() => setExpandedProfileLeadId(isExpanded ? null : cardKey)}
+                                          style={{
+                                            background: '#0097C7',
+                                            color: '#FFFFFF',
+                                            border: 'none',
+                                            borderRadius: '4px',
+                                            padding: '8px 20px',
+                                            fontSize: '13px',
+                                            fontWeight: 600,
+                                            cursor: 'pointer',
+                                          }}
+                                        >
+                                          {isExpanded ? 'Hide Profile' : 'View Profile'}
+                                        </button>
+                                        {d.id && (
+                                          <button
+                                            type="button"
+                                            onClick={() => setEditingDossierLead(d)}
+                                            style={{
+                                              background: '#46B8DA',
+                                              color: '#FFFFFF',
+                                              border: 'none',
+                                              borderRadius: '4px',
+                                              padding: '8px 20px',
+                                              fontSize: '13px',
+                                              fontWeight: 600,
+                                              cursor: 'pointer',
+                                            }}
+                                          >
+                                            Edit Admission Seeker
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {/* Expandable Full Profile (Exact Lead Form Fields Only) */}
+                                  {isExpanded && (
+                                    <div style={{ padding: '0 18px 18px 18px', background: '#FFFFFF', display: 'flex', flexDirection: 'column', gap: '14px', borderTop: '1px solid #F1F5F9', paddingTop: '14px' }}>
+                                      <div className="crm-profile-section">
+                                        <div className="crm-profile-section-header">
+                                          <span>{d.studentName || row.studentName || 'Student Profile'} — Basic &amp; Academic Information</span>
+                                          <span style={{ fontSize: '12px', opacity: 0.9 }}>{d.leadNumber || row.leadNumber || 'LEAD'}</span>
+                                        </div>
+                                        <div className="crm-profile-kv-grid">
+                                          {renderKv('Student Name', d.studentName || row.studentName || 'N/A')}
+                                          {renderKv('Academic Year', d.academicYear || d.admissionSession || '2026-27')}
+                                          {renderKv('Class / Grade', gradeDisplay)}
+                                          {renderKv('Board', d.preferredBoard || 'CBSE')}
+                                          {renderKv('School Type', categoryLabel)}
+                                          {renderKv('Annual Fees / Budget', <strong style={{ color: '#0F2D59' }}>{d.annualBudget || 'N/A'}</strong>)}
+                                          {renderKv('Student Gender', genderMap[String(d.studentGender || '').toLowerCase()] || d.studentGender || 'N/A')}
+                                          {renderKv('School Gender Pref', schoolGenderMap[String(d.remarksJson?.schoolGenderPref || '').toLowerCase()] || d.remarksJson?.schoolGenderPref || 'Co-ed')}
+                                          {renderKv('Previous Class %', d.previousClassPercentage ? `${d.previousClassPercentage}%` : 'N/A')}
+                                          {renderKv('Registered On', regDtLong)}
+                                        </div>
+                                      </div>
+
+                                      <div className="crm-profile-section">
+                                        <div className="crm-profile-section-header">
+                                          <span>Parent &amp; Contact Information</span>
+                                        </div>
+                                        <div className="crm-profile-kv-grid">
+                                          {renderKv("Father's Name", d.fatherName || row.fatherName || row.parentName || 'N/A')}
+                                          {renderKv("Father's Occupation", d.fatherOccupation || 'N/A')}
+                                          {renderKv("Mother's Name", d.motherName || d.remarksJson?.motherName || 'N/A')}
+                                          {renderKv("Mother's Occupation", d.motherOccupation || 'N/A')}
+                                          {renderKv('Mobile', d.parentPhone || row.mobile || 'N/A')}
+                                          {renderKv('Mobile Alt', d.alternateMobile || row.altPhone || 'N/A')}
+                                          {renderKv('WhatsApp Number', d.whatsappNumber || d.parentPhone || row.mobile || 'N/A')}
+                                          {renderKv('Guardian Mobile', d.guardianMobile || 'N/A')}
+                                          {renderKv('Email', d.parentEmail || d.remarksJson?.parentEmail || 'N/A')}
+                                          {renderKv('Preferred Contact Time', d.preferredContactTime || 'Anytime')}
+                                        </div>
+                                      </div>
+
+                                      <div className="crm-profile-section">
+                                        <div className="crm-profile-section-header">
+                                          <span>Location, Source &amp; Remark</span>
+                                        </div>
+                                        <div className="crm-profile-kv-grid">
+                                          {renderKv('Preferred State(s)', parsedStates.join(', ') || 'N/A')}
+                                          {renderKv('City Resident', d.city || 'N/A')}
+                                          {renderKv('Preferred Cities', parsedCities.join(', ') || d.preferredLocation || 'N/A')}
+                                          {renderKv('Source', d.leadSource || 'Call')}
+                                          {renderKv('Source Detail', d.sourceDetail || 'N/A')}
+                                          {renderKv('Initial Remark / Note', d.notes || d.parentRequirements || 'N/A')}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
                         </div>
+
+                        {editingDossierLead && (
+                          <EditLeadModal
+                            lead={editingDossierLead}
+                            zIndex={2600}
+                            onClose={() => setEditingDossierLead(null)}
+                            onRefresh={() => {
+                              setEditingDossierLead(null);
+                              if (dossierSchool) openSchoolDossier(dossierSchool);
+                              onRefresh();
+                            }}
+                            onShowToast={onShowToast}
+                          />
+                        )}
                       </div>
                     )}
 

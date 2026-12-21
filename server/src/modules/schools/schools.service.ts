@@ -58,26 +58,55 @@ export class SchoolsService {
     const startOfTodayMs = startOfToday.getTime();
     const startOfYesterdayMs = startOfTodayMs - 24 * 60 * 60 * 1000;
 
+    const dossierLeadSelect = {
+      id: true,
+      leadNumber: true,
+      academicYear: true,
+      admissionSession: true,
+      studentName: true,
+      studentGender: true,
+      applyingForGrade: true,
+      classGrade: true,
+      previousClassPercentage: true,
+      parentName: true,
+      fatherName: true,
+      fatherOccupation: true,
+      motherName: true,
+      motherOccupation: true,
+      guardianMobile: true,
+      parentPhone: true,
+      alternateMobile: true,
+      whatsappNumber: true,
+      parentEmail: true,
+      preferredContactTime: true,
+      city: true,
+      preferredLocation: true,
+      boardingPreference: true,
+      annualBudget: true,
+      budgetMin: true,
+      budgetMax: true,
+      preferredBoard: true,
+      leadSource: true,
+      sourceDetail: true,
+      status: true,
+      score: true,
+      scoreBreakdown: true,
+      notes: true,
+      parentRequirements: true,
+      remarksJson: true,
+      version: true,
+      createdAt: true,
+      assignedManager: { select: { id: true, fullName: true } },
+      assignedCounsellor: { select: { id: true, fullName: true } },
+    };
+
     const [shortlists, sentRemarks, tours, admissions] = await Promise.all([
       this.prisma.shortlist
         .findMany({
           where: { schoolId: school.id },
           include: {
             lead: {
-              select: {
-                id: true,
-                leadNumber: true,
-                studentName: true,
-                fatherName: true,
-                motherName: true,
-                parentName: true,
-                parentPhone: true,
-                alternateMobile: true,
-                applyingForGrade: true,
-                status: true,
-                assignedManager: { select: { id: true, fullName: true } },
-                assignedCounsellor: { select: { id: true, fullName: true } },
-              },
+              select: dossierLeadSelect,
             },
             addedBy: { select: { id: true, fullName: true, role: true } },
           },
@@ -95,20 +124,7 @@ export class SchoolsService {
           },
           include: {
             lead: {
-              select: {
-                id: true,
-                leadNumber: true,
-                studentName: true,
-                fatherName: true,
-                motherName: true,
-                parentName: true,
-                parentPhone: true,
-                alternateMobile: true,
-                applyingForGrade: true,
-                status: true,
-                assignedManager: { select: { id: true, fullName: true } },
-                assignedCounsellor: { select: { id: true, fullName: true } },
-              },
+              select: dossierLeadSelect,
             },
           },
           orderBy: { createdAt: 'desc' },
@@ -193,6 +209,7 @@ export class SchoolsService {
         sentAt: r.createdAt,
         isToday: ts >= startOfTodayMs,
         isYesterday: ts >= startOfYesterdayMs && ts < startOfTodayMs,
+        lead: r.lead,
       });
     });
     shortlists.forEach((sl: any) => {
@@ -219,6 +236,7 @@ export class SchoolsService {
         sentAt: sl.createdAt,
         isToday: ts >= startOfTodayMs,
         isYesterday: ts >= startOfYesterdayMs && ts < startOfTodayMs,
+        lead: sl.lead,
       });
     });
     const allLeadsSent = Array.from(leadsMap.values()).sort(
