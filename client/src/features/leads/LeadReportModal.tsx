@@ -283,11 +283,29 @@ export default function LeadReportModal({
     );
   };
 
+  const resolveSchoolPhone = (sc: any): string => {
+    if (!sc) return '';
+    const direct = String(
+      sc.phone || sc.contactPhone || sc.contact_person || sc.details?.phone || sc.details?.contact || ''
+    ).trim();
+    if (direct) return direct;
+    const pool = (allSchools && allSchools.length > 0) ? allSchools : (schools || []);
+    const matched = pool.find(
+      (m: any) =>
+        (sc.id && (m.id === sc.id || m._id === sc.id)) ||
+        (sc.schoolCode && m.schoolCode === sc.schoolCode) ||
+        (sc.name && String(m.name || '').trim().toLowerCase() === String(sc.name).trim().toLowerCase()),
+    );
+    return String(
+      matched?.phone || matched?.contactPhone || matched?.contact_person || matched?.details?.phone || ''
+    ).trim();
+  };
+
   const handleOpenSchoolWaModal = (preselectSchool?: any) => {
     const candidates = getCandidateSchoolsForAction();
     const target = preselectSchool?.school || preselectSchool || candidates[0] || null;
     setSchoolWaTargetId(target ? String(target.id || target._id || target.name) : '');
-    setSchoolWaPhone(String(target?.phone || '').trim());
+    setSchoolWaPhone(resolveSchoolPhone(target));
     setSchoolWaMessage(buildSchoolLeadReferralMessage(target));
     setShowSchoolWaModal(true);
   };
@@ -3853,7 +3871,7 @@ export default function LeadReportModal({
                                   type="button"
                                   onClick={() => {
                                     setSchoolWaTargetId(scId);
-                                    setSchoolWaPhone(String(sc.phone || '').trim());
+                                    setSchoolWaPhone(resolveSchoolPhone(sc));
                                     setSchoolWaMessage(buildSchoolLeadReferralMessage(sc));
                                     setSchoolWaDropdownOpen(false);
                                     setSchoolWaSearch('');
