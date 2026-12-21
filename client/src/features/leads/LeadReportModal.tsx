@@ -910,13 +910,9 @@ export default function LeadReportModal({
       }
     }
 
-    // 2. Add the 2 auto-suggested area schools FIRST, then merge ONLY board-matching manually shortlisted schools!
-    autoAreaSchools.forEach(addUnique);
-    if (shortlistedSchools && shortlistedSchools.length > 0) {
-      shortlistedSchools
-        .filter((item: any) => matchesLeadBoard(item?.school || item))
-        .forEach(addUnique);
-    }
+    // 2. Always start WhatsApp Parent modal with ONLY the top 2 auto-suggested schools (matching lead board & area).
+    // Manager can then manually add as many additional schools as needed via "+ Add School"!
+    autoAreaSchools.slice(0, 2).forEach(addUnique);
 
     return combined;
   };
@@ -2493,7 +2489,7 @@ export default function LeadReportModal({
                       type="button"
                       onClick={() => {
                         const boardMatchedRecs = suggestedSchools.filter((s: any) => matchesLeadBoard(s.school || s));
-                        const recSchools = boardMatchedRecs.length > 0 ? boardMatchedRecs.slice(0, 4) : getActiveSchoolsForWhatsApp();
+                        const recSchools = boardMatchedRecs.length > 0 ? boardMatchedRecs.slice(0, 2) : getActiveSchoolsForWhatsApp();
                         setWaSelectedSchools(recSchools);
                         const eng = generateEnglishMessage(recSchools);
                         const trans = generateTranslatedMessage(selectedLanguage, recSchools);
