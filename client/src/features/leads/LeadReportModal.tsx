@@ -209,15 +209,71 @@ export default function LeadReportModal({
   // School Call & WhatsApp (Send Parent/Student Details to School) Modal State
   const [showCallSchoolModal, setShowCallSchoolModal] = useState(false);
   const [showSchoolWaModal, setShowSchoolWaModal] = useState(false);
-  const [schoolWaTargetId, setSchoolWaTargetId] = useState<string>('');
-  const [schoolWaDropdownOpen, setSchoolWaDropdownOpen] = useState(false);
+  const [schoolWaList, setSchoolWaList] = useState<any[]>([]);
+  const [schoolWaSelectedIds, setSchoolWaSelectedIds] = useState<string[]>([]);
+  const [schoolWaPhoneMap, setSchoolWaPhoneMap] = useState<Record<string, string>>({});
+  const [schoolWaAddOpen, setSchoolWaAddOpen] = useState(false);
   const [schoolWaSearch, setSchoolWaSearch] = useState('');
-  const [schoolWaPhone, setSchoolWaPhone] = useState<string>('');
   const [schoolWaMessage, setSchoolWaMessage] = useState<string>('');
   const [sendingSchoolWa, setSendingSchoolWa] = useState(false);
+  const [schoolWaPendingLinks, setSchoolWaPendingLinks] = useState<Array<{ id: string; name: string; phone: string; url: string; opened: boolean }>>([]);
+
+  const parentWaStorageKey = `crm_parent_wa_schools_${lead.id}`;
+
+  const persistParentWaSchools = (list: any[]) => {
+    try {
+      const normalized = (list || [])
+        .map((item: any) => item?.school || item)
+        .filter((sc: any) => sc && sc.name)
+        .map((sc: any) => ({
+          id: sc.id || sc._id || sc.name,
+          schoolCode: sc.schoolCode || '',
+          name: sc.name,
+          city: sc.city || '',
+          state: sc.state || '',
+          board: sc.board || '',
+          boards: sc.boards || [],
+          annualFeeMin: sc.annualFeeMin,
+          annualFeeMax: sc.annualFeeMax,
+          annualFee: sc.annualFee,
+          feeRange: sc.feeRange,
+          phone: sc.phone || sc.contactPhone || sc.contact_person || sc.details?.phone || '',
+          isPartner: Boolean(sc.isPartner),
+        }));
+      localStorage.setItem(parentWaStorageKey, JSON.stringify(normalized));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const loadPersistedParentWaSchools = (): any[] => {
+    try {
+      const raw = localStorage.getItem(parentWaStorageKey);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const formatSchoolFeeShort = (sc: any): string => {
+    if (!sc) return '';
+    if (sc.feeRange) return String(sc.feeRange);
+    const min = Number(sc.annualFeeMin || 0);
+    const max = Number(sc.annualFeeMax || 0);
+    const fmt = (v: number) =>
+      v >= 100000 ? `₹${(v / 100000).toFixed(2).replace(/\.00$/, '')}L` : `₹${v.toLocaleString('en-IN')}`;
+    if (min > 0 && max > 0 && max !== min) return `${fmt(min)} – ${fmt(max)}`;
+    if (min > 0) return `${fmt(min)} / yr`;
+    if (max > 0) return `${fmt(max)} / yr`;
+    if (sc.annualFee) return String(sc.annualFee);
+    return '';
+  };
 
   const getCandidateSchoolsForAction = () => {
     const active = getActiveSchoolsForWhatsApp();
+    const persisted = loadPersistedParentWaSchools();
     const seen = new Set<string>();
     const list: any[] = [];
     const pushUniq = (raw: any) => {
@@ -228,6 +284,8 @@ export default function LeadReportModal({
       seen.add(key);
       list.push(sc);
     };
+    waSelectedSchools.forEach(pushUniq);
+    persisted.forEach(pushUniq);
     active.forEach(pushUniq);
     const pool = (allSchools && allSchools.length > 0) ? allSchools : (schools || []);
     // Prioritize Partner Schools next
@@ -236,7 +294,7 @@ export default function LeadReportModal({
     return list;
   };
 
-  const buildSchoolLeadReferralMessage = (sc: any) => {
+  const buildSchoolLeadReferralMessage = (sc: any, isMulti = false) => {
     const schoolName = sc?.name || 'Admissions Team';
     const studentName = lead.studentName || 'Student';
     const rawGrade = String(lead.admissionClass || lead.applyingForGrade || lead.classGrade || 'TBD').trim();
@@ -262,8 +320,10 @@ export default function LeadReportModal({
     const email = lead.email || lead.parentEmail || '';
     const senderName = user?.fullName || 'BoardingEdu Admission Team';
 
+    const greetingLine = isMulti ? 'Hello Admissions Team,' : `Hello *${schoolName} Admissions Team*,`;
+
     return (
-      `Hello *${schoolName} Admissions Team*,\n\n` +
+      `${greetingLine}\n\n` +
       `Greetings from *BoardingEdu*! We are sharing a verified parent admission inquiry for your school:\n\n` +
       `*Student & Admission Details:*\n` +
       `• *Student Name:* ${studentName}\n` +
@@ -301,58 +361,190 @@ export default function LeadReportModal({
     ).trim();
   };
 
+  const enrichSchoolFromDirectory = (raw: any) => {
+    const sc = raw?.school || raw;
+    if (!sc) return null;
+    const pool = (allSchools && allSchools.length > 0) ? allSchools : (schools || []);
+    const matched = pool.find(
+      (m: any) =>
+        (sc.id && (m.id === sc.id || m._id === sc.id)) ||
+        (sc.schoolCode && m.schoolCode === sc.schoolCode) ||
+        (sc.name && String(m.name || '').trim().toLowerCase() === String(sc.name).trim().toLowerCase()),
+    );
+    return matched ? { ...matched, ...sc, phone: resolveSchoolPhone(sc) || resolveSchoolPhone(matched) } : sc;
+  };
+
   const handleOpenSchoolWaModal = (preselectSchool?: any) => {
-    const candidates = getCandidateSchoolsForAction();
-    const target = preselectSchool?.school || preselectSchool || candidates[0] || null;
-    setSchoolWaTargetId(target ? String(target.id || target._id || target.name) : '');
-    setSchoolWaPhone(resolveSchoolPhone(target));
-    setSchoolWaMessage(buildSchoolLeadReferralMessage(target));
+    const seen = new Set<string>();
+    const initialList: any[] = [];
+    const pushSchool = (raw: any) => {
+      const enriched = enrichSchoolFromDirectory(raw);
+      if (!enriched || !enriched.name) return;
+      const key = String(enriched.id || enriched._id || enriched.name);
+      if (seen.has(key.toLowerCase())) return;
+      seen.add(key.toLowerCase());
+      initialList.push(enriched);
+    };
+
+    if (preselectSchool) {
+      pushSchool(preselectSchool);
+    } else {
+      // Prioritize exact schools selected/sent to parent in WhatsApp Parent modal
+      const sourceSchools =
+        waSelectedSchools.length > 0
+          ? waSelectedSchools
+          : (() => {
+              const persisted = loadPersistedParentWaSchools();
+              return persisted.length > 0 ? persisted : getActiveSchoolsForWhatsApp();
+            })();
+      sourceSchools.forEach(pushSchool);
+      if (initialList.length === 0) {
+        getCandidateSchoolsForAction().slice(0, 2).forEach(pushSchool);
+      }
+    }
+
+    const ids = initialList.map((s) => String(s.id || s._id || s.name));
+    const phoneMap: Record<string, string> = {};
+    initialList.forEach((s) => {
+      const id = String(s.id || s._id || s.name);
+      phoneMap[id] = resolveSchoolPhone(s);
+    });
+
+    setSchoolWaList(initialList);
+    setSchoolWaSelectedIds(ids);
+    setSchoolWaPhoneMap(phoneMap);
+    setSchoolWaAddOpen(false);
+    setSchoolWaSearch('');
+    setSchoolWaPendingLinks([]);
+    setSchoolWaMessage(buildSchoolLeadReferralMessage(initialList[0] || null, ids.length > 1));
     setShowSchoolWaModal(true);
   };
 
+  const handleToggleSchoolWaSelection = (scId: string) => {
+    setSchoolWaSelectedIds((prev) => {
+      const next = prev.includes(scId) ? prev.filter((id) => id !== scId) : [...prev, scId];
+      const firstSelected = schoolWaList.find((s) => next.includes(String(s.id || s._id || s.name))) || schoolWaList[0] || null;
+      setSchoolWaMessage(buildSchoolLeadReferralMessage(firstSelected, next.length > 1));
+      return next;
+    });
+  };
+
+  const handleAddSchoolToSchoolWaList = (rawSc: any) => {
+    const sc = enrichSchoolFromDirectory(rawSc);
+    if (!sc || !sc.name) return;
+    const scId = String(sc.id || sc._id || sc.name);
+    const exists = schoolWaList.some((s) => String(s.id || s._id || s.name).toLowerCase() === scId.toLowerCase());
+    if (!exists) {
+      setSchoolWaList((prev) => [...prev, sc]);
+      setSchoolWaPhoneMap((prev) => ({ ...prev, [scId]: resolveSchoolPhone(sc) }));
+    }
+    setSchoolWaSelectedIds((prev) => {
+      const next = prev.includes(scId) ? prev : [...prev, scId];
+      setSchoolWaMessage(buildSchoolLeadReferralMessage(sc, next.length > 1));
+      return next;
+    });
+    setSchoolWaAddOpen(false);
+    setSchoolWaSearch('');
+  };
+
+  const personalizeSchoolMessage = (baseMsg: string, sc: any, isMulti: boolean): string => {
+    if (!isMulti || !sc) return baseMsg;
+    let msg = baseMsg;
+    if (/^Hello Admissions Team,/i.test(msg.trim())) {
+      msg = msg.replace(/^Hello Admissions Team,/i, `Hello *${sc.name} Admissions Team*,`);
+    }
+    const scCity = String(sc.city || '').trim();
+    const scState = String(sc.state || '').trim();
+    if (scCity) {
+      const loc = scState ? `${scCity}, ${scState}` : scCity;
+      msg = msg.replace(/• \*Preferred Location:\* [^\n]+/, `• *Preferred Location:* ${loc}`);
+    }
+    return msg;
+  };
+
   const handleSendLeadToSchool = async () => {
-    const cleanNum = schoolWaPhone.replace(/\D/g, '').slice(-10);
-    if (cleanNum.length < 10) {
-      onShowToast('Please enter a valid 10-digit School WhatsApp / Phone number.', 'warning');
+    const selectedSchools = schoolWaList.filter((s) =>
+      schoolWaSelectedIds.includes(String(s.id || s._id || s.name))
+    );
+    if (selectedSchools.length === 0) {
+      onShowToast('Please select at least one school.', 'warning');
       return;
     }
-    const candidates = getCandidateSchoolsForAction();
-    const selectedSc = candidates.find((s) => String(s.id || s._id || s.name) === schoolWaTargetId);
-    const schoolName = selectedSc?.name || 'Selected School';
+
+    const targets = selectedSchools.map((sc) => {
+      const scId = String(sc.id || sc._id || sc.name);
+      const rawPhone = schoolWaPhoneMap[scId] || resolveSchoolPhone(sc) || '';
+      const cleanNum = rawPhone.replace(/\D/g, '').slice(-10);
+      return { sc, scId, cleanNum };
+    });
+
+    const missingPhone = targets.filter((t) => t.cleanNum.length < 10);
+    if (missingPhone.length > 0) {
+      onShowToast(
+        `Please enter a valid 10-digit WhatsApp number for: ${missingPhone.map((m) => m.sc.name).join(', ')}`,
+        'warning',
+      );
+      return;
+    }
+
+    const isMulti = targets.length > 1;
     setSendingSchoolWa(true);
     try {
-      let sentViaBot = false;
-      try {
-        const res = await apiCall('/whatsapp/bot/send-direct', 'POST', {
-          phone: `91${cleanNum}`,
-          message: schoolWaMessage,
-          leadId: lead.id,
-        });
-        if (res?.success || res?.sent || res?.data?.sent) sentViaBot = true;
-      } catch {
-        sentViaBot = false;
+      let botSentCount = 0;
+      const webLinks: Array<{ id: string; name: string; phone: string; url: string; opened: boolean }> = [];
+
+      for (const t of targets) {
+        const msgForSchool = personalizeSchoolMessage(schoolWaMessage, t.sc, isMulti);
+        let sentViaBot = false;
+        try {
+          const res = await apiCall('/whatsapp/bot/send-direct', 'POST', {
+            phone: `91${t.cleanNum}`,
+            message: msgForSchool,
+            leadId: lead.id,
+          });
+          if (res?.success || res?.sent || res?.data?.sent) sentViaBot = true;
+        } catch {
+          sentViaBot = false;
+        }
+
+        await apiCall(`/leads/${lead.id}/remarks`, 'POST', {
+          note: `Sent Parent & Student Details to School (${t.sc.name} • +91${t.cleanNum}) via WhatsApp${sentViaBot ? ' (Direct Bot)' : ' (WhatsApp Web)'}.`,
+        }).catch(() => {});
+
+        if (sentViaBot) {
+          botSentCount += 1;
+        } else {
+          webLinks.push({
+            id: t.scId,
+            name: t.sc.name,
+            phone: `+91 ${t.cleanNum}`,
+            url: `https://wa.me/91${t.cleanNum}?text=${encodeURIComponent(msgForSchool)}`,
+            opened: false,
+          });
+        }
       }
 
-      // Log permanent remark in History Timeline so Admin & Manager track which school received parent details
-      await apiCall(`/leads/${lead.id}/remarks`, 'POST', {
-        note: `Sent Parent & Student Details to School (${schoolName} • +91${cleanNum}) via WhatsApp${sentViaBot ? ' (Direct Bot)' : ' (WhatsApp Web)'}.`,
-      }).catch(() => {});
-
-      if (!sentViaBot) {
-        window.open(
-          `https://wa.me/91${cleanNum}?text=${encodeURIComponent(schoolWaMessage)}`,
-          '_blank',
-          'noopener,noreferrer',
+      if (webLinks.length === 0) {
+        onShowToast(
+          `Lead details sent directly to ${botSentCount} ${botSentCount === 1 ? 'school' : 'schools'} on WhatsApp!`,
+          'success',
+        );
+        setShowSchoolWaModal(false);
+      } else if (webLinks.length === 1) {
+        window.open(webLinks[0].url, '_blank', 'noopener,noreferrer');
+        onShowToast(`Opening WhatsApp to send lead details to ${webLinks[0].name}!`, 'success');
+        setShowSchoolWaModal(false);
+      } else {
+        // Open the first school immediately; show 1-click Open WhatsApp buttons for the remaining schools so browser popup blocker doesn't drop them
+        window.open(webLinks[0].url, '_blank', 'noopener,noreferrer');
+        webLinks[0].opened = true;
+        setSchoolWaPendingLinks(webLinks);
+        onShowToast(
+          `Opened WhatsApp for ${webLinks[0].name}. Click the buttons below to open WhatsApp for the remaining ${webLinks.length - 1} schools!`,
+          'success',
         );
       }
 
-      onShowToast(
-        sentViaBot
-          ? `Lead details sent directly to ${schoolName} on WhatsApp!`
-          : `Opening WhatsApp to send lead details to ${schoolName}!`,
-        'success',
-      );
-      setShowSchoolWaModal(false);
       await loadLeadDetailsAndHistory();
       if (onRefresh) onRefresh();
     } catch (err: any) {
@@ -1031,6 +1223,7 @@ export default function LeadReportModal({
   // Helper to update WhatsApp school list & immediately regenerate message text
   const syncWaMessagesForSchools = (nextSchools: any[], lang: string = selectedLanguage) => {
     setWaSelectedSchools(nextSchools);
+    persistParentWaSchools(nextSchools);
     setCustomWaMessage(generateEnglishMessage(nextSchools));
     setTranslatedWaMessage(generateTranslatedMessage(lang, nextSchools));
   };
@@ -1135,6 +1328,7 @@ export default function LeadReportModal({
     const activeSchoolIds = activeToSend
       .map((item: any) => (item?.school || item)?.id)
       .filter(Boolean);
+    persistParentWaSchools(activeToSend);
     const msgToSend = getFinalMessageToSend();
     // 1. If CRM WhatsApp Bot is connected, send directly in background (ZERO pop-up!)
     try {
@@ -1191,6 +1385,7 @@ export default function LeadReportModal({
     const activeSchoolIds = activeToSend
       .map((item: any) => (item?.school || item)?.id)
       .filter(Boolean);
+    persistParentWaSchools(activeToSend);
     const cleanPhone = String(lead.fatherPhone || lead.mobile || lead.parentPhone || '').replace(/\D/g, '').slice(-10);
     const msgToSend = getFinalMessageToSend();
     setIsSendingWa(true);
@@ -3755,47 +3950,52 @@ export default function LeadReportModal({
           );
         })()}
 
-        {/* WhatsApp School Modal — Send Parent & Student Details to School */}
+        {/* WhatsApp School Modal — Send Parent & Student Details to Multiple Schools */}
         {showSchoolWaModal && (() => {
-          const candidates = getCandidateSchoolsForAction();
-          const selectedSchoolObj = candidates.find(
-            (s) => String(s.id || s._id || s.name) === schoolWaTargetId
-          ) || candidates[0];
+          const allCandidates = getCandidateSchoolsForAction();
           const waSchoolSearchQ = schoolWaSearch.trim().toLowerCase();
-          const filteredCandidates = waSchoolSearchQ
-            ? candidates.filter((sc) =>
+          const filteredAddCandidates = waSchoolSearchQ
+            ? allCandidates.filter((sc) =>
                 `${sc.name || ''} ${sc.city || ''} ${sc.state || ''}`.toLowerCase().includes(waSchoolSearchQ)
               )
-            : candidates;
+            : allCandidates.slice(0, 30);
+          const selectedCount = schoolWaSelectedIds.length;
+          const allChecked = schoolWaList.length > 0 && selectedCount === schoolWaList.length;
+          const sendBtnLabel = sendingSchoolWa
+            ? 'Sending...'
+            : selectedCount <= 1
+              ? 'Send Lead Details to School'
+              : `Send Lead Details to ${selectedCount} Schools`;
+
           return (
             <div
               className="modal-overlay"
               style={{ zIndex: 2350, backgroundColor: 'rgba(15, 23, 42, 0.7)' }}
               onClick={() => {
-                setSchoolWaDropdownOpen(false);
+                setSchoolWaAddOpen(false);
                 setShowSchoolWaModal(false);
               }}
             >
               <div
                 className="modal-content"
                 onClick={(e) => e.stopPropagation()}
-                style={{ maxWidth: '580px', width: '95vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: '14px' }}
+                style={{ maxWidth: '600px', width: '95vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: '14px' }}
               >
                 <div className="modal-header" style={{ flexShrink: 0 }}>
                   <div>
                     <h3 style={{ margin: 0, fontSize: '15.5px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
                       <CrmIcon name="whatsapp" size={17} color="#16A34A" />
-                      WhatsApp School — Send Parent &amp; Student Details
+                      WhatsApp {selectedCount > 1 ? 'Schools' : 'School'} — Send Parent &amp; Student Details
                     </h3>
                     <span style={{ fontSize: '12px', color: '#64748B' }}>
-                      Share {lead.studentName}&apos;s full admission inquiry directly with the selected school
+                      Share {lead.studentName}&apos;s full admission inquiry directly with the selected {selectedCount > 1 ? 'schools' : 'school'}
                     </span>
                   </div>
                   <button
                     type="button"
                     className="btn btn-sm btn-outline"
                     onClick={() => {
-                      setSchoolWaDropdownOpen(false);
+                      setSchoolWaAddOpen(false);
                       setShowSchoolWaModal(false);
                     }}
                   >
@@ -3804,114 +4004,101 @@ export default function LeadReportModal({
                 </div>
 
                 <div className="modal-body" style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <div className="form-group" style={{ margin: 0, position: 'relative' }}>
-                    <label className="form-label" style={{ fontSize: '12px', fontWeight: 700 }}>Select School *</label>
-                    <button
-                      type="button"
-                      className="form-control"
-                      onClick={() => setSchoolWaDropdownOpen((prev) => !prev)}
-                      style={{
-                        width: '100%',
-                        textAlign: 'left',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                        cursor: 'pointer',
-                        background: '#FFFFFF',
-                        boxSizing: 'border-box',
-                      }}
-                    >
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1, fontWeight: 600, color: '#0F172A' }}>
-                        {selectedSchoolObj
-                          ? `${selectedSchoolObj.isPartner ? '✓ [Partner] ' : ''}${selectedSchoolObj.name} (${selectedSchoolObj.city || ''}${selectedSchoolObj.state ? `, ${selectedSchoolObj.state}` : ''})`
-                          : 'Select a school...'}
-                      </span>
-                      <span style={{ flexShrink: 0, color: '#64748B', fontSize: '11px' }}>
-                        {schoolWaDropdownOpen ? '▲' : '▼'}
-                      </span>
-                    </button>
+                  {/* SELECT SCHOOLS (N SELECTED) * */}
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
+                      <label className="form-label" style={{ fontSize: '12px', fontWeight: 800, margin: 0, letterSpacing: '0.02em', color: '#0F172A' }}>
+                        SELECT SCHOOLS ({selectedCount} SELECTED) *
+                      </label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        {schoolWaList.length > 1 && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline"
+                            style={{ fontSize: '11px', padding: '2px 8px', height: '24px' }}
+                            onClick={() => {
+                              if (allChecked) {
+                                setSchoolWaSelectedIds([]);
+                              } else {
+                                const allIds = schoolWaList.map((s) => String(s.id || s._id || s.name));
+                                setSchoolWaSelectedIds(allIds);
+                                setSchoolWaMessage(buildSchoolLeadReferralMessage(schoolWaList[0] || null, allIds.length > 1));
+                              }
+                            }}
+                          >
+                            {allChecked ? 'Unselect All' : 'Select All'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          style={{ fontSize: '11px', padding: '2px 8px', height: '24px', color: '#1D4ED8', borderColor: '#BFDBFE' }}
+                          onClick={() => setSchoolWaAddOpen((prev) => !prev)}
+                        >
+                          + Add School
+                        </button>
+                      </div>
+                    </div>
 
-                    {schoolWaDropdownOpen && (
+                    {/* Optional inline school search to add extra schools */}
+                    {schoolWaAddOpen && (
                       <div
                         style={{
-                          marginTop: '6px',
-                          width: '100%',
-                          boxSizing: 'border-box',
+                          marginBottom: '8px',
                           background: '#FFFFFF',
                           border: '1px solid #CBD5E1',
                           borderRadius: '10px',
-                          boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
                           overflow: 'hidden',
                         }}
                       >
-                        <div style={{ padding: '8px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+                        <div style={{ padding: '7px 8px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC' }}>
                           <input
                             type="text"
                             className="form-control form-control-sm"
-                            placeholder="Search school name, city, state..."
+                            placeholder="Search school name, city, state to add..."
                             value={schoolWaSearch}
                             onChange={(e) => setSchoolWaSearch(e.target.value)}
                             autoFocus
                             style={{ width: '100%', boxSizing: 'border-box', fontSize: '12px' }}
                           />
                         </div>
-                        <div style={{ maxHeight: '210px', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                          {filteredCandidates.length === 0 ? (
-                            <div style={{ padding: '12px', textAlign: 'center', fontSize: '12px', color: '#64748B' }}>
+                        <div style={{ maxHeight: '160px', overflowY: 'auto' }}>
+                          {filteredAddCandidates.length === 0 ? (
+                            <div style={{ padding: '10px', textAlign: 'center', fontSize: '12px', color: '#64748B' }}>
                               No matching schools found.
                             </div>
                           ) : (
-                            filteredCandidates.map((sc) => {
+                            filteredAddCandidates.map((sc) => {
                               const scId = String(sc.id || sc._id || sc.name);
-                              const isSelected = scId === schoolWaTargetId;
+                              const alreadyIn = schoolWaList.some((s) => String(s.id || s._id || s.name).toLowerCase() === scId.toLowerCase());
                               return (
                                 <button
                                   key={scId}
                                   type="button"
-                                  onClick={() => {
-                                    setSchoolWaTargetId(scId);
-                                    setSchoolWaPhone(resolveSchoolPhone(sc));
-                                    setSchoolWaMessage(buildSchoolLeadReferralMessage(sc));
-                                    setSchoolWaDropdownOpen(false);
-                                    setSchoolWaSearch('');
-                                  }}
+                                  onClick={() => handleAddSchoolToSchoolWaList(sc)}
                                   style={{
                                     width: '100%',
                                     textAlign: 'left',
-                                    padding: '8px 10px',
+                                    padding: '7px 10px',
                                     border: 'none',
                                     borderBottom: '1px solid #F1F5F9',
-                                    background: isSelected ? '#EFF6FF' : '#FFFFFF',
+                                    background: alreadyIn ? '#F0FDF4' : '#FFFFFF',
                                     cursor: 'pointer',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'space-between',
                                     gap: '8px',
-                                    boxSizing: 'border-box',
                                   }}
                                 >
                                   <span style={{ minWidth: 0, flex: 1 }}>
-                                    <span style={{ display: 'block', fontSize: '12.5px', fontWeight: isSelected ? 800 : 600, color: isSelected ? '#1D4ED8' : '#0F172A', wordBreak: 'break-word' }}>
-                                      {sc.name}
-                                    </span>
+                                    <span style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#0F172A' }}>{sc.name}</span>
                                     <span style={{ display: 'block', fontSize: '11px', color: '#64748B' }}>
                                       {sc.city || 'India'}{sc.state ? `, ${sc.state}` : ''}
+                                      {sc.board ? ` • ${sc.board}` : ''}
                                     </span>
                                   </span>
-                                  <span
-                                    style={{
-                                      flexShrink: 0,
-                                      fontSize: '10px',
-                                      fontWeight: 800,
-                                      padding: '2px 7px',
-                                      borderRadius: '999px',
-                                      background: sc.isPartner ? '#DCFCE7' : '#F1F5F9',
-                                      color: sc.isPartner ? '#15803D' : '#64748B',
-                                      border: sc.isPartner ? '1px solid #86EFAC' : '1px solid #CBD5E1',
-                                    }}
-                                  >
-                                    {sc.isPartner ? 'Partner / Tie-up' : 'Non-Tie-up'}
+                                  <span style={{ fontSize: '11px', fontWeight: 700, color: alreadyIn ? '#15803D' : '#1D4ED8', flexShrink: 0 }}>
+                                    {alreadyIn ? 'Added' : '+ Add'}
                                   </span>
                                 </button>
                               );
@@ -3920,29 +4107,167 @@ export default function LeadReportModal({
                         </div>
                       </div>
                     )}
+
+                    {/* Multi-School Checkbox List Card */}
+                    <div
+                      style={{
+                        background: '#F8FAFC',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: '12px',
+                        maxHeight: '220px',
+                        overflowY: 'auto',
+                        WebkitOverflowScrolling: 'touch',
+                      }}
+                    >
+                      {schoolWaList.length === 0 ? (
+                        <div style={{ padding: '16px', textAlign: 'center', fontSize: '12.5px', color: '#64748B' }}>
+                          No schools selected yet. Click &quot;+ Add School&quot; above.
+                        </div>
+                      ) : (
+                        schoolWaList.map((sc, idx) => {
+                          const scId = String(sc.id || sc._id || sc.name);
+                          const checked = schoolWaSelectedIds.includes(scId);
+                          const phoneVal = schoolWaPhoneMap[scId] ?? resolveSchoolPhone(sc) ?? '';
+                          const cleanDigits = phoneVal.replace(/\D/g, '').slice(-10);
+                          const boardText = Array.isArray(sc.boards) && sc.boards.length > 0 ? sc.boards[0] : (sc.board || '');
+                          const feeText = formatSchoolFeeShort(sc);
+                          const locText = [sc.city, sc.state].filter(Boolean).join(', ');
+                          const metaParts = [locText, boardText, feeText].filter(Boolean);
+
+                          return (
+                            <div
+                              key={scId}
+                              style={{
+                                padding: '10px 12px',
+                                borderBottom: idx < schoolWaList.length - 1 ? '1px solid #E2E8F0' : 'none',
+                                background: checked ? '#FFFFFF' : '#F8FAFC',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '6px',
+                              }}
+                            >
+                              <div
+                                onClick={() => handleToggleSchoolWaSelection(scId)}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'flex-start',
+                                  gap: '10px',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <span
+                                  style={{
+                                    width: '18px',
+                                    height: '18px',
+                                    minWidth: '18px',
+                                    borderRadius: '5px',
+                                    marginTop: '1px',
+                                    background: checked ? '#16A34A' : '#FFFFFF',
+                                    border: checked ? '1.5px solid #16A34A' : '1.5px solid #CBD5E1',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  {checked && <CrmIcon name="check" size={12} color="#FFFFFF" />}
+                                </span>
+                                <div style={{ minWidth: 0, flex: 1 }}>
+                                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A', lineHeight: 1.3 }}>
+                                    {sc.name}
+                                  </div>
+                                  <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px' }}>
+                                    <span>{metaParts.join(' • ')}</span>
+                                    {cleanDigits.length === 10 && (
+                                      <span style={{ color: '#15803D', fontWeight: 600 }}>
+                                        • {cleanDigits}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* Inline phone input ONLY if this checked school does not have a valid 10-digit number saved in All Schools */}
+                              {checked && cleanDigits.length < 10 && (
+                                <div style={{ paddingLeft: '28px' }}>
+                                  <input
+                                    type="text"
+                                    className="form-control form-control-sm"
+                                    placeholder={`Enter ${sc.name} WhatsApp number (e.g. +91 9876543210)`}
+                                    value={phoneVal}
+                                    onChange={(e) =>
+                                      setSchoolWaPhoneMap((prev) => ({ ...prev, [scId]: e.target.value }))
+                                    }
+                                    style={{ fontSize: '11.5px', borderColor: '#F59E0B', background: '#FFFBEB' }}
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
                   </div>
 
-                  <div className="form-group" style={{ margin: 0 }}>
-                    <label className="form-label" style={{ fontSize: '12px', fontWeight: 700 }}>
-                      School Admissions WhatsApp / Phone Number *
-                    </label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      placeholder="e.g. +91 9876543210"
-                      value={schoolWaPhone}
-                      onChange={(e) => setSchoolWaPhone(e.target.value)}
-                    />
-                  </div>
+                  {/* Multi-school WhatsApp Web quick-open links (shown only if Bot is disconnected & >1 schools sent) */}
+                  {schoolWaPendingLinks.length > 0 && (
+                    <div
+                      style={{
+                        background: '#ECFDF5',
+                        border: '1px solid #86EFAC',
+                        borderRadius: '10px',
+                        padding: '10px 12px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px',
+                      }}
+                    >
+                      <div style={{ fontSize: '12px', fontWeight: 800, color: '#166534' }}>
+                        Click each school below to send on WhatsApp Web:
+                      </div>
+                      {schoolWaPendingLinks.map((lnk) => (
+                        <div
+                          key={lnk.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '8px',
+                            background: '#FFFFFF',
+                            padding: '6px 9px',
+                            borderRadius: '8px',
+                            border: '1px solid #BBF7D0',
+                          }}
+                        >
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {lnk.name}
+                            </div>
+                            <div style={{ fontSize: '11px', color: '#64748B' }}>{lnk.phone}</div>
+                          </div>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${lnk.opened ? 'btn-outline' : 'btn-success'}`}
+                            style={{ fontSize: '11px', fontWeight: 700, flexShrink: 0 }}
+                            onClick={() => {
+                              window.open(lnk.url, '_blank', 'noopener,noreferrer');
+                              setSchoolWaPendingLinks((prev) =>
+                                prev.map((p) => (p.id === lnk.id ? { ...p, opened: true } : p))
+                              );
+                            }}
+                          >
+                            {lnk.opened ? 'Opened ✓' : 'Open WhatsApp'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
+                  {/* Editable Referral Message Box */}
                   <div className="form-group" style={{ margin: 0 }}>
-                    <label className="form-label" style={{ fontSize: '12px', fontWeight: 700 }}>
-                      Parent &amp; Student Details Message (Editable)
-                    </label>
                     <textarea
-                      rows={11}
+                      rows={10}
                       className="form-control"
-                      style={{ fontSize: '12.5px', lineHeight: 1.5, background: '#F0FDF4', borderColor: '#BBF7D0' }}
+                      style={{ fontSize: '12.5px', lineHeight: 1.5, background: '#F0FDF4', borderColor: '#BBF7D0', borderRadius: '10px' }}
                       value={schoolWaMessage}
                       onChange={(e) => setSchoolWaMessage(e.target.value)}
                     />
@@ -3966,13 +4291,13 @@ export default function LeadReportModal({
                     </button>
                     <button
                       type="button"
-                      disabled={sendingSchoolWa}
+                      disabled={sendingSchoolWa || selectedCount === 0}
                       onClick={handleSendLeadToSchool}
                       className="btn btn-sm btn-success"
                       style={{ fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                     >
                       <CrmIcon name="whatsapp" size={14} color="#FFFFFF" />
-                      {sendingSchoolWa ? 'Sending...' : 'Send Lead Details to School'}
+                      {sendBtnLabel}
                     </button>
                   </div>
                 </div>
