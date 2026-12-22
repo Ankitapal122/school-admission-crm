@@ -411,12 +411,17 @@ export default function LeadReportModal({
     });
 
     setSchoolWaList(initialList);
-    setSchoolWaSelectedIds(ids);
+    setSchoolWaSelectedIds(preselectSchool ? ids : []);
     setSchoolWaPhoneMap(phoneMap);
     setSchoolWaAddOpen(false);
     setSchoolWaSearch('');
     setSchoolWaPendingLinks([]);
-    setSchoolWaMessage(buildSchoolLeadReferralMessage(initialList[0] || null, ids.length > 1));
+    setSchoolWaMessage(
+      buildSchoolLeadReferralMessage(
+        preselectSchool ? initialList[0] || null : null,
+        !preselectSchool,
+      ),
+    );
     setShowSchoolWaModal(true);
   };
 
@@ -3952,20 +3957,25 @@ export default function LeadReportModal({
 
         {/* WhatsApp School Modal — Send Parent & Student Details to Multiple Schools */}
         {showSchoolWaModal && (() => {
+          const fullSchoolPool = (allSchools && allSchools.length > 0) ? allSchools : (schools || []);
           const allCandidates = getCandidateSchoolsForAction();
           const waSchoolSearchQ = schoolWaSearch.trim().toLowerCase();
           const filteredAddCandidates = waSchoolSearchQ
-            ? allCandidates.filter((sc) =>
-                `${sc.name || ''} ${sc.city || ''} ${sc.state || ''}`.toLowerCase().includes(waSchoolSearchQ)
-              )
+            ? fullSchoolPool
+                .filter((sc: any) =>
+                  `${sc.name || ''} ${sc.city || ''} ${sc.state || ''} ${sc.board || ''}`.toLowerCase().includes(waSchoolSearchQ)
+                )
+                .slice(0, 50)
             : allCandidates.slice(0, 30);
           const selectedCount = schoolWaSelectedIds.length;
           const allChecked = schoolWaList.length > 0 && selectedCount === schoolWaList.length;
           const sendBtnLabel = sendingSchoolWa
             ? 'Sending...'
-            : selectedCount <= 1
-              ? 'Send Lead Details to School'
-              : `Send Lead Details to ${selectedCount} Schools`;
+            : selectedCount === 0
+              ? 'Select Schools to Send'
+              : selectedCount === 1
+                ? 'Send Lead Details to 1 School'
+                : `Send Lead Details to ${selectedCount} Schools`;
 
           return (
             <div
