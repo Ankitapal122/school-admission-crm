@@ -104,12 +104,143 @@ export function VirtualTourManager({
   const [ccOutcome, setCcOutcome] = useState<ConCallOutcome>('INTERESTED_VISIT');
   const [savingConCallFeedback, setSavingConCallFeedback] = useState(false);
 
+  // Active Con Call Session Tracker (Dial Parent -> Return to CRM -> Dial School -> Return to CRM -> Auto-Open Feedback Form!)
+  const [activeConCall, setActiveConCall] = useState<{
+    tour: TourItem;
+    parentDialed: boolean;
+    schoolDialed: boolean;
+    channel: 'NORMAL' | 'WHATSAPP';
+    parentPhone: string;
+    schoolPhone: string;
+  } | null>(null);
+  const [sendingBothRemId, setSendingBothRemId] = useState<string | null>(null);
+
   const handleOpenConCallFeedback = (tour: TourItem) => {
     const parsed = parseConCallPayload(tour.postTourFeedback);
     setConCallFeedbackTour(tour);
     setCcParentFeedback(parsed.parentFeedback || '');
     setCcSchoolFeedback(parsed.schoolFeedback || '');
     setCcOutcome(parsed.outcome || 'INTERESTED_VISIT');
+  };
+
+  // Auto-open Con Call Feedback modal when Manager returns to CRM after finishing the conference call (Parent + School dialed)
+  useEffect(() => {
+    if (!activeConCall || !activeConCall.schoolDialed) return;
+    let opened = false;
+    const triggerFeedbackOnReturn = () => {
+      if (opened) return;
+      if (document.visibilityState === 'hidden') return;
+      opened = true;
+      const finishedTour = activeConCall.tour;
+      setActiveConCall(null);
+      handleOpenConCallFeedback(finishedTour);
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        setTimeout(triggerFeedbackOnReturn, 350);
+      }
+    };
+    const onFocus = () => {
+      setTimeout(triggerFeedbackOnReturn, 350);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [activeConCall]);
+
+  const handleConCallDialStep = (
+    tour: TourItem,
+    party: 'PARENT' | 'SCHOOL',
+    channel: 'NORMAL' | 'WHATSAPP',
+    parentPhone: string,
+    schoolPhone: string,
+  ) => {
+    setActiveConCall((prev) => {
+      const sameTour = prev && prev.tour.id === tour.id;
+      return {
+        tour,
+        parentDialed: party === 'PARENT' ? true : Boolean(sameTour && prev.parentDialed),
+        schoolDialed: party === 'SCHOOL' ? true : Boolean(sameTour && prev.schoolDialed),
+        channel,
+        parentPhone,
+        schoolPhone,
+      };
+    });
+    if (party === 'PARENT') {
+      onShowToast('Calling Parent! Come back to CRM & tap "Call School" to add school into the Con Call.', 'success');
+    } else {
+      onShowToast('Adding School to Con Call! Feedback form will open automatically once you return after the call.', 'success');
+    }
+  };
+
+  const handleSendConCallReminderBoth = async (
+    tour: TourItem,
+    parentCleanPhone: string,
+    schoolCleanPhone: string,
+  ) => {
+    const parentName = tour.lead?.parentName || 'Parent';
+    const studentName = tour.lead?.studentName || 'Student';
+    const schoolName = tour.schoolName || tour.school?.name || 'School';
+    const timeStr = new Date(tour.scheduledAt).toLocaleString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+    const parentMsg =
+      `Hello ${parentName},\n\n` +
+      `*Conference Call Reminder:* Your BoardingEdu *Con Call* with *${schoolName}* for *${studentName}* is scheduled at *${timeStr}*.\n\n` +
+      `Our Manager is about to connect you with the school admissions team. Please keep your phone ready!`;
+    const schoolMsg =
+      `Hello *${schoolName} Admissions Team*,\n\n` +
+      `*Conference Call Reminder:* Your BoardingEdu *Con Call* with Parent *${parentName}* (Student: *${studentName}*) is scheduled at *${timeStr}*.\n\n` +
+      `Our Manager is about to connect the conference call. Please stay available!`;
+
+    setSendingBothRemId(tour.id);
+    try {
+      let botSent = 0;
+      if (parentCleanPhone.length === 10) {
+        const pRes = await apiCall('/whatsapp/bot/send-direct', 'POST', {
+          phone: `91${parentCleanPhone}`,
+          message: parentMsg,
+          leadId: tour.leadId,
+        }).catch(() => null);
+        if (pRes?.success || pRes?.sent || pRes?.data?.sent) botSent += 1;
+      }
+      if (schoolCleanPhone.length === 10) {
+        const sRes = await apiCall('/whatsapp/bot/send-direct', 'POST', {
+          phone: `91${schoolCleanPhone}`,
+          message: schoolMsg,
+          leadId: tour.leadId,
+        }).catch(() => null);
+        if (sRes?.success || sRes?.sent || sRes?.data?.sent) botSent += 1;
+      }
+
+      if (botSent > 0) {
+        onShowToast(
+          `WhatsApp reminder sent directly to ${botSent === 2 ? 'both Parent & School' : 'recipient'}!`,
+          'success',
+        );
+      } else {
+        if (parentCleanPhone.length === 10) {
+          window.open(
+            `https://wa.me/91${parentCleanPhone}?text=${encodeURIComponent(parentMsg)}`,
+            '_blank',
+            'noopener,noreferrer',
+          );
+        }
+        onShowToast(
+          'WhatsApp Bot is not connected — opened WhatsApp for Parent. Tap "WA School" to notify school too!',
+          'warning',
+        );
+      }
+    } finally {
+      setSendingBothRemId(null);
+    }
   };
 
   const handleSubmitConCallFeedback = async (e: React.FormEvent) => {
@@ -572,6 +703,97 @@ export function VirtualTourManager({
         </div>
       </div>
 
+      {/* Active Con Call Floating Banner (Step 1: Call Parent -> Step 2: Call School -> Auto Feedback) */}
+      {activeConCall && (
+        <div
+          style={{
+            position: 'sticky',
+            top: '8px',
+            zIndex: 1200,
+            background: 'linear-gradient(90deg, #0F766E 0%, #1D4ED8 100%)',
+            color: '#FFFFFF',
+            borderRadius: '12px',
+            padding: '12px 16px',
+            marginBottom: '14px',
+            boxShadow: '0 8px 24px rgba(15, 118, 110, 0.28)',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+          }}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: '13px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <CrmIcon name="phone" size={15} color="#FFFFFF" />
+              Con Call Active: {activeConCall.tour.lead?.studentName} &harr; {activeConCall.tour.schoolName || activeConCall.tour.school?.name || 'School'}
+            </div>
+            <div style={{ fontSize: '11.5px', opacity: 0.92, marginTop: '2px' }}>
+              {activeConCall.parentDialed && !activeConCall.schoolDialed
+                ? 'Step 1: Parent Dialed ✓ — Now tap "Add School to Call" to merge School into the Conference Call!'
+                : 'Both Parent & School connected — Feedback form will open automatically when call ends, or tap below.'}
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+            {activeConCall.schoolPhone.length === 10 && !activeConCall.schoolDialed && (
+              <a
+                href={
+                  activeConCall.channel === 'WHATSAPP'
+                    ? `https://wa.me/91${activeConCall.schoolPhone}`
+                    : `tel:+91${activeConCall.schoolPhone}`
+                }
+                target={activeConCall.channel === 'WHATSAPP' ? '_blank' : undefined}
+                rel={activeConCall.channel === 'WHATSAPP' ? 'noreferrer' : undefined}
+                onClick={() =>
+                  handleConCallDialStep(
+                    activeConCall.tour,
+                    'SCHOOL',
+                    activeConCall.channel,
+                    activeConCall.parentPhone,
+                    activeConCall.schoolPhone,
+                  )
+                }
+                style={{
+                  background: '#FEF08A',
+                  color: '#0F172A',
+                  padding: '6px 12px',
+                  borderRadius: '8px',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  textDecoration: 'none',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                }}
+              >
+                <CrmIcon name={activeConCall.channel === 'WHATSAPP' ? 'whatsapp' : 'phone'} size={13} color="#0F172A" />
+                {activeConCall.channel === 'WHATSAPP' ? 'Add School (WhatsApp)' : 'Add School to Call'}
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const t = activeConCall.tour;
+                setActiveConCall(null);
+                handleOpenConCallFeedback(t);
+              }}
+              style={{
+                background: '#FFFFFF',
+                color: '#0F766E',
+                border: 'none',
+                padding: '6px 12px',
+                borderRadius: '8px',
+                fontSize: '12px',
+                fontWeight: 800,
+                cursor: 'pointer',
+              }}
+            >
+              End Call &amp; Fill Feedback
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Info notice about 1-Hour Reminder & Manager Manual Link/Address */}
       <div
         style={{
@@ -976,50 +1198,103 @@ export function VirtualTourManager({
                   </div>
                 )}
 
-                {/* Con Call Quick Connect Strip (Normal Call / WhatsApp / Video / SMS) */}
+                {/* Con Call Quick Connect Strip (Reminder -> Normal Call / WhatsApp -> Auto Feedback) */}
                 {isConCall && !isCompleted && (
                   <div
                     style={{
                       background: '#F0FDFA',
                       border: '1px solid #99F6E4',
                       borderRadius: '8px',
-                      padding: '8px 10px',
+                      padding: '9px 10px',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '6px',
+                      gap: '7px',
                     }}
                   >
-                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#0F766E' }}>
-                      Connect Manager + Parent + School ({ccModeMeta.label}):
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                      <span style={{ fontSize: '11px', fontWeight: 800, color: '#0F766E' }}>
+                        Connect Manager + Parent + School ({ccModeMeta.label}):
+                      </span>
+                      <button
+                        type="button"
+                        disabled={sendingBothRemId === tour.id}
+                        onClick={() => handleSendConCallReminderBoth(tour, parentCleanPhone, schoolCleanPhone)}
+                        style={{
+                          fontSize: '10.5px',
+                          fontWeight: 700,
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          border: '1px solid #86EFAC',
+                          background: '#DCFCE7',
+                          color: '#15803D',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                        }}
+                      >
+                        <CrmIcon name="whatsapp" size={11} color="#15803D" />
+                        {sendingBothRemId === tour.id ? 'Sending...' : 'Send Reminder to Both'}
+                      </button>
                     </div>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                       {parentCleanPhone.length === 10 && (
                         <a
                           href={`tel:+91${parentCleanPhone}`}
+                          onClick={() =>
+                            handleConCallDialStep(tour, 'PARENT', 'NORMAL', parentCleanPhone, schoolCleanPhone)
+                          }
                           className="btn btn-sm btn-outline"
-                          style={{ fontSize: '11px', padding: '3px 8px', textDecoration: 'none', color: '#0F766E', borderColor: '#5EEAD4', background: '#FFFFFF' }}
+                          style={{
+                            fontSize: '11px',
+                            padding: '4px 9px',
+                            textDecoration: 'none',
+                            color: '#0F766E',
+                            borderColor: activeConCall?.tour.id === tour.id && activeConCall.parentDialed ? '#16A34A' : '#5EEAD4',
+                            background: activeConCall?.tour.id === tour.id && activeConCall.parentDialed ? '#DCFCE7' : '#FFFFFF',
+                            fontWeight: 700,
+                          }}
                         >
-                          <CrmIcon name="phone" size={11} /> Call Parent
+                          <CrmIcon name="phone" size={11} />{' '}
+                          {activeConCall?.tour.id === tour.id && activeConCall.parentDialed ? 'Parent Dialed ✓' : 'Call Parent'}
                         </a>
                       )}
-                      {schoolCleanPhone.length === 10 && (
+                      {schoolCleanPhone.length === 10 ? (
                         <a
                           href={`tel:+91${schoolCleanPhone}`}
+                          onClick={() =>
+                            handleConCallDialStep(tour, 'SCHOOL', 'NORMAL', parentCleanPhone, schoolCleanPhone)
+                          }
                           className="btn btn-sm btn-outline"
-                          style={{ fontSize: '11px', padding: '3px 8px', textDecoration: 'none', color: '#1D4ED8', borderColor: '#93C5FD', background: '#FFFFFF' }}
+                          style={{
+                            fontSize: '11px',
+                            padding: '4px 9px',
+                            textDecoration: 'none',
+                            color: '#1D4ED8',
+                            borderColor: activeConCall?.tour.id === tour.id && activeConCall.parentDialed ? '#2563EB' : '#93C5FD',
+                            background: activeConCall?.tour.id === tour.id && activeConCall.parentDialed ? '#DBEAFE' : '#FFFFFF',
+                            fontWeight: 700,
+                          }}
                         >
                           <CrmIcon name="phone" size={11} /> Call School
                         </a>
+                      ) : (
+                        <span style={{ fontSize: '10.5px', color: '#B45309', alignSelf: 'center', fontWeight: 600 }}>
+                          (Add school phone in All Schools)
+                        </span>
                       )}
                       {parentCleanPhone.length === 10 && (
                         <a
                           href={`https://wa.me/91${parentCleanPhone}?text=${encodeURIComponent(
-                            `Hello ${tour.lead?.parentName || 'Parent'}, your BoardingEdu Conference Call with ${tour.schoolName || tour.school?.name || 'the school'} is scheduled on ${new Date(tour.scheduledAt).toLocaleString('en-IN')}.${tour.zoomMeetingUrl ? ` Join link: ${tour.zoomMeetingUrl}` : ''}`
+                            `Hello ${tour.lead?.parentName || 'Parent'}, your BoardingEdu Conference Call with ${tour.schoolName || tour.school?.name || 'the school'} is scheduled on ${new Date(tour.scheduledAt).toLocaleString('en-IN')}.`
                           )}`}
                           target="_blank"
                           rel="noreferrer"
+                          onClick={() =>
+                            handleConCallDialStep(tour, 'PARENT', 'WHATSAPP', parentCleanPhone, schoolCleanPhone)
+                          }
                           className="btn btn-sm btn-outline"
-                          style={{ fontSize: '11px', padding: '3px 8px', textDecoration: 'none', color: '#15803D', borderColor: '#86EFAC', background: '#FFFFFF' }}
+                          style={{ fontSize: '11px', padding: '4px 9px', textDecoration: 'none', color: '#15803D', borderColor: '#86EFAC', background: '#FFFFFF' }}
                         >
                           <CrmIcon name="whatsapp" size={11} /> WA Parent
                         </a>
@@ -1027,36 +1302,17 @@ export function VirtualTourManager({
                       {schoolCleanPhone.length === 10 && (
                         <a
                           href={`https://wa.me/91${schoolCleanPhone}?text=${encodeURIComponent(
-                            `Hello ${tour.schoolName || tour.school?.name || 'Admissions Team'}, BoardingEdu Conference Call with parent ${tour.lead?.parentName || ''} (Student: ${tour.lead?.studentName || ''}) is scheduled on ${new Date(tour.scheduledAt).toLocaleString('en-IN')}.${tour.zoomMeetingUrl ? ` Link: ${tour.zoomMeetingUrl}` : ''}`
+                            `Hello ${tour.schoolName || tour.school?.name || 'Admissions Team'}, BoardingEdu Conference Call with parent ${tour.lead?.parentName || ''} (Student: ${tour.lead?.studentName || ''}) is scheduled on ${new Date(tour.scheduledAt).toLocaleString('en-IN')}.`
                           )}`}
                           target="_blank"
                           rel="noreferrer"
+                          onClick={() =>
+                            handleConCallDialStep(tour, 'SCHOOL', 'WHATSAPP', parentCleanPhone, schoolCleanPhone)
+                          }
                           className="btn btn-sm btn-outline"
-                          style={{ fontSize: '11px', padding: '3px 8px', textDecoration: 'none', color: '#15803D', borderColor: '#86EFAC', background: '#FFFFFF' }}
+                          style={{ fontSize: '11px', padding: '4px 9px', textDecoration: 'none', color: '#15803D', borderColor: '#86EFAC', background: '#FFFFFF' }}
                         >
                           <CrmIcon name="whatsapp" size={11} /> WA School
-                        </a>
-                      )}
-                      {parentCleanPhone.length === 10 && (
-                        <a
-                          href={`sms:+91${parentCleanPhone}?body=${encodeURIComponent(
-                            `BoardingEdu Con Call with ${tour.schoolName || tour.school?.name || 'School'} scheduled on ${new Date(tour.scheduledAt).toLocaleString('en-IN')}.${tour.zoomMeetingUrl ? ` Link: ${tour.zoomMeetingUrl}` : ''}`
-                          )}`}
-                          className="btn btn-sm btn-outline"
-                          style={{ fontSize: '11px', padding: '3px 8px', textDecoration: 'none', color: '#7C3AED', borderColor: '#DDD6FE', background: '#FFFFFF' }}
-                        >
-                          <CrmIcon name="message-square" size={11} /> SMS
-                        </a>
-                      )}
-                      {tour.zoomMeetingUrl && (
-                        <a
-                          href={tour.zoomMeetingUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="btn btn-sm btn-primary"
-                          style={{ fontSize: '11px', padding: '3px 8px', textDecoration: 'none' }}
-                        >
-                          <CrmIcon name="video" size={11} color="#FFFFFF" /> Join Video
                         </a>
                       )}
                     </div>
