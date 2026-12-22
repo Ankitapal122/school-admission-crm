@@ -104,7 +104,7 @@ export function VirtualTourManager({
   const [ccOutcome, setCcOutcome] = useState<ConCallOutcome>('INTERESTED_VISIT');
   const [savingConCallFeedback, setSavingConCallFeedback] = useState(false);
 
-  // Active Con Call Session Tracker (Dial Parent -> Return to CRM -> Dial School -> Return to CRM -> Auto-Open Feedback Form!)
+  // Active Con Call Session Tracker (Live Timer + 1-Min Minimum Unlock — Feedback opens ONLY after clicking End Call!)
   const [activeConCall, setActiveConCall] = useState<{
     tour: TourItem;
     parentDialed: boolean;
@@ -112,43 +112,32 @@ export function VirtualTourManager({
     channel: 'NORMAL' | 'WHATSAPP';
     parentPhone: string;
     schoolPhone: string;
+    startedAt: number;
   } | null>(null);
+  const [activeConCallSec, setActiveConCallSec] = useState(0);
+  const [conCallDurationSec, setConCallDurationSec] = useState(0);
   const [sendingBothRemId, setSendingBothRemId] = useState<string | null>(null);
 
-  const handleOpenConCallFeedback = (tour: TourItem) => {
+  const handleOpenConCallFeedback = (tour: TourItem, durationSec = 0) => {
     const parsed = parseConCallPayload(tour.postTourFeedback);
     setConCallFeedbackTour(tour);
+    setConCallDurationSec(durationSec);
     setCcParentFeedback(parsed.parentFeedback || '');
     setCcSchoolFeedback(parsed.schoolFeedback || '');
     setCcOutcome(parsed.outcome || 'INTERESTED_VISIT');
   };
 
-  // Auto-open Con Call Feedback modal when Manager returns to CRM after finishing the conference call (Parent + School dialed)
+  // Live 1-second timer while Con Call is active (NEVER auto-opens feedback on focus!)
   useEffect(() => {
-    if (!activeConCall || !activeConCall.schoolDialed) return;
-    let opened = false;
-    const triggerFeedbackOnReturn = () => {
-      if (opened) return;
-      if (document.visibilityState === 'hidden') return;
-      opened = true;
-      const finishedTour = activeConCall.tour;
-      setActiveConCall(null);
-      handleOpenConCallFeedback(finishedTour);
-    };
-    const onVis = () => {
-      if (document.visibilityState === 'visible') {
-        setTimeout(triggerFeedbackOnReturn, 350);
-      }
-    };
-    const onFocus = () => {
-      setTimeout(triggerFeedbackOnReturn, 350);
-    };
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('focus', onFocus);
-    return () => {
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('focus', onFocus);
-    };
+    if (!activeConCall) {
+      setActiveConCallSec(0);
+      return;
+    }
+    setActiveConCallSec(Math.max(0, Math.floor((Date.now() - activeConCall.startedAt) / 1000)));
+    const timer = setInterval(() => {
+      setActiveConCallSec(Math.max(0, Math.floor((Date.now() - activeConCall.startedAt) / 1000)));
+    }, 1000);
+    return () => clearInterval(timer);
   }, [activeConCall]);
 
   const handleConCallDialStep = (
@@ -167,12 +156,13 @@ export function VirtualTourManager({
         channel,
         parentPhone,
         schoolPhone,
+        startedAt: sameTour ? prev.startedAt : Date.now(),
       };
     });
     if (party === 'PARENT') {
-      onShowToast('Calling Parent! Come back to CRM & tap "Call School" to add school into the Con Call.', 'success');
+      onShowToast('Con Call timer started! Come back to CRM & tap "Call School" to merge school into the call.', 'success');
     } else {
-      onShowToast('Adding School to Con Call! Feedback form will open automatically once you return after the call.', 'success');
+      onShowToast('School added to Con Call! Tap "End Call & Fill Feedback" once call completes (min 1 min).', 'success');
     }
   };
 
@@ -703,38 +693,57 @@ export function VirtualTourManager({
         </div>
       </div>
 
-      {/* Active Con Call Floating Banner (Step 1: Call Parent -> Step 2: Call School -> Auto Feedback) */}
+      {/* Floating Live Con Call Timer Banner (Exact same UX as Manager Lead Call — Feedback unlocks after 1 min & opens ONLY on End Call!) */}
       {activeConCall && (
         <div
           style={{
-            position: 'sticky',
-            top: '8px',
-            zIndex: 1200,
-            background: 'linear-gradient(90deg, #0F766E 0%, #1D4ED8 100%)',
+            position: 'fixed',
+            bottom: '18px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 2600,
+            background: '#0F172A',
             color: '#FFFFFF',
-            borderRadius: '12px',
             padding: '12px 16px',
-            marginBottom: '14px',
-            boxShadow: '0 8px 24px rgba(15, 118, 110, 0.28)',
+            borderRadius: '14px',
+            boxShadow: '0 16px 40px rgba(15, 23, 42, 0.42)',
+            border: activeConCallSec >= 60 ? '1.5px solid #22C55E' : '1.5px solid #F59E0B',
             display: 'flex',
-            flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '10px',
+            gap: '12px',
+            flexWrap: 'wrap',
+            maxWidth: '94vw',
+            width: 'max-content',
           }}
         >
-          <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: '13px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <CrmIcon name="phone" size={15} color="#FFFFFF" />
-              Con Call Active: {activeConCall.tour.lead?.studentName} &harr; {activeConCall.tour.schoolName || activeConCall.tour.school?.name || 'School'}
-            </div>
-            <div style={{ fontSize: '11.5px', opacity: 0.92, marginTop: '2px' }}>
-              {activeConCall.parentDialed && !activeConCall.schoolDialed
-                ? 'Step 1: Parent Dialed ✓ — Now tap "Add School to Call" to merge School into the Conference Call!'
-                : 'Both Parent & School connected — Feedback form will open automatically when call ends, or tap below.'}
-            </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', fontWeight: 700, flexWrap: 'wrap' }}>
+            <CrmIcon name="phone" size={16} color={activeConCallSec >= 60 ? '#4ADE80' : '#FBBF24'} />
+            <span>
+              Con Call in progress: {activeConCall.tour.lead?.studentName} &harr;{' '}
+              {activeConCall.tour.schoolName || activeConCall.tour.school?.name || 'School'} •{' '}
+              <span style={{ fontFamily: 'monospace', color: activeConCallSec >= 60 ? '#4ADE80' : '#FBBF24' }}>
+                {String(Math.floor(activeConCallSec / 60)).padStart(2, '0')}:
+                {String(activeConCallSec % 60).padStart(2, '0')}
+              </span>
+            </span>
+            <span
+              style={{
+                fontSize: '11px',
+                padding: '2px 8px',
+                borderRadius: '999px',
+                background: activeConCallSec >= 60 ? 'rgba(34,197,94,0.2)' : 'rgba(245,158,11,0.2)',
+                color: activeConCallSec >= 60 ? '#86EFAC' : '#FDE68A',
+                fontWeight: 700,
+              }}
+            >
+              {activeConCallSec >= 60
+                ? '✓ Feedback Unlocked (1m+)'
+                : `Min 1 min needed (${60 - activeConCallSec}s left)`}
+            </span>
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             {activeConCall.schoolPhone.length === 10 && !activeConCall.schoolDialed && (
               <a
                 href={
@@ -754,41 +763,72 @@ export function VirtualTourManager({
                   )
                 }
                 style={{
-                  background: '#FEF08A',
-                  color: '#0F172A',
-                  padding: '6px 12px',
+                  background: '#2563EB',
+                  color: '#FFFFFF',
+                  padding: '7px 12px',
                   borderRadius: '8px',
                   fontSize: '12px',
-                  fontWeight: 800,
+                  fontWeight: 700,
                   textDecoration: 'none',
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: '5px',
                 }}
               >
-                <CrmIcon name={activeConCall.channel === 'WHATSAPP' ? 'whatsapp' : 'phone'} size={13} color="#0F172A" />
-                {activeConCall.channel === 'WHATSAPP' ? 'Add School (WhatsApp)' : 'Add School to Call'}
+                <CrmIcon name={activeConCall.channel === 'WHATSAPP' ? 'whatsapp' : 'phone'} size={13} color="#FFFFFF" />
+                {activeConCall.channel === 'WHATSAPP' ? 'Add School (WA)' : 'Call School'}
               </a>
             )}
             <button
               type="button"
               onClick={() => {
+                const finalSec = Math.max(
+                  activeConCallSec,
+                  Math.floor((Date.now() - activeConCall.startedAt) / 1000),
+                );
+                if (finalSec < 60) {
+                  onShowToast(
+                    `Con Call abhi ${finalSec}s hui hai — feedback form 1 minute (${60 - finalSec}s baaki) ke baad unlock hoga!`,
+                    'warning',
+                  );
+                  return;
+                }
                 const t = activeConCall.tour;
                 setActiveConCall(null);
-                handleOpenConCallFeedback(t);
+                setActiveConCallSec(0);
+                handleOpenConCallFeedback(t, finalSec);
               }}
               style={{
-                background: '#FFFFFF',
-                color: '#0F766E',
+                background: activeConCallSec >= 60 ? '#DC2626' : '#475569',
+                color: '#FFFFFF',
                 border: 'none',
-                padding: '6px 12px',
                 borderRadius: '8px',
+                padding: '7px 14px',
                 fontSize: '12px',
-                fontWeight: 800,
+                fontWeight: 700,
                 cursor: 'pointer',
               }}
             >
               End Call &amp; Fill Feedback
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveConCall(null);
+                setActiveConCallSec(0);
+              }}
+              style={{
+                background: 'rgba(255,255,255,0.12)',
+                color: '#E2E8F0',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '7px 10px',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Cancel
             </button>
           </div>
         </div>
@@ -2141,6 +2181,9 @@ export function VirtualTourManager({
                 <span style={{ fontSize: '12px', color: '#64748B' }}>
                   {conCallFeedbackTour.lead?.studentName} ({conCallFeedbackTour.lead?.parentName || 'Parent'}) &harr;{' '}
                   {conCallFeedbackTour.schoolName || conCallFeedbackTour.school?.name || 'School'}
+                  {conCallDurationSec > 0
+                    ? ` • Call Duration: ${String(Math.floor(conCallDurationSec / 60)).padStart(2, '0')}:${String(conCallDurationSec % 60).padStart(2, '0')}`
+                    : ''}
                 </span>
               </div>
               <button type="button" className="btn btn-sm btn-outline" onClick={() => setConCallFeedbackTour(null)}>
