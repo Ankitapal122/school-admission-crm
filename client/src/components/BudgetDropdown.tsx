@@ -304,25 +304,31 @@ export default function BudgetDropdown({
                 />
               </div>
 
+              {/* Pinned + Custom Budget button (always visible even when scrolling fee ranges) */}
+              <button
+                type="button"
+                onClick={openCustomEntry}
+                style={{
+                  width: '100%',
+                  textAlign: 'left',
+                  padding: '8px 12px',
+                  border: 'none',
+                  borderBottom: '1px solid #CBD5E1',
+                  background: value === customValue ? '#EFF6FF' : '#F8FAFC',
+                  color: '#0369A1',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <span>+ Custom Budget</span>
+                <span style={{ fontSize: '10.5px', fontWeight: 600, color: '#64748B' }}>Enter custom ₹ range</span>
+              </button>
+
               <div style={{ maxHeight: '175px', overflowY: 'auto' }}>
-                <button
-                  type="button"
-                  onClick={openCustomEntry}
-                  style={{
-                    width: '100%',
-                    textAlign: 'left',
-                    padding: '8px 12px',
-                    border: 'none',
-                    borderBottom: '1px solid #E2E8F0',
-                    background: value === customValue ? '#EFF6FF' : '#F8FAFC',
-                    color: '#0369A1',
-                    fontSize: '12.5px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  + Custom Budget
-                </button>
 
                 {allowEmpty && (
                   <button

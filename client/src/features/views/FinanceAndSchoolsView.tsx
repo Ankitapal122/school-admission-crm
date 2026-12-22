@@ -3332,6 +3332,9 @@ export function SchoolsView({
       if (selectedSchool && selectedSchool.id === editingSchool.id && updated) {
         setSelectedSchool(updated);
       }
+      if (dossierSchool && dossierSchool.id === editingSchool.id && updated) {
+        setDossierSchool((prev: any) => (prev ? { ...prev, ...updated } : updated));
+      }
       onShowToast(`School "${editSchoolForm.name.trim()}" updated successfully!`, 'success');
       setEditingSchool(null);
       onRefresh();
@@ -7605,7 +7608,7 @@ export function SchoolsView({
                   <div className="form-group">
                     <label className="form-label">School Email ID</label>
                     <input
-                      type="email"
+                      type="text"
                       className="form-control"
                       placeholder="admissions@school.edu.in"
                       value={editSchoolForm.admissionsEmail}

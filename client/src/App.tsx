@@ -255,6 +255,7 @@ export default function App() {
   const refreshAll = () => {
     queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] });
     queryClient.invalidateQueries({ queryKey: ['leads'] });
+    queryClient.invalidateQueries({ queryKey: ['schools'] });
     queryClient.invalidateQueries({ queryKey: ['commissions'] });
     queryClient.invalidateQueries({ queryKey: ['followups'] });
     queryClient.invalidateQueries({ queryKey: ['teams'] });
