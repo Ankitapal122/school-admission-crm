@@ -2,13 +2,21 @@
 import CrmIcon from '../../components/CrmIcon';
 import { apiCall } from '../../lib/api';
 import { PostTourDecisionModal } from './PostTourDecisionModal';
+import {
+  ConCallMode,
+  ConCallOutcome,
+  CONCALL_MODE_META,
+  CONCALL_OUTCOME_META,
+  parseConCallPayload,
+  cleanIndianPhone,
+} from '../../lib/conCallUtils';
 
 interface TourItem {
   id: string;
   leadId: string;
   schoolId?: string | null;
   schoolName?: string | null;
-  tourType: 'ONLINE_ZOOM' | 'VISIT_PHYSICAL' | 'OFFLINE_CAMPUS' | 'RESCHEDULED';
+  tourType: 'CONFERENCE_CALL' | 'ONLINE_ZOOM' | 'VISIT_PHYSICAL' | 'OFFLINE_CAMPUS' | 'RESCHEDULED';
   scheduledAt: string;
   zoomMeetingUrl?: string | null;
   status: string;
@@ -30,6 +38,8 @@ interface TourItem {
     name: string;
     city?: string;
     state?: string;
+    phone?: string;
+    admissionsEmail?: string;
     feesDisplay?: string;
     details?: any;
   };
@@ -48,13 +58,16 @@ export function VirtualTourManager({
 }) {
   const [tours, setTours] = useState<TourItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [filterType, setFilterType] = useState<'ALL' | 'ONLINE_ZOOM' | 'VISIT_PHYSICAL' | 'RESCHEDULED'>('ALL');
+  const [filterType, setFilterType] = useState<'ALL' | 'CONFERENCE_CALL' | 'ONLINE_ZOOM' | 'VISIT_PHYSICAL' | 'RESCHEDULED'>('ALL');
 
   // Schedule modal
   const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [showConCallView, setShowConCallView] = useState(false);
   const [newLeadId, setNewLeadId] = useState('');
   const [newSchoolId, setNewSchoolId] = useState('');
-  const [newTourType, setNewTourType] = useState<'ONLINE_ZOOM' | 'VISIT_PHYSICAL' | 'RESCHEDULED'>('ONLINE_ZOOM');
+  const [newTourType, setNewTourType] = useState<'CONFERENCE_CALL' | 'ONLINE_ZOOM' | 'VISIT_PHYSICAL' | 'RESCHEDULED'>('ONLINE_ZOOM');
+  const [conCallSubType, setConCallSubType] = useState<'CON_CALL' | 'WHATSAPP_CONF' | 'MANAGER_CONF'>('CON_CALL');
+  const [newConCallMode, setNewConCallMode] = useState<ConCallMode>('NORMAL_CALL');
   const [rescheduleMode, setRescheduleMode] = useState<'ONLINE' | 'OFFLINE'>('ONLINE');
   const [rescheduleReason, setRescheduleReason] = useState('Missed Previous Online Zoom (No-Show)');
   const [newScheduledAt, setNewScheduledAt] = useState(
@@ -84,6 +97,52 @@ export function VirtualTourManager({
   // Post-Tour Feedback Modal
   const [completingTour, setCompletingTour] = useState<TourItem | null>(null);
 
+  // Con Call Dual Feedback Modal (Parent Feedback + School Feedback)
+  const [conCallFeedbackTour, setConCallFeedbackTour] = useState<TourItem | null>(null);
+  const [ccParentFeedback, setCcParentFeedback] = useState('');
+  const [ccSchoolFeedback, setCcSchoolFeedback] = useState('');
+  const [ccOutcome, setCcOutcome] = useState<ConCallOutcome>('INTERESTED_VISIT');
+  const [savingConCallFeedback, setSavingConCallFeedback] = useState(false);
+
+  const handleOpenConCallFeedback = (tour: TourItem) => {
+    const parsed = parseConCallPayload(tour.postTourFeedback);
+    setConCallFeedbackTour(tour);
+    setCcParentFeedback(parsed.parentFeedback || '');
+    setCcSchoolFeedback(parsed.schoolFeedback || '');
+    setCcOutcome(parsed.outcome || 'INTERESTED_VISIT');
+  };
+
+  const handleSubmitConCallFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!conCallFeedbackTour) return;
+    if (!ccParentFeedback.trim() && !ccSchoolFeedback.trim()) {
+      onShowToast('Please enter Parent Feedback or School Feedback.', 'warning');
+      return;
+    }
+    const parsed = parseConCallPayload(conCallFeedbackTour.postTourFeedback);
+    setSavingConCallFeedback(true);
+    try {
+      await apiCall(`/applications/tours/${conCallFeedbackTour.id}/complete`, 'POST', {
+        proceedAdmission: ccOutcome === 'PROCEED_ADMISSION',
+        conCallMode: parsed.conCallMode || 'NORMAL_CALL',
+        parentFeedback: ccParentFeedback.trim(),
+        schoolFeedback: ccSchoolFeedback.trim(),
+        outcome: ccOutcome,
+        feedback: `Parent: ${ccParentFeedback.trim()} | School: ${ccSchoolFeedback.trim()}`,
+      });
+      onShowToast('Con Call feedback saved to both Student Dossier & School Dossier!', 'success');
+      setConCallFeedbackTour(null);
+      setCcParentFeedback('');
+      setCcSchoolFeedback('');
+      fetchTours();
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to save Con Call feedback.', 'danger');
+    } finally {
+      setSavingConCallFeedback(false);
+    }
+  };
+
   const fetchTours = async () => {
     setLoading(true);
     try {
@@ -110,24 +169,32 @@ export function VirtualTourManager({
     setScheduling(true);
     try {
       const selectedSchool = schools.find((s) => s.id === newSchoolId);
+      const isConCall = newTourType === 'CONFERENCE_CALL';
       const isOnlineEffective =
-        newTourType === 'ONLINE_ZOOM' || (newTourType === 'RESCHEDULED' && rescheduleMode === 'ONLINE');
+        newTourType === 'ONLINE_ZOOM' ||
+        (newTourType === 'RESCHEDULED' && rescheduleMode === 'ONLINE') ||
+        isConCall;
       const reasonText =
         newTourType === 'RESCHEDULED'
           ? `[${rescheduleMode === 'ONLINE' ? 'Online Zoom' : 'Offline Campus'} Reschedule] ${rescheduleReason}`
           : undefined;
+      const effectiveConCallMode: ConCallMode =
+        conCallSubType === 'WHATSAPP_CONF' ? 'WHATSAPP_CALL' : newConCallMode;
       await apiCall('/applications/tours/schedule', 'POST', {
         leadId: newLeadId,
         schoolId: newSchoolId || undefined,
         schoolName: selectedSchool?.name || undefined,
         tourType: newTourType,
+        conCallMode: isConCall ? effectiveConCallMode : undefined,
         scheduledAt: new Date(newScheduledAt).toISOString(),
         zoomMeetingUrl: isOnlineEffective ? newZoomUrl : undefined,
         rescheduleReason: reasonText,
       });
       onShowToast(
         `${
-          newTourType === 'RESCHEDULED'
+          isConCall
+            ? `Con Call (${CONCALL_MODE_META[effectiveConCallMode].shortLabel})`
+            : newTourType === 'RESCHEDULED'
             ? 'Revisit / Reschedule'
             : newTourType === 'ONLINE_ZOOM'
             ? 'Virtual Zoom Tour'
@@ -136,6 +203,7 @@ export function VirtualTourManager({
         'success'
       );
       setShowScheduleModal(false);
+      setShowConCallView(false);
       fetchTours();
       onRefresh();
     } catch (err: any) {
@@ -455,7 +523,15 @@ export function VirtualTourManager({
             className={`btn btn-sm ${filterType === 'ALL' ? 'btn-primary' : 'btn-outline'}`}
             onClick={() => setFilterType('ALL')}
           >
-            All Tours ({tours.length})
+            All ({tours.length})
+          </button>
+          <button
+            className={`btn btn-sm ${filterType === 'CONFERENCE_CALL' ? 'btn-primary' : 'btn-outline'}`}
+            style={filterType === 'CONFERENCE_CALL' ? { background: '#0F766E', borderColor: '#0F766E' } : { borderColor: '#99F6E4', color: '#0F766E' }}
+            onClick={() => setFilterType('CONFERENCE_CALL')}
+          >
+            <CrmIcon name="phone" size={14} style={{ marginRight: '6px' }} />
+            Con Calls ({tours.filter((t) => t.tourType === 'CONFERENCE_CALL').length})
           </button>
           <button
             className={`btn btn-sm ${filterType === 'ONLINE_ZOOM' ? 'btn-primary' : 'btn-outline'}`}
@@ -484,7 +560,13 @@ export function VirtualTourManager({
           <button className="btn btn-sm btn-outline" onClick={fetchTours} disabled={loading}>
             <CrmIcon name="refresh-cw" size={14} /> Refresh
           </button>
-          <button className="btn btn-sm btn-primary" onClick={() => setShowScheduleModal(true)}>
+          <button
+            className="btn btn-sm btn-primary"
+            onClick={() => {
+              setShowConCallView(false);
+              setShowScheduleModal(true);
+            }}
+          >
             <CrmIcon name="calendar" size={14} /> Schedule New Tour / Visit
           </button>
         </div>
@@ -547,10 +629,22 @@ export function VirtualTourManager({
           {filteredTours.map((tour) => {
             const timeBadge = getTimeBadge(tour.scheduledAt);
             const isCompleted = tour.status === 'COMPLETED';
+            const isConCall = tour.tourType === 'CONFERENCE_CALL';
             const isRescheduled = tour.tourType === 'RESCHEDULED';
             const isZoom =
               tour.tourType === 'ONLINE_ZOOM' ||
               (isRescheduled && !String(tour.postTourFeedback || '').toLowerCase().includes('offline'));
+            const ccData = isConCall ? parseConCallPayload(tour.postTourFeedback) : null;
+            const ccMode: ConCallMode = (ccData?.conCallMode as ConCallMode) || 'NORMAL_CALL';
+            const ccModeMeta = CONCALL_MODE_META[ccMode] || CONCALL_MODE_META.NORMAL_CALL;
+            const ccOutcomeMeta = ccData?.outcome ? CONCALL_OUTCOME_META[ccData.outcome] : null;
+            const parentCleanPhone = cleanIndianPhone(tour.lead?.parentPhone);
+            const schoolRawPhone =
+              tour.school?.phone ||
+              (tour.school?.details as any)?.phone ||
+              schools.find((s) => s.id === tour.schoolId || (tour.schoolName && String(s.name || '').toLowerCase() === String(tour.schoolName).toLowerCase()))?.phone ||
+              '';
+            const schoolCleanPhone = cleanIndianPhone(schoolRawPhone);
             const leadStat = leadSchoolStats.get(tour.leadId);
             const distinctSchoolsArr = leadStat ? Array.from(leadStat.schools) : [];
             const showGenuineWarning = Boolean(leadStat && distinctSchoolsArr.length >= 3 && !leadStat.hasProceeded);
@@ -565,6 +659,8 @@ export function VirtualTourManager({
                     ? '1.5px solid #FCA5A5'
                     : isCompleted
                     ? '1px solid #E2E8F0'
+                    : isConCall
+                    ? '1.5px solid #5EEAD4'
                     : isRescheduled
                     ? '1.5px solid #C4B5FD'
                     : '1px solid #BFDBFE',
@@ -604,35 +700,60 @@ export function VirtualTourManager({
                     justifyContent: 'space-between',
                     alignItems: 'flex-start',
                     gap: '8px',
+                    flexWrap: 'wrap',
                   }}
                 >
-                  <span
-                    style={{
-                      background: isRescheduled ? '#F3E8FF' : isZoom ? '#EFF6FF' : '#FEF3C7',
-                      color: isRescheduled ? '#6B21A8' : isZoom ? '#1D4ED8' : '#B45309',
-                      fontWeight: 700,
-                      fontSize: '11px',
-                      padding: '3px 8px',
-                      borderRadius: '6px',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                    }}
-                  >
-                    {isRescheduled ? (
-                      <>
-                        <CrmIcon name="refresh-cw" size={13} /> Revisit / Reschedule
-                      </>
-                    ) : isZoom ? (
-                      <>
-                        <CrmIcon name="video" size={13} /> Online Live Zoom Tour
-                      </>
-                    ) : (
-                      <>
-                        <CrmIcon name="building" size={13} /> Physical Campus Visit
-                      </>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <span
+                      style={{
+                        background: isConCall ? '#CCFBF1' : isRescheduled ? '#F3E8FF' : isZoom ? '#EFF6FF' : '#FEF3C7',
+                        color: isConCall ? '#0F766E' : isRescheduled ? '#6B21A8' : isZoom ? '#1D4ED8' : '#B45309',
+                        fontWeight: 700,
+                        fontSize: '11px',
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                      }}
+                    >
+                      {isConCall ? (
+                        <>
+                          <CrmIcon name="phone" size={13} /> Con Call (Parent + School)
+                        </>
+                      ) : isRescheduled ? (
+                        <>
+                          <CrmIcon name="refresh-cw" size={13} /> Revisit / Reschedule
+                        </>
+                      ) : isZoom ? (
+                        <>
+                          <CrmIcon name="video" size={13} /> Online Live Zoom Tour
+                        </>
+                      ) : (
+                        <>
+                          <CrmIcon name="building" size={13} /> Physical Campus Visit
+                        </>
+                      )}
+                    </span>
+                    {isConCall && (
+                      <span
+                        style={{
+                          background: ccModeMeta.bg,
+                          color: ccModeMeta.color,
+                          fontWeight: 700,
+                          fontSize: '10.5px',
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                        }}
+                      >
+                        <CrmIcon name={ccModeMeta.icon} size={11} color={ccModeMeta.color} />
+                        {ccModeMeta.shortLabel}
+                      </span>
                     )}
-                  </span>
+                  </div>
                   <span
                     style={{
                       background: timeBadge.bg,
@@ -767,7 +888,7 @@ export function VirtualTourManager({
                 )}
 
                 {/* Status & Feedback if completed */}
-                {isCompleted && (
+                {isCompleted && !isConCall && (
                   <div
                     style={{
                       background: tour.proceedAdmission ? '#F0FDF4' : '#FEF2F2',
@@ -802,9 +923,170 @@ export function VirtualTourManager({
                   </div>
                 )}
 
+                {/* Con Call Completed Dual Feedback (Parent Feedback + School Feedback) */}
+                {isCompleted && isConCall && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    {ccOutcomeMeta && (
+                      <div
+                        style={{
+                          background: ccOutcomeMeta.bg,
+                          border: `1px solid ${ccOutcomeMeta.border}`,
+                          color: ccOutcomeMeta.color,
+                          padding: '6px 10px',
+                          borderRadius: '8px',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                        }}
+                      >
+                        <CrmIcon name="check-circle" size={13} color={ccOutcomeMeta.color} />
+                        {ccOutcomeMeta.label}
+                      </div>
+                    )}
+                    {ccData?.parentFeedback && (
+                      <div
+                        style={{
+                          background: '#EFF6FF',
+                          border: '1px solid #BFDBFE',
+                          borderRadius: '8px',
+                          padding: '7px 10px',
+                          fontSize: '11.5px',
+                          color: '#1E3A8A',
+                        }}
+                      >
+                        <strong>Parent Feedback:</strong> {ccData.parentFeedback}
+                      </div>
+                    )}
+                    {ccData?.schoolFeedback && (
+                      <div
+                        style={{
+                          background: '#F0FDF4',
+                          border: '1px solid #BBF7D0',
+                          borderRadius: '8px',
+                          padding: '7px 10px',
+                          fontSize: '11.5px',
+                          color: '#166534',
+                        }}
+                      >
+                        <strong>School Feedback:</strong> {ccData.schoolFeedback}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Con Call Quick Connect Strip (Normal Call / WhatsApp / Video / SMS) */}
+                {isConCall && !isCompleted && (
+                  <div
+                    style={{
+                      background: '#F0FDFA',
+                      border: '1px solid #99F6E4',
+                      borderRadius: '8px',
+                      padding: '8px 10px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                    }}
+                  >
+                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#0F766E' }}>
+                      Connect Manager + Parent + School ({ccModeMeta.label}):
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      {parentCleanPhone.length === 10 && (
+                        <a
+                          href={`tel:+91${parentCleanPhone}`}
+                          className="btn btn-sm btn-outline"
+                          style={{ fontSize: '11px', padding: '3px 8px', textDecoration: 'none', color: '#0F766E', borderColor: '#5EEAD4', background: '#FFFFFF' }}
+                        >
+                          <CrmIcon name="phone" size={11} /> Call Parent
+                        </a>
+                      )}
+                      {schoolCleanPhone.length === 10 && (
+                        <a
+                          href={`tel:+91${schoolCleanPhone}`}
+                          className="btn btn-sm btn-outline"
+                          style={{ fontSize: '11px', padding: '3px 8px', textDecoration: 'none', color: '#1D4ED8', borderColor: '#93C5FD', background: '#FFFFFF' }}
+                        >
+                          <CrmIcon name="phone" size={11} /> Call School
+                        </a>
+                      )}
+                      {parentCleanPhone.length === 10 && (
+                        <a
+                          href={`https://wa.me/91${parentCleanPhone}?text=${encodeURIComponent(
+                            `Hello ${tour.lead?.parentName || 'Parent'}, your BoardingEdu Conference Call with ${tour.schoolName || tour.school?.name || 'the school'} is scheduled on ${new Date(tour.scheduledAt).toLocaleString('en-IN')}.${tour.zoomMeetingUrl ? ` Join link: ${tour.zoomMeetingUrl}` : ''}`
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-sm btn-outline"
+                          style={{ fontSize: '11px', padding: '3px 8px', textDecoration: 'none', color: '#15803D', borderColor: '#86EFAC', background: '#FFFFFF' }}
+                        >
+                          <CrmIcon name="whatsapp" size={11} /> WA Parent
+                        </a>
+                      )}
+                      {schoolCleanPhone.length === 10 && (
+                        <a
+                          href={`https://wa.me/91${schoolCleanPhone}?text=${encodeURIComponent(
+                            `Hello ${tour.schoolName || tour.school?.name || 'Admissions Team'}, BoardingEdu Conference Call with parent ${tour.lead?.parentName || ''} (Student: ${tour.lead?.studentName || ''}) is scheduled on ${new Date(tour.scheduledAt).toLocaleString('en-IN')}.${tour.zoomMeetingUrl ? ` Link: ${tour.zoomMeetingUrl}` : ''}`
+                          )}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-sm btn-outline"
+                          style={{ fontSize: '11px', padding: '3px 8px', textDecoration: 'none', color: '#15803D', borderColor: '#86EFAC', background: '#FFFFFF' }}
+                        >
+                          <CrmIcon name="whatsapp" size={11} /> WA School
+                        </a>
+                      )}
+                      {parentCleanPhone.length === 10 && (
+                        <a
+                          href={`sms:+91${parentCleanPhone}?body=${encodeURIComponent(
+                            `BoardingEdu Con Call with ${tour.schoolName || tour.school?.name || 'School'} scheduled on ${new Date(tour.scheduledAt).toLocaleString('en-IN')}.${tour.zoomMeetingUrl ? ` Link: ${tour.zoomMeetingUrl}` : ''}`
+                          )}`}
+                          className="btn btn-sm btn-outline"
+                          style={{ fontSize: '11px', padding: '3px 8px', textDecoration: 'none', color: '#7C3AED', borderColor: '#DDD6FE', background: '#FFFFFF' }}
+                        >
+                          <CrmIcon name="message-square" size={11} /> SMS
+                        </a>
+                      )}
+                      {tour.zoomMeetingUrl && (
+                        <a
+                          href={tour.zoomMeetingUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-sm btn-primary"
+                          style={{ fontSize: '11px', padding: '3px 8px', textDecoration: 'none' }}
+                        >
+                          <CrmIcon name="video" size={11} color="#FFFFFF" /> Join Video
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* Action buttons */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: 'auto', paddingTop: '4px' }}>
-                  {isZoom && !isCompleted && (
+                  {isConCall && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-success"
+                      style={{
+                        flex: 1,
+                        minWidth: '170px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '6px',
+                        background: isCompleted ? '#0F766E' : '#16A34A',
+                        borderColor: isCompleted ? '#0F766E' : '#16A34A',
+                      }}
+                      onClick={() => handleOpenConCallFeedback(tour)}
+                    >
+                      <CrmIcon name="check-circle" size={14} color="#FFFFFF" />
+                      {isCompleted ? 'Update Con Call Feedback' : 'Record Parent & School Feedback'}
+                    </button>
+                  )}
+
+                  {!isConCall && isZoom && !isCompleted && (
                     <button
                       type="button"
                       className="btn btn-sm btn-primary"
@@ -831,7 +1113,7 @@ export function VirtualTourManager({
                     </button>
                   )}
 
-                  {!isZoom && !isCompleted && (
+                  {!isConCall && !isZoom && !isCompleted && (
                     <button
                       type="button"
                       className="btn btn-sm btn-primary"
@@ -861,7 +1143,7 @@ export function VirtualTourManager({
                     </button>
                   )}
 
-                  {isZoom && tour.zoomMeetingUrl && (
+                  {!isConCall && isZoom && tour.zoomMeetingUrl && (
                     <a
                       href={tour.zoomMeetingUrl}
                       target="_blank"
@@ -880,7 +1162,7 @@ export function VirtualTourManager({
                     </a>
                   )}
 
-                  {!isCompleted && (
+                  {!isConCall && !isCompleted && (
                     <button
                       className="btn btn-sm btn-success"
                       style={{
@@ -923,32 +1205,62 @@ export function VirtualTourManager({
         </div>
       )}
 
-      {/* Schedule Tour Modal */}
+      {/* Schedule Tour / Con Call Modal */}
       {showScheduleModal && (
-        <div className="modal-overlay" onClick={() => setShowScheduleModal(false)}>
+        <div
+          className="modal-overlay"
+          onClick={() => {
+            setShowScheduleModal(false);
+            setShowConCallView(false);
+          }}
+        >
           <div
             className="modal-content"
             style={{
-              maxWidth: '520px',
-              maxHeight: '90vh',
+              maxWidth: showConCallView ? '700px' : '520px',
+              width: '95vw',
+              maxHeight: '92vh',
               display: 'flex',
               flexDirection: 'column',
               overflow: 'hidden',
+              borderRadius: '14px',
             }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="modal-header" style={{ flexShrink: 0 }}>
               <div>
-                <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
-                  <CrmIcon name="calendar" size={16} /> Schedule Virtual Tour or Campus Visit
+                <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <CrmIcon name={showConCallView ? 'phone' : 'calendar'} size={17} color="#2563EB" />
+                  Schedule Con Call, Virtual Tour or Visit
                 </h3>
                 <span style={{ fontSize: '12px', color: '#64748B' }}>
-                  Parent will receive instant confirmation &amp; reminder on WhatsApp
+                  {showConCallView
+                    ? 'Connect Parent and School through Manager and track complete communication'
+                    : 'Parent will receive instant confirmation & reminder on WhatsApp'}
                 </span>
               </div>
-              <button className="btn btn-sm btn-outline" onClick={() => setShowScheduleModal(false)}>
-                <CrmIcon name="x" size={16} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                {showConCallView && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    style={{ fontSize: '11.5px', fontWeight: 700 }}
+                    onClick={() => setShowConCallView(false)}
+                  >
+                    &larr; Tour Types
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  onClick={() => {
+                    setShowScheduleModal(false);
+                    setShowConCallView(false);
+                  }}
+                >
+                  <CrmIcon name="x" size={16} />
+                </button>
+              </div>
             </div>
 
             <form
@@ -960,436 +1272,581 @@ export function VirtualTourManager({
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '14px',
+                  gap: '13px',
                   overflowY: 'auto',
                   flex: 1,
                   minHeight: 0,
                 }}
               >
-                <div className="form-group">
-                  <label className="form-label">Select Student Lead *</label>
-                  <select
-                    className="form-control"
-                    required
-                    value={newLeadId}
-                    onChange={(e) => {
-                      setNewLeadId(e.target.value);
-                      setNewSchoolId('');
-                    }}
-                  >
-                    <option value="">-- Select Student / Lead --</option>
-                    {leads.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.studentName} (Parent: {l.parentName || 'Parent'} - {l.fatherPhone || l.mobile || l.parentPhone || ''})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="form-group" style={{ position: 'relative', width: '100%' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <label className="form-label" style={{ marginBottom: '4px' }}>
-                      Select Partner School *
-                    </label>
-                    {selectedLeadObj && selectedLeadAreaLabel && (
-                      <button
-                        type="button"
-                        onClick={() => setShowAllAreaSchools((v) => !v)}
-                        style={{
-                          border: 'none',
-                          background: 'transparent',
-                          color: '#2563EB',
-                          fontSize: '11.5px',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          padding: 0,
-                          marginBottom: '4px',
-                        }}
-                      >
-                        {showAllAreaSchools
-                          ? `Show ${selectedLeadAreaLabel} Schools Only`
-                          : `Show All India Schools (${schools.length})`}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Contained In-Box Custom Dropdown (Never overflows outside modal) */}
-                  <button
-                    type="button"
-                    className="form-control"
-                    onClick={() => setSchoolDropdownOpen((v) => !v)}
-                    style={{
-                      width: '100%',
-                      maxWidth: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '8px',
-                      textAlign: 'left',
-                      background: '#FFFFFF',
-                      cursor: 'pointer',
-                      minHeight: '38px',
-                    }}
-                  >
-                    <span
-                      style={{
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        minWidth: 0,
-                        flex: 1,
-                        color: selectedModalSchoolObj ? '#0F172A' : '#475569',
-                        fontWeight: selectedModalSchoolObj ? 600 : 400,
+                {/* Lead & School Selectors (Side-by-side in Con Call view, stacked in standard view) */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: showConCallView ? 'repeat(auto-fit, minmax(230px, 1fr))' : '1fr',
+                    gap: '12px',
+                  }}
+                >
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">Select Student Lead *</label>
+                    <select
+                      className="form-control"
+                      required
+                      value={newLeadId}
+                      onChange={(e) => {
+                        setNewLeadId(e.target.value);
+                        setNewSchoolId('');
                       }}
                     >
-                      {selectedModalSchoolObj
-                        ? `${selectedModalSchoolObj.name} (${selectedModalSchoolObj.city || ''}${selectedModalSchoolObj.state ? `, ${selectedModalSchoolObj.state}` : ''})`
-                        : '-- General / To Be Decided --'}
-                    </span>
-                    <span style={{ fontSize: '11px', color: '#64748B', flexShrink: 0 }}>
-                      {schoolDropdownOpen ? '▴' : '▾'}
-                    </span>
-                  </button>
+                      <option value="">-- Select Student / Lead --</option>
+                      {leads.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.studentName} (Parent: {l.parentName || 'Parent'} - {l.fatherPhone || l.mobile || l.parentPhone || ''})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                  {schoolDropdownOpen && (
-                    <div
+                  <div className="form-group" style={{ position: 'relative', width: '100%', marginBottom: 0 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <label className="form-label" style={{ marginBottom: '4px' }}>
+                        Select Partner School *
+                      </label>
+                      {selectedLeadObj && selectedLeadAreaLabel && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllAreaSchools((v) => !v)}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            color: '#2563EB',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            padding: 0,
+                            marginBottom: '4px',
+                          }}
+                        >
+                          {showAllAreaSchools ? 'Area Only' : `All India (${schools.length})`}
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      className="form-control"
+                      onClick={() => setSchoolDropdownOpen((v) => !v)}
                       style={{
-                        marginTop: '6px',
                         width: '100%',
                         maxWidth: '100%',
-                        boxSizing: 'border-box',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        textAlign: 'left',
                         background: '#FFFFFF',
-                        border: '1.5px solid #93C5FD',
-                        borderRadius: '10px',
-                        boxShadow: '0 8px 22px rgba(15, 23, 42, 0.12)',
-                        overflow: 'hidden',
+                        cursor: 'pointer',
+                        minHeight: '38px',
                       }}
                     >
-                      {(groupedModalSchools.totalCount > 4 || schoolSearchQuery) && (
-                        <div style={{ padding: '8px', borderBottom: '1px solid #F1F5F9', background: '#F8FAFC' }}>
-                          <input
-                            type="text"
-                            className="form-control"
-                            style={{ fontSize: '12px', padding: '6px 10px', width: '100%', boxSizing: 'border-box' }}
-                            placeholder="Search school name or city..."
-                            value={schoolSearchQuery}
-                            onChange={(e) => setSchoolSearchQuery(e.target.value)}
-                          />
-                        </div>
-                      )}
-                      <div style={{ maxHeight: '220px', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNewSchoolId('');
-                            setSchoolDropdownOpen(false);
-                          }}
-                          style={{
-                            width: '100%',
-                            textAlign: 'left',
-                            padding: '9px 12px',
-                            border: 'none',
-                            borderBottom: '1px solid #F1F5F9',
-                            background: !newSchoolId ? '#EFF6FF' : '#FFFFFF',
-                            color: !newSchoolId ? '#1D4ED8' : '#475569',
-                            fontSize: '12.5px',
-                            fontWeight: !newSchoolId ? 700 : 500,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          -- General / To Be Decided --
-                        </button>
-                        {loadingLeadSchools ? (
-                          <div style={{ padding: '12px', fontSize: '12px', color: '#64748B', textAlign: 'center' }}>
-                            Loading parent&apos;s WhatsApp &amp; area schools...
+                      <span
+                        style={{
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          minWidth: 0,
+                          flex: 1,
+                          color: selectedModalSchoolObj ? '#0F172A' : '#475569',
+                          fontWeight: selectedModalSchoolObj ? 600 : 400,
+                        }}
+                      >
+                        {selectedModalSchoolObj
+                          ? `${selectedModalSchoolObj.name} (${selectedModalSchoolObj.city || ''}${selectedModalSchoolObj.state ? `, ${selectedModalSchoolObj.state}` : ''})`
+                          : '-- General / To Be Decided --'}
+                      </span>
+                      <span style={{ fontSize: '11px', color: '#64748B', flexShrink: 0 }}>
+                        {schoolDropdownOpen ? '▴' : '▾'}
+                      </span>
+                    </button>
+
+                    {schoolDropdownOpen && (
+                      <div
+                        style={{
+                          marginTop: '6px',
+                          width: '100%',
+                          maxWidth: '100%',
+                          boxSizing: 'border-box',
+                          background: '#FFFFFF',
+                          border: '1.5px solid #93C5FD',
+                          borderRadius: '10px',
+                          boxShadow: '0 8px 22px rgba(15, 23, 42, 0.12)',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        {(groupedModalSchools.totalCount > 4 || schoolSearchQuery) && (
+                          <div style={{ padding: '8px', borderBottom: '1px solid #F1F5F9', background: '#F8FAFC' }}>
+                            <input
+                              type="text"
+                              className="form-control"
+                              style={{ fontSize: '12px', padding: '6px 10px', width: '100%', boxSizing: 'border-box' }}
+                              placeholder="Search school name or city..."
+                              value={schoolSearchQuery}
+                              onChange={(e) => setSchoolSearchQuery(e.target.value)}
+                            />
                           </div>
-                        ) : groupedModalSchools.totalCount === 0 ? (
-                          <div style={{ padding: '12px', fontSize: '12px', color: '#64748B', textAlign: 'center' }}>
-                            No matching schools found.
-                          </div>
-                        ) : (
-                          <>
-                            {groupedModalSchools.topShared.length > 0 && (
-                              <>
-                                <div
-                                  style={{
-                                    padding: '6px 12px',
-                                    background: '#EFF6FF',
-                                    borderBottom: '1px solid #DBEAFE',
-                                    fontSize: '10.5px',
-                                    fontWeight: 800,
-                                    color: '#1D4ED8',
-                                    textTransform: 'uppercase',
-                                    letterSpacing: '0.03em',
-                                  }}
-                                >
-                                  Sent on WhatsApp &amp; Shortlisted ({groupedModalSchools.topShared.length})
-                                </div>
-                                {groupedModalSchools.topShared.map(({ school: s, tag }) => {
-                                  const active = newSchoolId === s.id;
-                                  return (
-                                    <button
-                                      key={`shared-${s.id}`}
-                                      type="button"
-                                      onClick={() => {
-                                        setNewSchoolId(s.id);
-                                        setSchoolDropdownOpen(false);
-                                      }}
-                                      style={{
-                                        width: '100%',
-                                        textAlign: 'left',
-                                        padding: '9px 12px',
-                                        border: 'none',
-                                        borderBottom: '1px solid #F1F5F9',
-                                        background: active ? '#EFF6FF' : '#FFFFFF',
-                                        color: '#0F172A',
-                                        cursor: 'pointer',
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        gap: '3px',
-                                        whiteSpace: 'normal',
-                                        wordBreak: 'break-word',
-                                      }}
-                                    >
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                                        <span style={{ fontSize: '12.5px', fontWeight: active ? 800 : 700, color: active ? '#1D4ED8' : '#0F172A', lineHeight: 1.35 }}>
+                        )}
+                        <div style={{ maxHeight: '200px', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewSchoolId('');
+                              setSchoolDropdownOpen(false);
+                            }}
+                            style={{
+                              width: '100%',
+                              textAlign: 'left',
+                              padding: '9px 12px',
+                              border: 'none',
+                              borderBottom: '1px solid #F1F5F9',
+                              background: !newSchoolId ? '#EFF6FF' : '#FFFFFF',
+                              color: !newSchoolId ? '#1D4ED8' : '#475569',
+                              fontSize: '12.5px',
+                              fontWeight: !newSchoolId ? 700 : 500,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            -- General / To Be Decided --
+                          </button>
+                          {loadingLeadSchools ? (
+                            <div style={{ padding: '12px', fontSize: '12px', color: '#64748B', textAlign: 'center' }}>
+                              Loading parent&apos;s WhatsApp &amp; area schools...
+                            </div>
+                          ) : groupedModalSchools.totalCount === 0 ? (
+                            <div style={{ padding: '12px', fontSize: '12px', color: '#64748B', textAlign: 'center' }}>
+                              No matching schools found.
+                            </div>
+                          ) : (
+                            <>
+                              {groupedModalSchools.topShared.length > 0 && (
+                                <>
+                                  <div
+                                    style={{
+                                      padding: '6px 12px',
+                                      background: '#EFF6FF',
+                                      borderBottom: '1px solid #DBEAFE',
+                                      fontSize: '10.5px',
+                                      fontWeight: 800,
+                                      color: '#1D4ED8',
+                                      textTransform: 'uppercase',
+                                    }}
+                                  >
+                                    Sent on WhatsApp &amp; Shortlisted ({groupedModalSchools.topShared.length})
+                                  </div>
+                                  {groupedModalSchools.topShared.map(({ school: s, tag }) => {
+                                    const active = newSchoolId === s.id;
+                                    return (
+                                      <button
+                                        key={`shared-${s.id}`}
+                                        type="button"
+                                        onClick={() => {
+                                          setNewSchoolId(s.id);
+                                          setSchoolDropdownOpen(false);
+                                        }}
+                                        style={{
+                                          width: '100%',
+                                          textAlign: 'left',
+                                          padding: '9px 12px',
+                                          border: 'none',
+                                          borderBottom: '1px solid #F1F5F9',
+                                          background: active ? '#EFF6FF' : '#FFFFFF',
+                                          color: '#0F172A',
+                                          cursor: 'pointer',
+                                          display: 'flex',
+                                          flexDirection: 'column',
+                                          gap: '3px',
+                                        }}
+                                      >
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                                          <span style={{ fontSize: '12.5px', fontWeight: active ? 800 : 700, color: active ? '#1D4ED8' : '#0F172A' }}>
+                                            {s.name}
+                                          </span>
+                                          {tag && (
+                                            <span
+                                              style={{
+                                                fontSize: '10px',
+                                                fontWeight: 700,
+                                                padding: '2px 6px',
+                                                borderRadius: '999px',
+                                                flexShrink: 0,
+                                                background: tag === 'Sent on WhatsApp' ? '#DBEAFE' : '#DCFCE7',
+                                                color: tag === 'Sent on WhatsApp' ? '#1D4ED8' : '#15803D',
+                                              }}
+                                            >
+                                              {tag}
+                                            </span>
+                                          )}
+                                        </div>
+                                        <span style={{ fontSize: '11px', color: '#64748B' }}>
+                                          {s.city || ''}{s.state ? `, ${s.state}` : ''}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </>
+                              )}
+                              {groupedModalSchools.areaList.length > 0 && (
+                                <>
+                                  <div
+                                    style={{
+                                      padding: '6px 12px',
+                                      background: '#F8FAFC',
+                                      borderBottom: '1px solid #E2E8F0',
+                                      fontSize: '10.5px',
+                                      fontWeight: 800,
+                                      color: '#475569',
+                                      textTransform: 'uppercase',
+                                    }}
+                                  >
+                                    {showAllAreaSchools
+                                      ? `All Partner Schools (${groupedModalSchools.areaList.length})`
+                                      : `More Area Schools (${groupedModalSchools.areaList.length})`}
+                                  </div>
+                                  {groupedModalSchools.areaList.map(({ school: s }) => {
+                                    const active = newSchoolId === s.id;
+                                    return (
+                                      <button
+                                        key={`area-${s.id}`}
+                                        type="button"
+                                        onClick={() => {
+                                          setNewSchoolId(s.id);
+                                          setSchoolDropdownOpen(false);
+                                        }}
+                                        style={{
+                                          width: '100%',
+                                          textAlign: 'left',
+                                          padding: '9px 12px',
+                                          border: 'none',
+                                          borderBottom: '1px solid #F1F5F9',
+                                          background: active ? '#EFF6FF' : '#FFFFFF',
+                                          color: '#0F172A',
+                                          cursor: 'pointer',
+                                          display: 'flex',
+                                          flexDirection: 'column',
+                                          gap: '2px',
+                                        }}
+                                      >
+                                        <span style={{ fontSize: '12.5px', fontWeight: active ? 800 : 600, color: active ? '#1D4ED8' : '#0F172A' }}>
                                           {s.name}
                                         </span>
-                                        {tag && (
-                                          <span
-                                            style={{
-                                              fontSize: '10px',
-                                              fontWeight: 700,
-                                              padding: '2px 6px',
-                                              borderRadius: '999px',
-                                              flexShrink: 0,
-                                              background: tag === 'Sent on WhatsApp' ? '#DBEAFE' : '#DCFCE7',
-                                              color: tag === 'Sent on WhatsApp' ? '#1D4ED8' : '#15803D',
-                                            }}
-                                          >
-                                            {tag}
-                                          </span>
-                                        )}
-                                      </div>
-                                      <span style={{ fontSize: '11px', color: '#64748B' }}>
-                                        {s.city || ''}{s.state ? `, ${s.state}` : ''}
-                                      </span>
-                                    </button>
-                                  );
-                                })}
-                              </>
-                            )}
-
-                            {groupedModalSchools.areaList.length > 0 && (
-                              <>
-                                <div
-                                  style={{
-                                    padding: '6px 12px',
-                                    background: '#F8FAFC',
-                                    borderBottom: '1px solid #E2E8F0',
-                                    fontSize: '10.5px',
-                                    fontWeight: 800,
-                                    color: '#475569',
-                                    textTransform: 'uppercase',
-                                    letterSpacing: '0.03em',
-                                  }}
-                                >
-                                  {showAllAreaSchools
-                                    ? `All Partner Schools (${groupedModalSchools.areaList.length})`
-                                    : selectedLeadAreaLabel
-                                      ? `More Schools in ${selectedLeadAreaLabel} (${groupedModalSchools.areaList.length})`
-                                      : `All Partner Schools (${groupedModalSchools.areaList.length})`}
-                                </div>
-                                {groupedModalSchools.areaList.map(({ school: s }) => {
-                                  const active = newSchoolId === s.id;
-                                  return (
-                                    <button
-                                      key={`area-${s.id}`}
-                                      type="button"
-                                      onClick={() => {
-                                        setNewSchoolId(s.id);
-                                        setSchoolDropdownOpen(false);
-                                      }}
-                                      style={{
-                                        width: '100%',
-                                        textAlign: 'left',
-                                        padding: '9px 12px',
-                                        border: 'none',
-                                        borderBottom: '1px solid #F1F5F9',
-                                        background: active ? '#EFF6FF' : '#FFFFFF',
-                                        color: '#0F172A',
-                                        cursor: 'pointer',
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        gap: '3px',
-                                        whiteSpace: 'normal',
-                                        wordBreak: 'break-word',
-                                      }}
-                                    >
-                                      <span style={{ fontSize: '12.5px', fontWeight: active ? 800 : 600, color: active ? '#1D4ED8' : '#0F172A', lineHeight: 1.35 }}>
-                                        {s.name}
-                                      </span>
-                                      <span style={{ fontSize: '11px', color: '#64748B' }}>
-                                        {s.city || ''}{s.state ? `, ${s.state}` : ''}
-                                      </span>
-                                    </button>
-                                  );
-                                })}
-                              </>
-                            )}
-                          </>
-                        )}
+                                        <span style={{ fontSize: '11px', color: '#64748B' }}>
+                                          {s.city || ''}{s.state ? `, ${s.state}` : ''}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  )}
-
-                  {selectedLeadObj && (
-                    <small
-                      style={{
-                        color: groupedModalSchools.totalCount > 0 ? '#15803D' : '#B91C1C',
-                        fontSize: '11.5px',
-                        fontWeight: 600,
-                        display: 'block',
-                        marginTop: '4px',
-                      }}
-                    >
-                      {loadingLeadSchools
-                        ? `Checking schools shared with ${selectedLeadObj.studentName}...`
-                        : groupedModalSchools.topShared.length > 0
-                          ? `Top: ${groupedModalSchools.topShared.length} WhatsApp/Shortlisted school(s) • Below: ${groupedModalSchools.areaList.length} more school(s) in ${selectedLeadAreaLabel || 'selected area'}`
-                          : selectedLeadAreaLabel
-                            ? groupedModalSchools.areaList.length > 0
-                              ? `Showing ${groupedModalSchools.areaList.length} school(s) in ${selectedLeadObj.studentName}'s selected area (${selectedLeadAreaLabel})`
-                              : `No schools found in ${selectedLeadObj.studentName}'s selected area (${selectedLeadAreaLabel}).`
-                            : `Showing ${groupedModalSchools.areaList.length} partner school(s)`}
-                    </small>
-                  )}
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Tour Type *</label>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${newTourType === 'ONLINE_ZOOM' ? 'btn-primary' : 'btn-outline'}`}
-                      style={{ flex: '1 1 130px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-                      onClick={() => setNewTourType('ONLINE_ZOOM')}
-                    >
-                      <CrmIcon name="video" size={14} /> Online Live Zoom Tour
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${newTourType === 'VISIT_PHYSICAL' ? 'btn-primary' : 'btn-outline'}`}
-                      style={{ flex: '1 1 130px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-                      onClick={() => setNewTourType('VISIT_PHYSICAL')}
-                    >
-                      <CrmIcon name="building" size={14} /> Physical Campus Visit
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${newTourType === 'RESCHEDULED' ? 'btn-primary' : 'btn-outline'}`}
-                      style={{
-                        flex: '1 1 130px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        ...(newTourType === 'RESCHEDULED' ? { background: '#7C3AED', borderColor: '#7C3AED' } : {}),
-                      }}
-                      onClick={() => setNewTourType('RESCHEDULED')}
-                    >
-                      <CrmIcon name="refresh-cw" size={14} /> Revisit / Reschedule
-                    </button>
+                    )}
                   </div>
                 </div>
 
-                {newTourType === 'RESCHEDULED' && (
-                  <div
-                    style={{
-                      background: '#FAF5FF',
-                      border: '1px solid #E9D5FF',
-                      borderRadius: '10px',
-                      padding: '12px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '10px',
-                    }}
-                  >
+                {/* FULL CON CALL VIEW (Matches Second Image when Conference Call is clicked) */}
+                {showConCallView ? (
+                  <>
+                    {/* Choose Tour Type (3 Cards) */}
                     <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Reschedule Mode *</label>
-                      <div style={{ display: 'flex', gap: '8px' }}>
+                      <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 800, color: '#0F172A', fontSize: '12.5px' }}>
+                        <CrmIcon name="phone" size={14} color="#2563EB" /> Choose Tour Type
+                      </label>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px' }}>
+                        {(
+                          [
+                            { id: 'CON_CALL', title: 'Con Call', sub: '(Parent + School)', icon: 'phone', iconColor: '#2563EB' },
+                            { id: 'WHATSAPP_CONF', title: 'WhatsApp', sub: 'Conference Call', icon: 'whatsapp', iconColor: '#16A34A' },
+                            { id: 'MANAGER_CONF', title: 'Manager + Parent +', sub: 'School Conference', icon: 'users', iconColor: '#2563EB' },
+                          ] as const
+                        ).map((card) => {
+                          const active = conCallSubType === card.id;
+                          return (
+                            <button
+                              key={card.id}
+                              type="button"
+                              onClick={() => {
+                                setConCallSubType(card.id);
+                                if (card.id === 'WHATSAPP_CONF') setNewConCallMode('WHATSAPP_CALL');
+                                if (card.id === 'CON_CALL' || card.id === 'MANAGER_CONF') setNewConCallMode('NORMAL_CALL');
+                              }}
+                              style={{
+                                padding: '12px 10px',
+                                borderRadius: '10px',
+                                background: active ? '#EFF6FF' : '#FFFFFF',
+                                border: active ? '1.5px solid #2563EB' : '1px solid #CBD5E1',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '4px',
+                                textAlign: 'center',
+                              }}
+                            >
+                              <CrmIcon name={card.icon} size={20} color={card.iconColor} />
+                              <span style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A', lineHeight: 1.25 }}>
+                                {card.title}
+                              </span>
+                              <span style={{ fontSize: '11px', color: '#475569', lineHeight: 1.2 }}>
+                                {card.sub}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Con Call Mode (Optional) */}
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 800, color: '#0F172A', fontSize: '12.5px' }}>
+                        <CrmIcon name="settings" size={14} color="#2563EB" /> Con Call Mode (Optional)
+                      </label>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px', maxWidth: '400px' }}>
                         <button
                           type="button"
-                          className={`btn btn-sm ${rescheduleMode === 'ONLINE' ? 'btn-primary' : 'btn-outline'}`}
-                          style={{ flex: 1 }}
-                          onClick={() => setRescheduleMode('ONLINE')}
+                          onClick={() => setNewConCallMode('NORMAL_CALL')}
+                          style={{
+                            padding: '8px 12px',
+                            borderRadius: '8px',
+                            fontSize: '12.5px',
+                            fontWeight: newConCallMode === 'NORMAL_CALL' ? 700 : 600,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '6px',
+                            background: newConCallMode === 'NORMAL_CALL' ? '#EFF6FF' : '#FFFFFF',
+                            color: newConCallMode === 'NORMAL_CALL' ? '#1D4ED8' : '#334155',
+                            border: newConCallMode === 'NORMAL_CALL' ? '1.5px solid #2563EB' : '1px solid #CBD5E1',
+                          }}
                         >
-                          Online Zoom
+                          <CrmIcon name="phone" size={14} color="#2563EB" /> Normal Call
                         </button>
                         <button
                           type="button"
-                          className={`btn btn-sm ${rescheduleMode === 'OFFLINE' ? 'btn-primary' : 'btn-outline'}`}
-                          style={{ flex: 1 }}
-                          onClick={() => setRescheduleMode('OFFLINE')}
+                          onClick={() => setNewConCallMode('WHATSAPP_CALL')}
+                          style={{
+                            padding: '8px 12px',
+                            borderRadius: '8px',
+                            fontSize: '12.5px',
+                            fontWeight: newConCallMode === 'WHATSAPP_CALL' ? 700 : 600,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '6px',
+                            background: newConCallMode === 'WHATSAPP_CALL' ? '#F0FDF4' : '#FFFFFF',
+                            color: newConCallMode === 'WHATSAPP_CALL' ? '#15803D' : '#334155',
+                            border: newConCallMode === 'WHATSAPP_CALL' ? '1.5px solid #16A34A' : '1px solid #CBD5E1',
+                          }}
                         >
-                          Offline Campus Visit
+                          <CrmIcon name="whatsapp" size={14} color="#16A34A" /> WhatsApp Call
                         </button>
                       </div>
                     </div>
+
+                    {/* Scheduled Date & Time * */}
                     <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Reason for Reschedule / Revisit *</label>
-                      <select
+                      <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 800, color: '#0F172A', fontSize: '12.5px' }}>
+                        <CrmIcon name="calendar" size={14} color="#2563EB" /> Scheduled Date &amp; Time *
+                      </label>
+                      <input
+                        type="datetime-local"
                         className="form-control"
-                        value={rescheduleReason}
-                        onChange={(e) => setRescheduleReason(e.target.value)}
-                      >
-                        <option value="Missed Previous Online Zoom (No-Show)">Missed Previous Online Zoom (No-Show)</option>
-                        <option value="Missed Previous Offline Campus Visit">Missed Previous Offline Campus Visit</option>
-                        <option value="Did Not Like Previous School — Trying Another School">Did Not Like Previous School — Trying Another School</option>
-                        <option value="Parent Requested New Date / Time">Parent Requested New Date / Time</option>
-                      </select>
+                        required
+                        value={newScheduledAt}
+                        onChange={(e) => setNewScheduledAt(e.target.value)}
+                      />
                     </div>
-                  </div>
-                )}
+                  </>
+                ) : (
+                  <>
+                    {/* STANDARD TOUR TYPE PICKER VIEW */}
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label">Tour Type *</label>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${newTourType === 'CONFERENCE_CALL' ? 'btn-primary' : 'btn-outline'}`}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'flex-start',
+                            gap: '6px',
+                            padding: '8px 11px',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                          }}
+                          onClick={() => {
+                            setNewTourType('CONFERENCE_CALL');
+                            setShowConCallView(true);
+                          }}
+                        >
+                          <CrmIcon name="phone" size={14} color={newTourType === 'CONFERENCE_CALL' ? '#FFFFFF' : '#334155'} />
+                          Conference Call (Parent + School)
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${newTourType === 'ONLINE_ZOOM' ? 'btn-primary' : 'btn-outline'}`}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'flex-start',
+                            gap: '6px',
+                            padding: '8px 11px',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                          }}
+                          onClick={() => setNewTourType('ONLINE_ZOOM')}
+                        >
+                          <CrmIcon name="video" size={14} color={newTourType === 'ONLINE_ZOOM' ? '#FFFFFF' : '#334155'} />
+                          Online Live Zoom Tour
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${newTourType === 'VISIT_PHYSICAL' ? 'btn-primary' : 'btn-outline'}`}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'flex-start',
+                            gap: '6px',
+                            padding: '8px 11px',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                          }}
+                          onClick={() => setNewTourType('VISIT_PHYSICAL')}
+                        >
+                          <CrmIcon name="building" size={14} color={newTourType === 'VISIT_PHYSICAL' ? '#FFFFFF' : '#334155'} />
+                          Physical Campus Visit
+                        </button>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${newTourType === 'RESCHEDULED' ? 'btn-primary' : 'btn-outline'}`}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'flex-start',
+                            gap: '6px',
+                            padding: '8px 11px',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            ...(newTourType === 'RESCHEDULED' ? { background: '#7C3AED', borderColor: '#7C3AED' } : {}),
+                          }}
+                          onClick={() => setNewTourType('RESCHEDULED')}
+                        >
+                          <CrmIcon name="refresh-cw" size={14} color={newTourType === 'RESCHEDULED' ? '#FFFFFF' : '#334155'} />
+                          Revisit / Reschedule
+                        </button>
+                      </div>
+                    </div>
 
-                <div className="form-group">
-                  <label className="form-label">Scheduled Date &amp; Time *</label>
-                  <input
-                    type="datetime-local"
-                    className="form-control"
-                    required
-                    value={newScheduledAt}
-                    onChange={(e) => setNewScheduledAt(e.target.value)}
-                  />
-                </div>
+                    {newTourType === 'RESCHEDULED' && (
+                      <div
+                        style={{
+                          background: '#FAF5FF',
+                          border: '1px solid #E9D5FF',
+                          borderRadius: '10px',
+                          padding: '12px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '10px',
+                        }}
+                      >
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label">Reschedule Mode *</label>
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${rescheduleMode === 'ONLINE' ? 'btn-primary' : 'btn-outline'}`}
+                              style={{ flex: 1 }}
+                              onClick={() => setRescheduleMode('ONLINE')}
+                            >
+                              Online Zoom
+                            </button>
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${rescheduleMode === 'OFFLINE' ? 'btn-primary' : 'btn-outline'}`}
+                              style={{ flex: 1 }}
+                              onClick={() => setRescheduleMode('OFFLINE')}
+                            >
+                              Offline Campus Visit
+                            </button>
+                          </div>
+                        </div>
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label">Reason for Reschedule / Revisit *</label>
+                          <select
+                            className="form-control"
+                            value={rescheduleReason}
+                            onChange={(e) => setRescheduleReason(e.target.value)}
+                          >
+                            <option value="Missed Previous Online Zoom (No-Show)">Missed Previous Online Zoom (No-Show)</option>
+                            <option value="Missed Previous Offline Campus Visit">Missed Previous Offline Campus Visit</option>
+                            <option value="Did Not Like Previous School — Trying Another School">Did Not Like Previous School — Trying Another School</option>
+                            <option value="Parent Requested New Date / Time">Parent Requested New Date / Time</option>
+                          </select>
+                        </div>
+                      </div>
+                    )}
 
-                {(newTourType === 'ONLINE_ZOOM' || (newTourType === 'RESCHEDULED' && rescheduleMode === 'ONLINE')) && (
-                  <div className="form-group">
-                    <label className="form-label">Google Meet / Zoom Link (Optional — Manager can add later)</label>
-                    <input
-                      type="url"
-                      className="form-control"
-                      value={newZoomUrl}
-                      onChange={(e) => setNewZoomUrl(e.target.value)}
-                      placeholder="https://meet.google.com/... or https://zoom.us/j/..."
-                    />
-                    <small style={{ color: '#64748B', fontSize: '11px' }}>
-                      Manager will receive a dashboard alert &amp; parent will receive an automatic WhatsApp reminder 1 hour before the visit.
-                    </small>
-                  </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label">Scheduled Date &amp; Time *</label>
+                      <input
+                        type="datetime-local"
+                        className="form-control"
+                        required
+                        value={newScheduledAt}
+                        onChange={(e) => setNewScheduledAt(e.target.value)}
+                      />
+                    </div>
+
+                    {(newTourType === 'ONLINE_ZOOM' || (newTourType === 'RESCHEDULED' && rescheduleMode === 'ONLINE')) && (
+                      <div className="form-group" style={{ marginBottom: 0 }}>
+                        <label className="form-label">Google Meet / Zoom Link (Optional — Manager can add later)</label>
+                        <input
+                          type="url"
+                          className="form-control"
+                          value={newZoomUrl}
+                          onChange={(e) => setNewZoomUrl(e.target.value)}
+                          placeholder="https://meet.google.com/... or https://zoom.us/j/..."
+                        />
+                        <small style={{ color: '#64748B', fontSize: '11px', display: 'block', marginTop: '4px' }}>
+                          Manager will receive a dashboard alert &amp; parent will receive an automatic WhatsApp reminder 1 hour before the meeting.
+                        </small>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 
-              <div className="modal-footer">
+              <div className="modal-footer" style={{ flexShrink: 0 }}>
                 <button
                   type="button"
                   className="btn btn-outline"
-                  onClick={() => setShowScheduleModal(false)}
+                  onClick={() => {
+                    setShowScheduleModal(false);
+                    setShowConCallView(false);
+                  }}
                 >
                   Cancel
                 </button>
-                <button type="submit" disabled={scheduling} className="btn btn-primary">
-                  {scheduling ? 'Scheduling...' : 'Confirm & Schedule Tour'}
+                <button type="submit" disabled={scheduling} className="btn btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <CrmIcon name="calendar" size={14} color="#FFFFFF" />
+                  {scheduling
+                    ? 'Scheduling...'
+                    : showConCallView
+                    ? 'Confirm & Schedule Con Call'
+                    : 'Confirm & Schedule Tour'}
                 </button>
               </div>
             </form>
@@ -1409,6 +1866,115 @@ export function VirtualTourManager({
           }}
           onShowToast={onShowToast}
         />
+      )}
+
+      {/* Con Call Dual Feedback Modal (Parent Feedback + School Feedback) */}
+      {conCallFeedbackTour && (
+        <div className="modal-overlay" onClick={() => setConCallFeedbackTour(null)}>
+          <div
+            className="modal-content"
+            style={{ maxWidth: '540px', width: '95vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: '14px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header" style={{ flexShrink: 0 }}>
+              <div>
+                <h3 style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A', margin: 0, display: 'flex', alignItems: 'center', gap: '7px' }}>
+                  <CrmIcon name="phone" size={16} color="#0F766E" />
+                  Con Call Feedback — Parent &amp; School
+                </h3>
+                <span style={{ fontSize: '12px', color: '#64748B' }}>
+                  {conCallFeedbackTour.lead?.studentName} ({conCallFeedbackTour.lead?.parentName || 'Parent'}) &harr;{' '}
+                  {conCallFeedbackTour.schoolName || conCallFeedbackTour.school?.name || 'School'}
+                </span>
+              </div>
+              <button type="button" className="btn btn-sm btn-outline" onClick={() => setConCallFeedbackTour(null)}>
+                <CrmIcon name="x" size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitConCallFeedback} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+              <div className="modal-body" style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ fontSize: '12px', fontWeight: 700, color: '#1E3A8A' }}>
+                    Parent Feedback (Saved to Student Dossier &amp; School Dossier) *
+                  </label>
+                  <textarea
+                    rows={3}
+                    className="form-control"
+                    required
+                    value={ccParentFeedback}
+                    onChange={(e) => setCcParentFeedback(e.target.value)}
+                    placeholder="What did the parent say during the conference call? (e.g. Liked hostel & CBSE curriculum, wants campus visit next week)"
+                    style={{ background: '#EFF6FF', borderColor: '#BFDBFE', fontSize: '12.5px' }}
+                  />
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ fontSize: '12px', fontWeight: 700, color: '#166534' }}>
+                    School Feedback (Saved to School Dossier &amp; Student Dossier) *
+                  </label>
+                  <textarea
+                    rows={3}
+                    className="form-control"
+                    required
+                    value={ccSchoolFeedback}
+                    onChange={(e) => setCcSchoolFeedback(e.target.value)}
+                    placeholder="What did the school admissions team say? (e.g. Seat available for Class 9, shared fee structure & scholarship info)"
+                    style={{ background: '#F0FDF4', borderColor: '#BBF7D0', fontSize: '12.5px' }}
+                  />
+                </div>
+
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" style={{ fontSize: '12px', fontWeight: 700 }}>
+                    Con Call Outcome *
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
+                    {(
+                      ['INTERESTED_VISIT', 'PROCEED_ADMISSION', 'FOLLOW_UP', 'NOT_INTERESTED'] as ConCallOutcome[]
+                    ).map((out) => {
+                      const meta = CONCALL_OUTCOME_META[out];
+                      const active = ccOutcome === out;
+                      return (
+                        <button
+                          key={out}
+                          type="button"
+                          onClick={() => setCcOutcome(out)}
+                          style={{
+                            padding: '8px 10px',
+                            borderRadius: '8px',
+                            fontSize: '11.5px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            background: active ? meta.bg : '#FFFFFF',
+                            color: active ? meta.color : '#475569',
+                            border: active ? `1.5px solid ${meta.color}` : '1px solid #CBD5E1',
+                          }}
+                        >
+                          {meta.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="modal-footer" style={{ flexShrink: 0 }}>
+                <button type="button" className="btn btn-outline" onClick={() => setConCallFeedbackTour(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingConCallFeedback}
+                  className="btn btn-success"
+                  style={{ fontWeight: 700 }}
+                >
+                  {savingConCallFeedback ? 'Saving Feedback...' : 'Save Con Call Feedback'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* Manager Manual Google Meet / Zoom Link Modal */}

@@ -1805,6 +1805,8 @@ export class AdmissionsService {
             name: true,
             city: true,
             state: true,
+            phone: true,
+            admissionsEmail: true,
             feesDisplay: true,
             details: true,
           },
@@ -1912,6 +1914,8 @@ export class AdmissionsService {
     const scheduledAt = body.scheduledAt ? new Date(body.scheduledAt) : new Date(Date.now() + 86400000);
     const tourType = body.tourType || 'ONLINE_ZOOM';
     const zoomMeetingUrl = body.zoomMeetingUrl ? String(body.zoomMeetingUrl).trim() : null;
+    const isConCall = tourType === 'CONFERENCE_CALL';
+    const conCallMode = String(body.conCallMode || 'NORMAL_CALL').toUpperCase();
 
     let schoolName = body.schoolName || null;
     let schoolId = body.schoolId || null;
@@ -1920,6 +1924,13 @@ export class AdmissionsService {
       const s = await this.prisma.school.findUnique({ where: { id: schoolId } });
       schoolName = s?.name || null;
     }
+
+    const initialFeedback = isConCall
+      ? `CONCALL_JSON:${JSON.stringify({
+          conCallMode,
+          notes: body.notes || '',
+        })}`
+      : body.rescheduleReason || body.notes || null;
 
     const tour = await this.prisma.schoolTour.create({
       data: {
@@ -1930,10 +1941,27 @@ export class AdmissionsService {
         scheduledAt,
         zoomMeetingUrl,
         status: 'SCHEDULED',
-        postTourFeedback: body.rescheduleReason || body.notes || null,
+        postTourFeedback: initialFeedback,
       },
       include: { lead: true, school: true },
     });
+
+    if (isConCall) {
+      await this.prisma.lead
+        .update({
+          where: { id: lead.id },
+          data: { status: 'conference_call' as any },
+        })
+        .catch(() => null);
+    }
+
+    const typeLabel = isConCall
+      ? `Conference Call (${conCallMode.replace(/_/g, ' ')})`
+      : tourType === 'ONLINE_ZOOM'
+      ? 'Virtual Zoom Tour'
+      : tourType === 'RESCHEDULED'
+      ? 'Revisit / Reschedule'
+      : 'Campus Visit';
 
     try {
       await this.prisma.leadRemark.create({
@@ -1942,7 +1970,7 @@ export class AdmissionsService {
           userId: actor?.id || null,
           userName: actor?.fullName || 'System',
           userRole: actor?.role || 'SYSTEM',
-          content: `📅 ${tourType === 'ONLINE_ZOOM' ? 'Virtual Zoom Tour' : 'Campus Visit'} Scheduled for ${scheduledAt.toLocaleString('en-IN')} (${schoolName || 'School'}). Zoom URL: ${zoomMeetingUrl}`,
+          content: `${typeLabel} scheduled for ${scheduledAt.toLocaleString('en-IN')} (${schoolName || 'School'})${zoomMeetingUrl ? `. Link: ${zoomMeetingUrl}` : ''}`,
         },
       });
     } catch {}
@@ -1950,8 +1978,8 @@ export class AdmissionsService {
     try {
       await this.notifications?.notifyRoles(['manager', 'super_admin', 'SENIOR_MANAGER', 'SUPER_ADMIN'], {
         type: 'tour_scheduled',
-        title: `📅 New Tour Scheduled: ${lead.studentName}`,
-        message: `${tourType === 'ONLINE_ZOOM' ? 'Virtual Zoom Tour' : 'Campus Visit'} booked for ${lead.studentName} (${schoolName || 'School'}) on ${scheduledAt.toLocaleString('en-IN')}`,
+        title: `New ${isConCall ? 'Con Call' : 'Tour'} Scheduled: ${lead.studentName}`,
+        message: `${typeLabel} booked for ${lead.studentName} (${schoolName || 'School'}) on ${scheduledAt.toLocaleString('en-IN')}`,
         relatedEntityId: tour.id,
         relatedEntityType: 'tour',
         link: `/tours`,
@@ -2135,7 +2163,38 @@ export class AdmissionsService {
     if (!tour) throw new NotFoundException('Tour not found');
 
     const proceedAdmission = Boolean(body.proceedAdmission ?? body.proceed_admission);
-    const postTourFeedback = body.feedback || body.notes || body.postTourFeedback || '';
+    const isConCall = tour.tourType === 'CONFERENCE_CALL';
+
+    let postTourFeedback = body.feedback || body.notes || body.postTourFeedback || '';
+    if (isConCall && (body.parentFeedback !== undefined || body.schoolFeedback !== undefined)) {
+      let existingMeta: any = {};
+      if (tour.postTourFeedback && String(tour.postTourFeedback).startsWith('CONCALL_JSON:')) {
+        try {
+          existingMeta = JSON.parse(String(tour.postTourFeedback).slice('CONCALL_JSON:'.length));
+        } catch {}
+      }
+      const payload = {
+        conCallMode: body.conCallMode || existingMeta.conCallMode || 'NORMAL_CALL',
+        parentFeedback: String(body.parentFeedback || '').trim(),
+        schoolFeedback: String(body.schoolFeedback || '').trim(),
+        outcome: String(body.outcome || (proceedAdmission ? 'PROCEED_ADMISSION' : 'INTERESTED_VISIT')),
+        notes: String(body.notes || existingMeta.notes || '').trim(),
+        completedAt: new Date().toISOString(),
+      };
+      postTourFeedback = `CONCALL_JSON:${JSON.stringify(payload)}`;
+
+      await this.prisma.leadRemark
+        .create({
+          data: {
+            leadId: tour.leadId,
+            userId: actor?.id || null,
+            userName: actor?.fullName || 'Manager',
+            userRole: actor?.role || 'MANAGER',
+            content: `Con Call Completed with ${tour.schoolName || tour.school?.name || 'School'} | Parent Feedback: ${payload.parentFeedback || 'N/A'} | School Feedback: ${payload.schoolFeedback || 'N/A'}`,
+          },
+        })
+        .catch(() => null);
+    }
 
     const updatedTour = await this.prisma.schoolTour.update({
       where: { id: tourId },

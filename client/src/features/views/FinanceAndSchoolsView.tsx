@@ -3392,6 +3392,9 @@ export function SchoolsView({
       visitsCompleted: number;
       visitsUpcoming: number;
       totalVisits: number;
+      totalConCalls?: number;
+      completedConCalls?: number;
+      uniqueConCallParents?: number;
       visitToAdmissionPotential?: number;
       paidParentsCount: number;
       confirmedAdmissions: number;
@@ -3412,9 +3415,10 @@ export function SchoolsView({
     }>;
     leadsSent: any[];
     visits: any[];
+    conCalls?: any[];
     feePayments: any[];
   } | null>(null);
-  const [dossierTab, setDossierTab] = useState<'leads' | 'visits' | 'fees' | 'performance' | 'prospectus' | 'details'>('leads');
+  const [dossierTab, setDossierTab] = useState<'leads' | 'concalls' | 'visits' | 'fees' | 'performance' | 'prospectus' | 'details'>('leads');
   const [schoolDetailForm, setSchoolDetailForm] = useState({
     name: '',
     feesDisplay: '',
@@ -3856,6 +3860,9 @@ export function SchoolsView({
         staffPerformance: Array.isArray(data.staffPerformance) ? data.staffPerformance : [],
         leadsSent: leadsList,
         visits: Array.isArray(data.visits) ? data.visits : [],
+        conCalls: Array.isArray(data.conCalls)
+          ? data.conCalls
+          : (Array.isArray(data.visits) ? data.visits.filter((v: any) => v.rawTourType === 'CONFERENCE_CALL') : []),
         feePayments: Array.isArray(data.feePayments) ? data.feePayments : [],
       });
       setDossierUpdatedAt(new Date());
@@ -5370,8 +5377,17 @@ export function SchoolsView({
       {dossierSchool && (() => {
         const allSentLeads = dossierData?.leadsSent || [];
         const allVisits = dossierData?.visits || [];
-        const allFees = dossierData?.feePayments || [];
         const summary = dossierData?.summary;
+        const allConCalls =
+          dossierData?.conCalls ||
+          allVisits.filter((v: any) => v.rawTourType === 'CONFERENCE_CALL' || String(v.tourType || '').toLowerCase().includes('con call'));
+        const uniqueConCallParentsCount =
+          summary?.uniqueConCallParents ??
+          new Set(allConCalls.map((c: any) => c.leadId || c.mobile || c.studentName)).size;
+        const completedConCallsCount =
+          summary?.completedConCalls ??
+          allConCalls.filter((c: any) => String(c.status || '').toUpperCase() === 'COMPLETED').length;
+        const allFees = dossierData?.feePayments || [];
 
         const uniqueMgrs = Array.from(
           new Set(allSentLeads.map((r: any) => r.sentBy).filter((x: any) => x && x !== '—'))
@@ -5882,6 +5898,7 @@ export function SchoolsView({
                       {(
                         [
                           { key: 'leads', icon: 'check-circle' as const, label: `All Lead (${allSentLeads.length})` },
+                          { key: 'concalls', icon: 'phone' as const, label: `Con Calls (${allConCalls.length})` },
                           { key: 'visits', icon: 'calendar' as const, label: `School Visits (${allVisits.length})` },
                           { key: 'fees', icon: 'credit-card' as const, label: `Fee Payments (${allFees.length})` },
                           { key: 'performance', icon: 'user' as const, label: `Manager Performance (${mgrStats.filter((s) => !String(s.name || '').toLowerCase().includes('counsellor')).length})` },
@@ -6614,6 +6631,89 @@ export function SchoolsView({
                             onShowToast={onShowToast}
                           />
                         )}
+                      </div>
+                    )}
+
+                    {/* TAB: CON CALLS (PARENT + SCHOOL DISCUSSIONS & FEEDBACK) */}
+                    {dossierTab === 'concalls' && (
+                      <div style={{ background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px', overflow: 'hidden', marginBottom: '10px' }}>
+                        <div style={{ padding: '12px 16px', background: '#F0FDFA', borderBottom: '1px solid #99F6E4', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                          <span style={{ fontSize: '13px', fontWeight: 800, color: '#0F766E', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <CrmIcon name="phone" size={14} color="#0F766E" />
+                            Con Calls with Parents — {dossierSchool.name} ({allConCalls.length})
+                          </span>
+                          <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#0F766E', background: '#CCFBF1', padding: '3px 10px', borderRadius: '999px' }}>
+                            {uniqueConCallParentsCount} Unique {uniqueConCallParentsCount === 1 ? 'Parent' : 'Parents'} Spoken • {completedConCallsCount} Completed
+                          </span>
+                        </div>
+                        <div style={{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                          {allConCalls.length === 0 ? (
+                            <div style={{ textAlign: 'center', padding: '26px', color: '#64748B', fontSize: '12.5px' }}>
+                              No Conference Calls (Con Calls) have been scheduled or completed for {dossierSchool.name} yet.
+                            </div>
+                          ) : (
+                            allConCalls.map((cc: any) => {
+                              const modeLabel = String(cc.conCallMode || 'NORMAL_CALL').replace(/_/g, ' ');
+                              const isDone = String(cc.status || '').toUpperCase() === 'COMPLETED';
+                              return (
+                                <div
+                                  key={cc.id}
+                                  style={{
+                                    border: '1px solid #E2E8F0',
+                                    borderRadius: '10px',
+                                    padding: '12px 14px',
+                                    background: '#FFFFFF',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '8px',
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px' }}>
+                                    <div>
+                                      <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>
+                                        {cc.studentName}{' '}
+                                        <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748B' }}>({cc.leadNumber})</span>
+                                      </div>
+                                      <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>
+                                        Parent: <strong>{cc.parentName}</strong> • {cc.mobile} • Manager: <strong>{cc.managerName}</strong>
+                                      </div>
+                                    </div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                      <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: '#CCFBF1', color: '#0F766E' }}>
+                                        {modeLabel}
+                                      </span>
+                                      <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: isDone ? '#DCFCE7' : '#FEF3C7', color: isDone ? '#166534' : '#B45309' }}>
+                                        {cc.status}
+                                      </span>
+                                      <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>
+                                        {cc.scheduledAt ? new Date(cc.scheduledAt).toLocaleString('en-IN') : '—'}
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  {(cc.schoolFeedback || cc.parentFeedback) ? (
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px' }}>
+                                      {cc.schoolFeedback && (
+                                        <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: '8px', padding: '8px 10px', fontSize: '12px', color: '#166534' }}>
+                                          <strong>School Feedback:</strong> {cc.schoolFeedback}
+                                        </div>
+                                      )}
+                                      {cc.parentFeedback && (
+                                        <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '8px', padding: '8px 10px', fontSize: '12px', color: '#1E3A8A' }}>
+                                          <strong>Parent Feedback:</strong> {cc.parentFeedback}
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <div style={{ fontSize: '11.5px', color: '#94A3B8', fontStyle: 'italic' }}>
+                                      Con Call scheduled — awaiting Parent &amp; School feedback.
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
                       </div>
                     )}
 

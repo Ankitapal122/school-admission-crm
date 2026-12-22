@@ -274,8 +274,24 @@ export class SchoolsService {
     });
     const staffPerformance = Array.from(staffMap.values()).sort((a, b) => b.totalCount - a.totalCount);
 
+    const parseConCallFeedback = (raw?: string | null) => {
+      if (!raw) return null;
+      const str = String(raw).trim();
+      try {
+        if (str.startsWith('CONCALL_JSON:')) {
+          return JSON.parse(str.slice('CONCALL_JSON:'.length));
+        }
+        if (str.startsWith('{') && str.endsWith('}')) {
+          return JSON.parse(str);
+        }
+      } catch {}
+      return { notes: str, parentFeedback: str, schoolFeedback: '' };
+    };
+
     const allFormattedVisits = tours.map((t: any) => {
       const ts = new Date(t.scheduledAt || t.createdAt).getTime();
+      const isConCall = t.tourType === 'CONFERENCE_CALL';
+      const ccMeta = isConCall ? parseConCallFeedback(t.postTourFeedback) : null;
       return {
         id: t.id,
         leadId: t.leadId,
@@ -283,12 +299,23 @@ export class SchoolsService {
         studentName: t.lead?.studentName || 'Student',
         parentName: t.lead?.fatherName || t.lead?.parentName || 'Parent',
         mobile: t.lead?.parentPhone || '—',
-        tourType: t.tourType === 'VISIT_PHYSICAL' ? 'Offline Campus Visit' : 'Online Zoom Tour',
+        rawTourType: t.tourType,
+        tourType: isConCall
+          ? 'Conference Call (Con Call)'
+          : t.tourType === 'VISIT_PHYSICAL'
+          ? 'Offline Campus Visit'
+          : t.tourType === 'RESCHEDULED'
+          ? 'Revisit / Reschedule'
+          : 'Online Zoom Tour',
         scheduledAt: t.scheduledAt,
         status: t.status || 'SCHEDULED',
         managerId: t.lead?.assignedManager?.id || null,
         managerName: t.lead?.assignedManager?.fullName || 'Manager',
         feedback: t.postTourFeedback || '',
+        conCallMode: ccMeta?.conCallMode || null,
+        parentFeedback: ccMeta?.parentFeedback || '',
+        schoolFeedback: ccMeta?.schoolFeedback || '',
+        outcome: ccMeta?.outcome || null,
         isToday: ts >= startOfTodayMs || new Date(t.createdAt).getTime() >= startOfTodayMs,
       };
     });
@@ -301,6 +328,8 @@ export class SchoolsService {
             (v.leadId && myLeadIds.has(v.leadId)) ||
             (actorNameLower && String(v.managerName || '').trim().toLowerCase() === actorNameLower),
         );
+    const conCalls = formattedVisits.filter((v) => v.rawTourType === 'CONFERENCE_CALL');
+    const uniqueConCallParents = new Set(conCalls.map((c) => c.leadId || c.mobile || c.studentName)).size;
 
     const scopedAdmissions = isAdmin
       ? admissions
@@ -390,6 +419,9 @@ export class SchoolsService {
         visitsCompleted,
         visitsUpcoming,
         totalVisits: formattedVisits.length,
+        totalConCalls: conCalls.length,
+        completedConCalls: conCalls.filter((c) => String(c.status).toUpperCase() === 'COMPLETED').length,
+        uniqueConCallParents,
         paidParentsCount: paidLeadIds.size,
         confirmedAdmissions,
         totalFeePaidAmount,
@@ -399,6 +431,7 @@ export class SchoolsService {
       staffPerformance,
       leadsSent,
       visits: formattedVisits,
+      conCalls,
       feePayments,
     };
   }

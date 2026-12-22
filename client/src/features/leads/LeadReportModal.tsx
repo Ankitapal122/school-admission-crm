@@ -10,6 +10,12 @@ import { apiCall } from '../../lib/api';
 import { useAuthStore } from '../../stores/authStore';
 import { hasRole } from '../../lib/roles';
 import EditLeadModal from './EditLeadModal';
+import {
+  CONCALL_MODE_META,
+  CONCALL_OUTCOME_META,
+  parseConCallPayload,
+  type ConCallMode,
+} from '../../lib/conCallUtils';
 
 interface LeadReportModalProps {
   lead: any;
@@ -3369,6 +3375,137 @@ export default function LeadReportModal({
                   })}
                 </div>
               </div>
+
+              {/* 2B. Con Calls & School Discussions (Parent + School Feedback & Schools Count) */}
+              {(() => {
+                const leadToursList = Array.isArray(lead.tours) ? lead.tours : [];
+                const leadConCalls = leadToursList.filter((t: any) => t.tourType === 'CONFERENCE_CALL');
+                const uniqueConCallSchools = new Set(
+                  leadConCalls
+                    .map((t: any) => t.schoolId || t.school?.id || t.schoolName || t.school?.name)
+                    .filter(Boolean)
+                ).size;
+                return (
+                  <div
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      borderRadius: '12px',
+                      border: '1px solid #99F6E4',
+                      padding: '14px 16px',
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '8px',
+                        marginBottom: leadConCalls.length > 0 ? '10px' : '4px',
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: '13px',
+                          fontWeight: 800,
+                          color: '#0F766E',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                        }}
+                      >
+                        <CrmIcon name="phone" size={14} color="#0F766E" />
+                        Con Calls &amp; School Discussions ({leadConCalls.length})
+                      </div>
+                      <span
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 800,
+                          color: '#0F766E',
+                          background: '#CCFBF1',
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                        }}
+                      >
+                        {uniqueConCallSchools} {uniqueConCallSchools === 1 ? 'School' : 'Schools'} Spoken via Con Call
+                      </span>
+                    </div>
+
+                    {leadConCalls.length === 0 ? (
+                      <div style={{ fontSize: '12px', color: '#64748B' }}>
+                        No Conference Calls (Con Calls) scheduled with any school yet. Schedule a Con Call from <strong>School Visits &amp; Meetings</strong>.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {leadConCalls.map((cc: any) => {
+                          const parsed = parseConCallPayload(cc.postTourFeedback);
+                          const modeKey = (parsed.conCallMode as ConCallMode) || 'NORMAL_CALL';
+                          const modeMeta = CONCALL_MODE_META[modeKey] || CONCALL_MODE_META.NORMAL_CALL;
+                          const outMeta = parsed.outcome ? CONCALL_OUTCOME_META[parsed.outcome] : null;
+                          const isDone = String(cc.status || '').toUpperCase() === 'COMPLETED';
+                          return (
+                            <div
+                              key={cc.id}
+                              style={{
+                                border: '1px solid #E2E8F0',
+                                borderRadius: '10px',
+                                padding: '10px 12px',
+                                background: '#F8FAFC',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '6px',
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '6px' }}>
+                                <div>
+                                  <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>
+                                    {cc.schoolName || cc.school?.name || 'School'}
+                                  </div>
+                                  <div style={{ fontSize: '11px', color: '#64748B' }}>
+                                    {cc.school?.city ? `${cc.school.city}${cc.school.state ? `, ${cc.school.state}` : ''} • ` : ''}
+                                    {cc.scheduledAt ? new Date(cc.scheduledAt).toLocaleString('en-IN') : ''}
+                                  </div>
+                                </div>
+                                <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                                  <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: modeMeta.bg, color: modeMeta.color }}>
+                                    {modeMeta.shortLabel}
+                                  </span>
+                                  <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 7px', borderRadius: '999px', background: isDone ? '#DCFCE7' : '#FEF3C7', color: isDone ? '#166534' : '#B45309' }}>
+                                    {cc.status}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {outMeta && (
+                                <div style={{ fontSize: '11px', fontWeight: 700, color: outMeta.color }}>
+                                  Outcome: {outMeta.label}
+                                </div>
+                              )}
+
+                              {parsed.parentFeedback && (
+                                <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '7px', padding: '6px 9px', fontSize: '11.5px', color: '#1E3A8A' }}>
+                                  <strong>Parent Feedback:</strong> {parsed.parentFeedback}
+                                </div>
+                              )}
+                              {parsed.schoolFeedback && (
+                                <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: '7px', padding: '6px 9px', fontSize: '11.5px', color: '#166534' }}>
+                                  <strong>School Feedback:</strong> {parsed.schoolFeedback}
+                                </div>
+                              )}
+                              {!parsed.parentFeedback && !parsed.schoolFeedback && (
+                                <div style={{ fontSize: '11px', color: '#94A3B8', fontStyle: 'italic' }}>
+                                  Scheduled — feedback will appear here once recorded after the Con Call.
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* 3. Add Remark Card Matching Image 2 */}
               <div
