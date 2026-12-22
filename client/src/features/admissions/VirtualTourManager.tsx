@@ -7,6 +7,8 @@ import {
   ConCallOutcome,
   CONCALL_MODE_META,
   CONCALL_OUTCOME_META,
+  PARENT_CONCERN_TAGS,
+  SCHOOL_REMARK_TAGS,
   parseConCallPayload,
   cleanIndianPhone,
 } from '../../lib/conCallUtils';
@@ -97,11 +99,16 @@ export function VirtualTourManager({
   // Post-Tour Feedback Modal
   const [completingTour, setCompletingTour] = useState<TourItem | null>(null);
 
-  // Con Call Dual Feedback Modal (Parent Feedback + School Feedback)
+  // Con Call Dual Feedback Modal (Parent Feedback + School Feedback + Tags + Alternative School)
   const [conCallFeedbackTour, setConCallFeedbackTour] = useState<TourItem | null>(null);
   const [ccParentFeedback, setCcParentFeedback] = useState('');
   const [ccSchoolFeedback, setCcSchoolFeedback] = useState('');
+  const [ccParentConcerns, setCcParentConcerns] = useState<string[]>([]);
+  const [ccSchoolRemarks, setCcSchoolRemarks] = useState<string[]>([]);
   const [ccOutcome, setCcOutcome] = useState<ConCallOutcome>('INTERESTED_VISIT');
+  const [ccAltSchoolId, setCcAltSchoolId] = useState('');
+  const [ccAltSchoolSearch, setCcAltSchoolSearch] = useState('');
+  const [ccAltDropdownOpen, setCcAltDropdownOpen] = useState(false);
   const [savingConCallFeedback, setSavingConCallFeedback] = useState(false);
 
   // Active Con Call Session Tracker (Live Timer + 1-Min Minimum Unlock — Feedback opens ONLY after clicking End Call!)
@@ -121,10 +128,15 @@ export function VirtualTourManager({
   const handleOpenConCallFeedback = (tour: TourItem, durationSec = 0) => {
     const parsed = parseConCallPayload(tour.postTourFeedback);
     setConCallFeedbackTour(tour);
-    setConCallDurationSec(durationSec);
+    setConCallDurationSec(durationSec || parsed.callDurationSec || 0);
     setCcParentFeedback(parsed.parentFeedback || '');
     setCcSchoolFeedback(parsed.schoolFeedback || '');
+    setCcParentConcerns(Array.isArray(parsed.parentConcerns) ? parsed.parentConcerns : []);
+    setCcSchoolRemarks(Array.isArray(parsed.schoolRemarks) ? parsed.schoolRemarks : []);
     setCcOutcome(parsed.outcome || 'INTERESTED_VISIT');
+    setCcAltSchoolId(parsed.alternativeSchoolId || '');
+    setCcAltSchoolSearch(parsed.alternativeSchoolName || '');
+    setCcAltDropdownOpen(false);
   };
 
   // Live 1-second timer while Con Call is active (NEVER auto-opens feedback on focus!)
@@ -240,6 +252,14 @@ export function VirtualTourManager({
       onShowToast('Please enter Parent Feedback or School Feedback.', 'warning');
       return;
     }
+    const altSchoolObj =
+      ccOutcome === 'SUGGEST_ANOTHER_SCHOOL'
+        ? schools.find((s) => s.id === ccAltSchoolId)
+        : null;
+    if (ccOutcome === 'SUGGEST_ANOTHER_SCHOOL' && !altSchoolObj) {
+      onShowToast('Please select an Alternative Partner School to recommend.', 'warning');
+      return;
+    }
     const parsed = parseConCallPayload(conCallFeedbackTour.postTourFeedback);
     setSavingConCallFeedback(true);
     try {
@@ -248,13 +268,28 @@ export function VirtualTourManager({
         conCallMode: parsed.conCallMode || 'NORMAL_CALL',
         parentFeedback: ccParentFeedback.trim(),
         schoolFeedback: ccSchoolFeedback.trim(),
+        parentConcerns: ccParentConcerns,
+        schoolRemarks: ccSchoolRemarks,
         outcome: ccOutcome,
+        alternativeSchoolId: altSchoolObj?.id || '',
+        alternativeSchoolName: altSchoolObj?.name || '',
+        callDurationSec: conCallDurationSec || 0,
         feedback: `Parent: ${ccParentFeedback.trim()} | School: ${ccSchoolFeedback.trim()}`,
       });
+      if (altSchoolObj && conCallFeedbackTour.leadId) {
+        await apiCall(`/leads/${conCallFeedbackTour.leadId}/shortlist`, 'POST', {
+          school_id: altSchoolObj.id,
+          priority_rank: 1,
+        }).catch(() => {});
+      }
       onShowToast('Con Call feedback saved to both Student Dossier & School Dossier!', 'success');
       setConCallFeedbackTour(null);
       setCcParentFeedback('');
       setCcSchoolFeedback('');
+      setCcParentConcerns([]);
+      setCcSchoolRemarks([]);
+      setCcAltSchoolId('');
+      setCcAltSchoolSearch('');
       fetchTours();
       onRefresh();
     } catch (err: any) {
@@ -2164,117 +2199,293 @@ export function VirtualTourManager({
         />
       )}
 
-      {/* Con Call Dual Feedback Modal (Parent Feedback + School Feedback) */}
-      {conCallFeedbackTour && (
-        <div className="modal-overlay" onClick={() => setConCallFeedbackTour(null)}>
-          <div
-            className="modal-content"
-            style={{ maxWidth: '540px', width: '95vw', maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: '14px' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header" style={{ flexShrink: 0 }}>
-              <div>
-                <h3 style={{ fontSize: '15.5px', fontWeight: 800, color: '#0F172A', margin: 0, display: 'flex', alignItems: 'center', gap: '7px' }}>
-                  <CrmIcon name="phone" size={16} color="#0F766E" />
-                  Con Call Feedback — Parent &amp; School
-                </h3>
-                <span style={{ fontSize: '12px', color: '#64748B' }}>
-                  {conCallFeedbackTour.lead?.studentName} ({conCallFeedbackTour.lead?.parentName || 'Parent'}) &harr;{' '}
-                  {conCallFeedbackTour.schoolName || conCallFeedbackTour.school?.name || 'School'}
-                  {conCallDurationSec > 0
-                    ? ` • Call Duration: ${String(Math.floor(conCallDurationSec / 60)).padStart(2, '0')}:${String(conCallDurationSec % 60).padStart(2, '0')}`
-                    : ''}
-                </span>
-              </div>
-              <button type="button" className="btn btn-sm btn-outline" onClick={() => setConCallFeedbackTour(null)}>
-                <CrmIcon name="x" size={16} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitConCallFeedback} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
-              <div className="modal-body" style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <div className="form-group" style={{ margin: 0 }}>
-                  <label className="form-label" style={{ fontSize: '12px', fontWeight: 700, color: '#1E3A8A' }}>
-                    Parent Feedback (Saved to Student Dossier &amp; School Dossier) *
-                  </label>
-                  <textarea
-                    rows={3}
-                    className="form-control"
-                    required
-                    value={ccParentFeedback}
-                    onChange={(e) => setCcParentFeedback(e.target.value)}
-                    placeholder="What did the parent say during the conference call? (e.g. Liked hostel & CBSE curriculum, wants campus visit next week)"
-                    style={{ background: '#EFF6FF', borderColor: '#BFDBFE', fontSize: '12.5px' }}
-                  />
-                </div>
-
-                <div className="form-group" style={{ margin: 0 }}>
-                  <label className="form-label" style={{ fontSize: '12px', fontWeight: 700, color: '#166534' }}>
-                    School Feedback (Saved to School Dossier &amp; Student Dossier) *
-                  </label>
-                  <textarea
-                    rows={3}
-                    className="form-control"
-                    required
-                    value={ccSchoolFeedback}
-                    onChange={(e) => setCcSchoolFeedback(e.target.value)}
-                    placeholder="What did the school admissions team say? (e.g. Seat available for Class 9, shared fee structure & scholarship info)"
-                    style={{ background: '#F0FDF4', borderColor: '#BBF7D0', fontSize: '12.5px' }}
-                  />
-                </div>
-
-                <div className="form-group" style={{ margin: 0 }}>
-                  <label className="form-label" style={{ fontSize: '12px', fontWeight: 700 }}>
-                    Con Call Outcome *
-                  </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
-                    {(
-                      ['INTERESTED_VISIT', 'PROCEED_ADMISSION', 'FOLLOW_UP', 'NOT_INTERESTED'] as ConCallOutcome[]
-                    ).map((out) => {
-                      const meta = CONCALL_OUTCOME_META[out];
-                      const active = ccOutcome === out;
-                      return (
-                        <button
-                          key={out}
-                          type="button"
-                          onClick={() => setCcOutcome(out)}
-                          style={{
-                            padding: '8px 10px',
-                            borderRadius: '8px',
-                            fontSize: '11.5px',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            textAlign: 'left',
-                            background: active ? meta.bg : '#FFFFFF',
-                            color: active ? meta.color : '#475569',
-                            border: active ? `1.5px solid ${meta.color}` : '1px solid #CBD5E1',
-                          }}
-                        >
-                          {meta.label}
-                        </button>
-                      );
-                    })}
+      {/* Con Call Dual Feedback Modal (Exact Reference Design: Parent + School + Tag Chips + 6 Outcomes + Conditional Alternative School) */}
+      {conCallFeedbackTour && (() => {
+        const altQuery = ccAltSchoolSearch.trim().toLowerCase();
+        const altMatches = schools
+          .filter((s) => s.id !== conCallFeedbackTour.schoolId)
+          .filter((s) => !altQuery || `${s.name || ''} ${s.city || ''} ${s.state || ''} ${s.board || ''}`.toLowerCase().includes(altQuery))
+          .slice(0, 35);
+        const toggleTag = (list: string[], setList: React.Dispatch<React.SetStateAction<string[]>>, tag: string) => {
+          setList(list.includes(tag) ? list.filter((t) => t !== tag) : [...list, tag]);
+        };
+        return (
+          <div className="modal-overlay" onClick={() => setConCallFeedbackTour(null)}>
+            <div
+              className="modal-content"
+              style={{ maxWidth: '720px', width: '96vw', maxHeight: '92vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: '14px' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="modal-header" style={{ flexShrink: 0, padding: '14px 18px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <CrmIcon name="phone" size={20} color="#475569" />
+                  <div>
+                    <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
+                      Con Call Feedback — Parent &amp; School
+                    </h3>
+                    <span style={{ fontSize: '12px', color: '#64748B' }}>
+                      {conCallFeedbackTour.lead?.studentName} ({conCallFeedbackTour.lead?.parentName || 'Parent'}) &harr;{' '}
+                      {conCallFeedbackTour.schoolName || conCallFeedbackTour.school?.name || 'School'}
+                      {conCallDurationSec > 0
+                        ? ` • Call Duration: ${String(Math.floor(conCallDurationSec / 60)).padStart(2, '0')}:${String(conCallDurationSec % 60).padStart(2, '0')}`
+                        : ''}
+                    </span>
                   </div>
                 </div>
+                <button type="button" className="btn btn-sm btn-outline" onClick={() => setConCallFeedbackTour(null)}>
+                  <CrmIcon name="x" size={16} />
+                </button>
               </div>
 
-              <div className="modal-footer" style={{ flexShrink: 0 }}>
-                <button type="button" className="btn btn-outline" onClick={() => setConCallFeedbackTour(null)}>
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingConCallFeedback}
-                  className="btn btn-success"
-                  style={{ fontWeight: 700 }}
-                >
-                  {savingConCallFeedback ? 'Saving Feedback...' : 'Save Con Call Feedback'}
-                </button>
-              </div>
-            </form>
+              <form onSubmit={handleSubmitConCallFeedback} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+                <div className="modal-body" style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px 18px' }}>
+                  {/* 1. Parent Feedback + Parent Concerns Chips */}
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155', letterSpacing: '0.02em', textTransform: 'uppercase' }}>
+                      Parent Feedback (Saved to Student Dossier &amp; School Dossier) <span style={{ color: '#DC2626' }}>*</span>
+                    </label>
+                    <textarea
+                      rows={3}
+                      className="form-control"
+                      required
+                      value={ccParentFeedback}
+                      onChange={(e) => setCcParentFeedback(e.target.value)}
+                      placeholder="Parent wants a boarding school with strong sports facilities and CBSE board. Found current school fees slightly high, willing to check alternatives."
+                      style={{ background: '#FFFFFF', borderColor: '#CBD5E1', fontSize: '12.5px', borderRadius: '8px' }}
+                    />
+                    <div style={{ marginTop: '8px' }}>
+                      <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                        Parent Concerns / Dislikes (Select if any):
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {PARENT_CONCERN_TAGS.map((tag) => {
+                          const active = ccParentConcerns.includes(tag);
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() => toggleTag(ccParentConcerns, setCcParentConcerns, tag)}
+                              style={{
+                                padding: '4px 10px',
+                                borderRadius: '999px',
+                                fontSize: '11px',
+                                fontWeight: active ? 700 : 600,
+                                cursor: 'pointer',
+                                background: active ? '#EFF6FF' : '#FFFFFF',
+                                color: active ? '#1D4ED8' : '#334155',
+                                border: active ? '1.5px solid #2563EB' : '1px solid #CBD5E1',
+                              }}
+                            >
+                              {tag}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 2. School Feedback + School Remarks Chips */}
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155', letterSpacing: '0.02em', textTransform: 'uppercase' }}>
+                      School Feedback (Saved to School Dossier &amp; Student Dossier) <span style={{ color: '#DC2626' }}>*</span>
+                    </label>
+                    <textarea
+                      rows={3}
+                      className="form-control"
+                      required
+                      value={ccSchoolFeedback}
+                      onChange={(e) => setCcSchoolFeedback(e.target.value)}
+                      placeholder="Seat available for Class 9. Shared fee structure and hostel rules. Scholarship discussion pending entrance test."
+                      style={{ background: '#FFFFFF', borderColor: '#CBD5E1', fontSize: '12.5px', borderRadius: '8px' }}
+                    />
+                    <div style={{ marginTop: '8px' }}>
+                      <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                        School Admission Team Remarks / Objections:
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                        {SCHOOL_REMARK_TAGS.map((tag) => {
+                          const active = ccSchoolRemarks.includes(tag);
+                          return (
+                            <button
+                              key={tag}
+                              type="button"
+                              onClick={() => toggleTag(ccSchoolRemarks, setCcSchoolRemarks, tag)}
+                              style={{
+                                padding: '4px 10px',
+                                borderRadius: '999px',
+                                fontSize: '11px',
+                                fontWeight: active ? 700 : 600,
+                                cursor: 'pointer',
+                                background: active ? '#F0FDF4' : '#FFFFFF',
+                                color: active ? '#15803D' : '#334155',
+                                border: active ? '1.5px solid #16A34A' : '1px solid #CBD5E1',
+                              }}
+                            >
+                              {tag}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 3. Con Call Outcome (3x2 Grid — 6 Options) */}
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155', letterSpacing: '0.02em', textTransform: 'uppercase' }}>
+                      Con Call Outcome <span style={{ color: '#DC2626' }}>*</span>
+                    </label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '8px' }}>
+                      {(
+                        [
+                          'INTERESTED_VISIT',
+                          'PROCEED_ADMISSION',
+                          'FOLLOW_UP',
+                          'SUGGEST_ANOTHER_SCHOOL',
+                          'NOT_INTERESTED',
+                          'CALL_INCOMPLETE',
+                        ] as ConCallOutcome[]
+                      ).map((out) => {
+                        const meta = CONCALL_OUTCOME_META[out];
+                        const active = ccOutcome === out;
+                        return (
+                          <button
+                            key={out}
+                            type="button"
+                            onClick={() => setCcOutcome(out)}
+                            style={{
+                              padding: '10px 12px',
+                              borderRadius: '9px',
+                              fontSize: '12px',
+                              fontWeight: active ? 700 : 600,
+                              cursor: 'pointer',
+                              textAlign: 'left',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '8px',
+                              background: active ? meta.bg : '#FFFFFF',
+                              color: active ? meta.color : '#334155',
+                              border: active ? `1.5px solid ${meta.border}` : '1px solid #CBD5E1',
+                            }}
+                          >
+                            <CrmIcon name={meta.icon} size={15} color={active ? meta.color : '#64748B'} />
+                            <span style={{ lineHeight: 1.3 }}>{meta.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 4. Conditional Alternative School Selection (when Suggest Another School is selected) */}
+                  {ccOutcome === 'SUGGEST_ANOTHER_SCHOOL' && (
+                    <div
+                      style={{
+                        borderTop: '1px solid #E2E8F0',
+                        paddingTop: '12px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px',
+                      }}
+                    >
+                      <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#0F172A', letterSpacing: '0.02em' }}>
+                        CONDITIONAL ALTERNATIVE SCHOOL SELECTION
+                      </div>
+                      <label className="form-label" style={{ fontSize: '11px', fontWeight: 700, color: '#475569', margin: 0 }}>
+                        RECOMMEND ALTERNATIVE SCHOOL (PARENT REQUESTED SWITCH) <span style={{ color: '#DC2626' }}>*</span>
+                      </label>
+                      <div style={{ position: 'relative' }}>
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={ccAltSchoolSearch}
+                          onFocus={() => setCcAltDropdownOpen(true)}
+                          onChange={(e) => {
+                            setCcAltSchoolSearch(e.target.value);
+                            setCcAltSchoolId('');
+                            setCcAltDropdownOpen(true);
+                          }}
+                          placeholder="Search & Select Alternative Partner School (e.g. Doon International, GD Goenka...)"
+                          style={{ fontSize: '12.5px', borderRadius: '8px' }}
+                        />
+                        {ccAltDropdownOpen && (
+                          <div
+                            style={{
+                              marginTop: '4px',
+                              maxHeight: '165px',
+                              overflowY: 'auto',
+                              background: '#FFFFFF',
+                              border: '1px solid #CBD5E1',
+                              borderRadius: '8px',
+                              boxShadow: '0 8px 20px rgba(15,23,42,0.12)',
+                            }}
+                          >
+                            {altMatches.length === 0 ? (
+                              <div style={{ padding: '10px', fontSize: '12px', color: '#64748B', textAlign: 'center' }}>
+                                No matching schools found.
+                              </div>
+                            ) : (
+                              altMatches.map((s) => (
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setCcAltSchoolId(s.id);
+                                    setCcAltSchoolSearch(`${s.name} (${s.city || ''}${s.state ? `, ${s.state}` : ''})`);
+                                    setCcAltDropdownOpen(false);
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    textAlign: 'left',
+                                    padding: '8px 10px',
+                                    border: 'none',
+                                    borderBottom: '1px solid #F1F5F9',
+                                    background: ccAltSchoolId === s.id ? '#EFF6FF' : '#FFFFFF',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: '8px',
+                                  }}
+                                >
+                                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A' }}>
+                                    {s.name}{' '}
+                                    <span style={{ fontWeight: 500, color: '#64748B' }}>
+                                      ({s.city || ''}{s.state ? `, ${s.state}` : ''})
+                                    </span>
+                                  </span>
+                                  <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#1D4ED8' }}>
+                                    {s.board || ''}
+                                  </span>
+                                </button>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <small style={{ fontSize: '11px', color: '#64748B' }}>
+                        Manager Note: Current school will be marked as &quot;Rejected by Parent&quot; for this lead; newly suggested school will sync to Student Dossier.
+                      </small>
+                    </div>
+                  )}
+                </div>
+
+                <div className="modal-footer" style={{ flexShrink: 0, padding: '12px 18px' }}>
+                  <button type="button" className="btn btn-outline" onClick={() => setConCallFeedbackTour(null)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingConCallFeedback}
+                    className="btn btn-success"
+                    style={{ fontWeight: 700, background: '#10B981', borderColor: '#10B981' }}
+                  >
+                    {savingConCallFeedback ? 'Saving Feedback...' : 'Save Con Call Feedback'}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Manager Manual Google Meet / Zoom Link Modal */}
       {linkModalTour && (

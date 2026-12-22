@@ -4,16 +4,42 @@ export type ConCallOutcome =
   | 'INTERESTED_VISIT'
   | 'PROCEED_ADMISSION'
   | 'FOLLOW_UP'
-  | 'NOT_INTERESTED';
+  | 'SUGGEST_ANOTHER_SCHOOL'
+  | 'NOT_INTERESTED'
+  | 'CALL_INCOMPLETE';
 
 export interface ConCallFeedbackData {
   conCallMode?: ConCallMode;
   parentFeedback?: string;
   schoolFeedback?: string;
+  parentConcerns?: string[];
+  schoolRemarks?: string[];
   outcome?: ConCallOutcome;
+  alternativeSchoolId?: string;
+  alternativeSchoolName?: string;
+  callDurationSec?: number;
   notes?: string;
   completedAt?: string;
 }
+
+export const PARENT_CONCERN_TAGS = [
+  'Fee / Budget High',
+  'Distance / Location',
+  'Hostel / Food Quality',
+  'Board Mismatch',
+  'Infrastructure / Facilities',
+  'Parent Disliked School',
+  'None / Liked School',
+] as const;
+
+export const SCHOOL_REMARK_TAGS = [
+  'Seat Available',
+  'Seat Full / No Vacancy',
+  'Academic / Age Criteria Issue',
+  'Fee Discount Denied',
+  'Document Pending',
+  'All Clear',
+] as const;
 
 export const CONCALL_PREFIX = 'CONCALL_JSON:';
 
@@ -53,31 +79,49 @@ export const CONCALL_MODE_META: Record<
 
 export const CONCALL_OUTCOME_META: Record<
   ConCallOutcome,
-  { label: string; color: string; bg: string; border: string }
+  { label: string; icon: string; color: string; bg: string; border: string }
 > = {
   INTERESTED_VISIT: {
     label: 'Interested — Next: Campus / Virtual Visit',
+    icon: 'calendar',
     color: '#1D4ED8',
     bg: '#EFF6FF',
     border: '#BFDBFE',
   },
   PROCEED_ADMISSION: {
     label: 'Proceed to Admission',
+    icon: 'file-text',
     color: '#166534',
     bg: '#F0FDF4',
     border: '#BBF7D0',
   },
   FOLLOW_UP: {
     label: 'Needs Follow-up',
+    icon: 'clock',
     color: '#B45309',
     bg: '#FFFBEB',
     border: '#FDE68A',
   },
+  SUGGEST_ANOTHER_SCHOOL: {
+    label: 'Suggest Another School (Parent Disliked / Switch)',
+    icon: 'check-circle',
+    color: '#1D4ED8',
+    bg: '#EFF6FF',
+    border: '#2563EB',
+  },
   NOT_INTERESTED: {
-    label: 'Not Interested',
+    label: 'Not Interested (Lead Closed)',
+    icon: 'x',
     color: '#991B1B',
     bg: '#FEF2F2',
     border: '#FECACA',
+  },
+  CALL_INCOMPLETE: {
+    label: 'Call Incomplete / Redial Needed',
+    icon: 'phone',
+    color: '#475569',
+    bg: '#F8FAFC',
+    border: '#CBD5E1',
   },
 };
 

@@ -2177,11 +2177,20 @@ export class AdmissionsService {
         conCallMode: body.conCallMode || existingMeta.conCallMode || 'NORMAL_CALL',
         parentFeedback: String(body.parentFeedback || '').trim(),
         schoolFeedback: String(body.schoolFeedback || '').trim(),
+        parentConcerns: Array.isArray(body.parentConcerns) ? body.parentConcerns : existingMeta.parentConcerns || [],
+        schoolRemarks: Array.isArray(body.schoolRemarks) ? body.schoolRemarks : existingMeta.schoolRemarks || [],
         outcome: String(body.outcome || (proceedAdmission ? 'PROCEED_ADMISSION' : 'INTERESTED_VISIT')),
+        alternativeSchoolId: body.alternativeSchoolId || existingMeta.alternativeSchoolId || '',
+        alternativeSchoolName: body.alternativeSchoolName || existingMeta.alternativeSchoolName || '',
+        callDurationSec: Number(body.callDurationSec || existingMeta.callDurationSec || 0),
         notes: String(body.notes || existingMeta.notes || '').trim(),
         completedAt: new Date().toISOString(),
       };
       postTourFeedback = `CONCALL_JSON:${JSON.stringify(payload)}`;
+
+      const concernsNote = payload.parentConcerns.length ? ` | Concerns: ${payload.parentConcerns.join(', ')}` : '';
+      const schoolTagNote = payload.schoolRemarks.length ? ` | School Remarks: ${payload.schoolRemarks.join(', ')}` : '';
+      const altNote = payload.alternativeSchoolName ? ` | Alternative Suggested: ${payload.alternativeSchoolName}` : '';
 
       await this.prisma.leadRemark
         .create({
@@ -2190,7 +2199,7 @@ export class AdmissionsService {
             userId: actor?.id || null,
             userName: actor?.fullName || 'Manager',
             userRole: actor?.role || 'MANAGER',
-            content: `Con Call Completed with ${tour.schoolName || tour.school?.name || 'School'} | Parent Feedback: ${payload.parentFeedback || 'N/A'} | School Feedback: ${payload.schoolFeedback || 'N/A'}`,
+            content: `Con Call Completed with ${tour.schoolName || tour.school?.name || 'School'} | Parent Feedback: ${payload.parentFeedback || 'N/A'}${concernsNote} | School Feedback: ${payload.schoolFeedback || 'N/A'}${schoolTagNote}${altNote}`,
           },
         })
         .catch(() => null);
