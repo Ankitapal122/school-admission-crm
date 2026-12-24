@@ -6524,7 +6524,7 @@ export function SchoolsView({
                                       </div>
 
                                       {/* Action Buttons Row */}
-                                      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap', marginTop: '4px' }}>
+                                      <div className="school-dossier-lead-actions" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap', marginTop: '4px' }}>
                                         <button
                                           type="button"
                                           onClick={() => setExpandedProfileLeadId(isExpanded ? null : cardKey)}

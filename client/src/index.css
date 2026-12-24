@@ -1516,16 +1516,18 @@ body,
     padding: 10px 12px !important;
   }
 
-  /* 2x2 Compact Pastel KPI Cards */
-  .school-dossier-kpi-grid {
+  /* 2x2 Compact Pastel KPI Cards (High specificity so nothing overrides on mobile) */
+  .school-dossier-modal .school-dossier-body .school-dossier-kpi-grid {
+    display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 8px !important;
     margin-bottom: 10px !important;
   }
 
-  .school-dossier-kpi-grid > div {
+  .school-dossier-modal .school-dossier-body .school-dossier-kpi-grid > div {
     padding: 9px 10px !important;
     border-radius: 10px !important;
+    min-width: 0 !important;
   }
 
   .school-dossier-kpi-grid span[style*="width: 26px"] {
@@ -1621,17 +1623,36 @@ body,
     font-size: 12px !important;
   }
 
-  /* 2-Column Compact Manager & Counsellor Dispatch Tracker */
-  .school-dossier-staff-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 7px !important;
+  /* Manager & Counsellor Dispatch Tracker — Side-by-Side (Aamne-Saamne) */
+  .school-dossier-modal .school-dossier-body .school-dossier-staff-grid {
+    display: grid !important;
+    grid-template-columns: 1fr !important;
+    gap: 8px !important;
     padding: 8px 10px !important;
   }
 
-  .school-dossier-staff-grid > div {
-    padding: 8px 9px !important;
-    gap: 6px !important;
-    flex-direction: column !important;
-    align-items: flex-start !important;
+  .school-dossier-modal .school-dossier-body .school-dossier-staff-grid > div {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    align-items: start !important;
+    gap: 8px !important;
+    padding: 9px 10px !important;
+  }
+
+  /* Lead Card Action Buttons: View Profile (LEFT) & Edit Admission Seeker (RIGHT) */
+  .school-dossier-modal .school-dossier-lead-actions {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+    margin-top: 8px !important;
+  }
+
+  .school-dossier-modal .school-dossier-lead-actions button {
+    width: 100% !important;
+    padding: 8px 10px !important;
+    font-size: 12px !important;
+    text-align: center !important;
+    white-space: nowrap !important;
   }
 }
