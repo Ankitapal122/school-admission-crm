@@ -89,8 +89,8 @@ export const CONCALL_OUTCOME_META: Record<
     border: '#BFDBFE',
   },
   PROCEED_ADMISSION: {
-    label: 'Proceed to Admission',
-    icon: 'file-text',
+    label: 'Liked School — Book Online / Offline Visit First',
+    icon: 'check-circle',
     color: '#166534',
     bg: '#F0FDF4',
     border: '#BBF7D0',

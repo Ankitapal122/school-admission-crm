@@ -1917,6 +1917,22 @@ export class AdmissionsService {
     const isConCall = tourType === 'CONFERENCE_CALL';
     const conCallMode = String(body.conCallMode || 'NORMAL_CALL').toUpperCase();
 
+    // Enforce workflow rule: Online / Offline School Visits are ONLY allowed for leads that have a Con Call
+    if (tourType === 'ONLINE_ZOOM' || tourType === 'VISIT_PHYSICAL' || tourType === 'OFFLINE_CAMPUS') {
+      const existingConCall = await this.prisma.schoolTour.findFirst({
+        where: {
+          leadId: lead.id,
+          tourType: 'CONFERENCE_CALL',
+        },
+        select: { id: true },
+      });
+      if (!existingConCall) {
+        throw new BadRequestException(
+          'Con Call required first: Only parents who have had a Conference Call (Con Call) can schedule an Online or Offline School Visit.',
+        );
+      }
+    }
+
     let schoolName = body.schoolName || null;
     let schoolId = body.schoolId || null;
 
@@ -2162,8 +2178,9 @@ export class AdmissionsService {
     });
     if (!tour) throw new NotFoundException('Tour not found');
 
-    const proceedAdmission = Boolean(body.proceedAdmission ?? body.proceed_admission);
     const isConCall = tour.tourType === 'CONFERENCE_CALL';
+    // Enforce funnel rule: Admission & Fee process ONLY starts after completing an Online or Offline School Visit (never directly from Con Call)
+    const proceedAdmission = isConCall ? false : Boolean(body.proceedAdmission ?? body.proceed_admission);
 
     let postTourFeedback = body.feedback || body.notes || body.postTourFeedback || '';
     if (isConCall && (body.parentFeedback !== undefined || body.schoolFeedback !== undefined)) {

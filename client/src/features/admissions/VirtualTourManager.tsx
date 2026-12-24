@@ -264,7 +264,7 @@ export function VirtualTourManager({
     setSavingConCallFeedback(true);
     try {
       await apiCall(`/applications/tours/${conCallFeedbackTour.id}/complete`, 'POST', {
-        proceedAdmission: ccOutcome === 'PROCEED_ADMISSION',
+        proceedAdmission: false,
         conCallMode: parsed.conCallMode || 'NORMAL_CALL',
         parentFeedback: ccParentFeedback.trim(),
         schoolFeedback: ccSchoolFeedback.trim(),
@@ -316,10 +316,47 @@ export function VirtualTourManager({
     fetchTours();
   }, []);
 
+  // Leads that have at least one Conference Call (Con Call) — required before Online/Offline School Visit
+  const conCallLeadIds = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const t of tours) {
+      if (t.tourType === 'CONFERENCE_CALL' && t.leadId) set.add(t.leadId);
+    }
+    return set;
+  }, [tours]);
+
+  const requiresConCallLead =
+    !showConCallView && (newTourType === 'ONLINE_ZOOM' || newTourType === 'VISIT_PHYSICAL');
+
+  const modalSelectableLeads = React.useMemo(() => {
+    if (!requiresConCallLead) return leads;
+    return leads.filter((l) => conCallLeadIds.has(l.id));
+  }, [leads, requiresConCallLead, conCallLeadIds]);
+
+  const handleOpenVisitFromConCall = (tour: TourItem, targetType: 'ONLINE_ZOOM' | 'VISIT_PHYSICAL') => {
+    setNewLeadId(tour.leadId);
+    setNewSchoolId(tour.schoolId || '');
+    setNewTourType(targetType);
+    setShowConCallView(false);
+    setNewZoomUrl('');
+    setNewScheduledAt(new Date(Date.now() + 86400000).toISOString().slice(0, 16));
+    setShowScheduleModal(true);
+  };
+
   const handleScheduleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newLeadId) {
       onShowToast('Please select a student lead.', 'warning');
+      return;
+    }
+    if (
+      (newTourType === 'ONLINE_ZOOM' || newTourType === 'VISIT_PHYSICAL') &&
+      !conCallLeadIds.has(newLeadId)
+    ) {
+      onShowToast(
+        'Con Call required first: Only parents who have had a Con Call can schedule an Online or Offline School Visit.',
+        'warning',
+      );
       return;
     }
     setScheduling(true);
@@ -1397,24 +1434,61 @@ export function VirtualTourManager({
                 {/* Action buttons */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: 'auto', paddingTop: '4px' }}>
                   {isConCall && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-success"
-                      style={{
-                        flex: 1,
-                        minWidth: '170px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        background: isCompleted ? '#0F766E' : '#16A34A',
-                        borderColor: isCompleted ? '#0F766E' : '#16A34A',
-                      }}
-                      onClick={() => handleOpenConCallFeedback(tour)}
-                    >
-                      <CrmIcon name="check-circle" size={14} color="#FFFFFF" />
-                      {isCompleted ? 'Update Con Call Feedback' : 'Record Parent & School Feedback'}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-success"
+                        style={{
+                          flex: '1 1 100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '6px',
+                          background: isCompleted ? '#0F766E' : '#16A34A',
+                          borderColor: isCompleted ? '#0F766E' : '#16A34A',
+                        }}
+                        onClick={() => handleOpenConCallFeedback(tour)}
+                      >
+                        <CrmIcon name="check-circle" size={14} color="#FFFFFF" />
+                        {isCompleted ? 'Update Con Call Feedback' : 'Record Parent & School Feedback'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        style={{
+                          flex: 1,
+                          minWidth: '125px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '5px',
+                          borderColor: '#93C5FD',
+                          color: '#1D4ED8',
+                          fontWeight: 700,
+                        }}
+                        onClick={() => handleOpenVisitFromConCall(tour, 'ONLINE_ZOOM')}
+                      >
+                        <CrmIcon name="video" size={13} color="#1D4ED8" /> Online Visit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        style={{
+                          flex: 1,
+                          minWidth: '125px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '5px',
+                          borderColor: '#FCD34D',
+                          color: '#B45309',
+                          fontWeight: 700,
+                        }}
+                        onClick={() => handleOpenVisitFromConCall(tour, 'VISIT_PHYSICAL')}
+                      >
+                        <CrmIcon name="building" size={13} color="#B45309" /> Offline Visit
+                      </button>
+                    </>
                   )}
 
                   {!isConCall && isZoom && !isCompleted && (
@@ -1618,23 +1692,63 @@ export function VirtualTourManager({
                   }}
                 >
                   <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">Select Student Lead *</label>
+                    <label className="form-label">
+                      Select Student Lead *{' '}
+                      {requiresConCallLead && (
+                        <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#0F766E', marginLeft: '4px' }}>
+                          (Con Call Parents Only)
+                        </span>
+                      )}
+                    </label>
                     <select
                       className="form-control"
                       required
-                      value={newLeadId}
+                      value={requiresConCallLead && newLeadId && !conCallLeadIds.has(newLeadId) ? '' : newLeadId}
                       onChange={(e) => {
-                        setNewLeadId(e.target.value);
-                        setNewSchoolId('');
+                        const nextId = e.target.value;
+                        setNewLeadId(nextId);
+                        if (requiresConCallLead && nextId) {
+                          const ccTour = tours.find((t) => t.tourType === 'CONFERENCE_CALL' && t.leadId === nextId);
+                          setNewSchoolId(ccTour?.schoolId || '');
+                        } else {
+                          setNewSchoolId('');
+                        }
                       }}
                     >
-                      <option value="">-- Select Student / Lead --</option>
-                      {leads.map((l) => (
+                      <option value="">
+                        {requiresConCallLead
+                          ? modalSelectableLeads.length > 0
+                            ? '-- Select Con Call Parent / Lead --'
+                            : '-- No Con Call Parents Available (Schedule Con Call First) --'
+                          : '-- Select Student / Lead --'}
+                      </option>
+                      {modalSelectableLeads.map((l) => (
                         <option key={l.id} value={l.id}>
                           {l.studentName} (Parent: {l.parentName || 'Parent'} - {l.fatherPhone || l.mobile || l.parentPhone || ''})
                         </option>
                       ))}
                     </select>
+                    {requiresConCallLead && (
+                      <div style={{ marginTop: '4px', fontSize: '11px', color: modalSelectableLeads.length > 0 ? '#0F766E' : '#B45309', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                        <span>
+                          {modalSelectableLeads.length > 0
+                            ? `Only parents with a Con Call (${modalSelectableLeads.length}) can book Online / Offline Visits.`
+                            : 'Schedule a Con Call first — only Con Call parents can book Online / Offline Visits.'}
+                        </span>
+                        {modalSelectableLeads.length === 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewTourType('CONFERENCE_CALL');
+                              setShowConCallView(true);
+                            }}
+                            style={{ border: 'none', background: '#0F766E', color: '#FFFFFF', borderRadius: '5px', padding: '2px 8px', fontSize: '10.5px', fontWeight: 700, cursor: 'pointer' }}
+                          >
+                            Schedule Con Call First
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="form-group" style={{ position: 'relative', width: '100%', marginBottom: 0 }}>
