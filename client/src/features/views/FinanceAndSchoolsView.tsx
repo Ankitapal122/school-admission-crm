@@ -4803,8 +4803,9 @@ export function SchoolsView({
                   background: '#FFFFFF',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div className="school-dossier-header-brand" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                   <div
+                    className="school-dossier-brand-icon"
                     style={{
                       width: '40px',
                       height: '40px',
@@ -5517,7 +5518,7 @@ export function SchoolsView({
 
         return (
           <div
-            className="modal-overlay"
+            className="modal-overlay school-dossier-overlay"
             style={{
               zIndex: 2250,
               position: 'fixed',
@@ -5563,8 +5564,9 @@ export function SchoolsView({
                   background: '#FFFFFF',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <div className="school-dossier-header-brand" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                   <div
+                    className="school-dossier-brand-icon"
                     style={{
                       width: '44px',
                       height: '44px',
@@ -5618,7 +5620,7 @@ export function SchoolsView({
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <div className="school-dossier-header-controls" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                   {/* Demo Data Preview Toggle (Does NOT modify database) */}
                   <button
                     type="button"
@@ -5775,6 +5777,7 @@ export function SchoolsView({
 
               {/* ==================== SCROLLABLE BODY ==================== */}
               <div
+                className="school-dossier-body"
                 style={{
                   overflowY: 'auto',
                   overflowX: 'hidden',
@@ -5897,7 +5900,7 @@ export function SchoolsView({
                     </div>
 
                     {/* ==================== 5 CONNECTED TABS ==================== */}
-                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'flex-end', borderBottom: '1px solid #E2E8F0', marginBottom: '14px' }}>
+                    <div className="school-dossier-tabs" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'flex-end', borderBottom: '1px solid #E2E8F0', marginBottom: '14px' }}>
                       {(
                         [
                           { key: 'leads', icon: 'check-circle' as const, label: `All Lead (${allSentLeads.length})` },
@@ -5940,8 +5943,8 @@ export function SchoolsView({
 
                     {/* ==================== FILTER BAR + EXPORT + SEND NEW LEAD ==================== */}
                     {dossierTab === 'leads' && (
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', flex: 1 }}>
+                      <div className="school-dossier-filter-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '14px' }}>
+                        <div className="school-dossier-filter-inputs" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', flex: 1 }}>
                           <select
                             className="form-control"
                             style={{ width: 'auto', fontSize: '12px', padding: '7px 10px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#FFFFFF' }}
@@ -6319,7 +6322,7 @@ export function SchoolsView({
                                       background: '#F7F8FA',
                                     }}
                                   >
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                    <div className="school-dossier-header-controls" style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                                       <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: '#475569' }}>
                                         {d.studentName || row.studentName || 'Unnamed Student'}
                                       </h3>
