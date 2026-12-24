@@ -2448,7 +2448,7 @@ export function AdmissionsView({
   return (
     <div>
       {/* Sub-Navigation Tabs */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', flexWrap: 'wrap' }}>
+      <div className="admissions-subtabs-bar">
         <button
           className={`btn btn-sm ${subTab === 'applications' ? 'btn-primary' : 'btn-outline'}`}
           onClick={() => setSubTab('applications')}

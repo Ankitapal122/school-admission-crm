@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiCall, getApiBase } from '../../lib/api';
 import { useAuthStore } from '../../stores/authStore';
 import CrmIcon from '../../components/CrmIcon';
@@ -40,6 +40,23 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
   const [staffSearch, setStaffSearch] = useState('');
   const [selectedStaffId, setSelectedStaffId] = useState<string>('ALL');
   const [selectedYear, setSelectedYear] = useState<string>('ALL');
+  const [staffMenuOpen, setStaffMenuOpen] = useState(false);
+  const [yearMenuOpen, setYearMenuOpen] = useState(false);
+  const staffDropdownRef = useRef<HTMLDivElement | null>(null);
+  const yearDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (staffDropdownRef.current && !staffDropdownRef.current.contains(e.target as Node)) {
+        setStaffMenuOpen(false);
+      }
+      if (yearDropdownRef.current && !yearDropdownRef.current.contains(e.target as Node)) {
+        setYearMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
   const [directionFilter, setDirectionFilter] = useState<'all' | 'inbound' | 'outbound'>('all');
   const [selectedThreadKey, setSelectedThreadKey] = useState<string>('');
   const [lifetimeMessages, setLifetimeMessages] = useState<any[] | null>(null);
@@ -545,14 +562,15 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
             </p>
           </div>
 
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="comm-header-actions">
             <button
               type="button"
               className="btn btn-sm btn-outline"
               style={{ borderColor: '#93C5FD', color: '#1D4ED8', fontWeight: 700 }}
               onClick={() => handleDownloadTxt(true)}
             >
-              ⬇ Download Full Text Record (.txt)
+              <CrmIcon name="download" size={14} color="#1D4ED8" />
+              <span>Download Full Text Record (.txt)</span>
             </button>
             <button
               type="button"
@@ -566,10 +584,8 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
               }}
               onClick={() => handleDownloadExcel(false)}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                <CrmIcon name="file-spreadsheet" size={14} color="#FFFFFF" />
-                {exportingExcel ? 'Exporting...' : 'Export Important Points to Excel (.xlsx)'}
-              </span>
+              <CrmIcon name="file-spreadsheet" size={14} color="#FFFFFF" />
+              <span>{exportingExcel ? 'Exporting...' : 'Export Important Points to Excel (.xlsx)'}</span>
             </button>
             <button
               type="button"
@@ -579,7 +595,8 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
                 onShowToast('Parent communication records refreshed!', 'success');
               }}
             >
-              <CrmIcon name="refresh" size={14} /> Refresh
+              <CrmIcon name="refresh" size={14} />
+              <span>Refresh</span>
             </button>
           </div>
         </div>
@@ -617,32 +634,200 @@ export const ParentCommunicationRecordsView: React.FC<Props> = ({ onShowToast })
               value={staffSearch}
               onChange={(e) => setStaffSearch(e.target.value)}
             />
-            <select
-              className="form-control"
-              style={{ flex: 1, fontSize: '12.5px', fontWeight: 600 }}
-              value={selectedStaffId}
-              onChange={(e) => setSelectedStaffId(e.target.value)}
-            >
-              <option value="ALL">All Staff / Managers ({staffDirectory.length})</option>
-              {filteredStaffOptions.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.role}) — {s.count} msgs
-                </option>
-              ))}
-            </select>
-            <select
-              className="form-control"
-              style={{ width: '155px', fontSize: '12.5px', fontWeight: 600 }}
-              value={selectedYear}
-              onChange={(e) => setSelectedYear(e.target.value)}
-            >
-              <option value="ALL">All Years (Lifetime)</option>
-              {availableYears.map((yr) => (
-                <option key={yr} value={yr}>
-                  Year {yr}
-                </option>
-              ))}
-            </select>
+            <div ref={staffDropdownRef} style={{ position: 'relative', flex: '1 1 180px', minWidth: 0 }}>
+              <button
+                type="button"
+                className="form-control"
+                onClick={() => {
+                  setStaffMenuOpen((v) => !v);
+                  setYearMenuOpen(false);
+                }}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '6px',
+                  fontSize: '12.5px',
+                  fontWeight: 600,
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  background: '#FFFFFF',
+                  color: '#0F172A',
+                }}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {selectedStaffId === 'ALL'
+                    ? `All Staff / Managers (${staffDirectory.length})`
+                    : (() => {
+                        const found = staffDirectory.find((s) => s.id === selectedStaffId);
+                        return found ? `${found.name} (${found.role}) — ${found.count} msgs` : 'Selected Staff';
+                      })()}
+                </span>
+                <CrmIcon name="chevron-down" size={14} color="#475569" />
+              </button>
+              {staffMenuOpen && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    top: 'calc(100% + 4px)',
+                    background: '#FFFFFF',
+                    border: '1px solid #CBD5E1',
+                    borderRadius: '10px',
+                    boxShadow: '0 10px 24px rgba(15, 23, 42, 0.14)',
+                    maxHeight: '240px',
+                    overflowY: 'auto',
+                    zIndex: 80,
+                    padding: '4px',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedStaffId('ALL');
+                      setStaffMenuOpen(false);
+                    }}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      padding: '8px 10px',
+                      border: 'none',
+                      borderRadius: '7px',
+                      background: selectedStaffId === 'ALL' ? '#EFF6FF' : 'transparent',
+                      color: selectedStaffId === 'ALL' ? '#1D4ED8' : '#0F172A',
+                      fontWeight: selectedStaffId === 'ALL' ? 700 : 500,
+                      fontSize: '12.5px',
+                      cursor: 'pointer',
+                      whiteSpace: 'normal',
+                      wordBreak: 'break-word',
+                    }}
+                  >
+                    All Staff / Managers ({staffDirectory.length})
+                  </button>
+                  {filteredStaffOptions.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedStaffId(s.id);
+                        setStaffMenuOpen(false);
+                      }}
+                      style={{
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: '8px 10px',
+                        border: 'none',
+                        borderRadius: '7px',
+                        background: selectedStaffId === s.id ? '#EFF6FF' : 'transparent',
+                        color: selectedStaffId === s.id ? '#1D4ED8' : '#0F172A',
+                        fontWeight: selectedStaffId === s.id ? 700 : 500,
+                        fontSize: '12.5px',
+                        cursor: 'pointer',
+                        whiteSpace: 'normal',
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {s.name} ({s.role}) — {s.count} msgs
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div ref={yearDropdownRef} style={{ position: 'relative', flex: '0 1 165px', minWidth: '140px' }}>
+              <button
+                type="button"
+                className="form-control"
+                onClick={() => {
+                  setYearMenuOpen((v) => !v);
+                  setStaffMenuOpen(false);
+                }}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '6px',
+                  fontSize: '12.5px',
+                  fontWeight: 600,
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  background: '#FFFFFF',
+                  color: '#0F172A',
+                }}
+              >
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {selectedYear === 'ALL' ? 'All Years (Lifetime)' : `Year ${selectedYear}`}
+                </span>
+                <CrmIcon name="chevron-down" size={14} color="#475569" />
+              </button>
+              {yearMenuOpen && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    top: 'calc(100% + 4px)',
+                    background: '#FFFFFF',
+                    border: '1px solid #CBD5E1',
+                    borderRadius: '10px',
+                    boxShadow: '0 10px 24px rgba(15, 23, 42, 0.14)',
+                    maxHeight: '220px',
+                    overflowY: 'auto',
+                    zIndex: 80,
+                    padding: '4px',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedYear('ALL');
+                      setYearMenuOpen(false);
+                    }}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      padding: '8px 10px',
+                      border: 'none',
+                      borderRadius: '7px',
+                      background: selectedYear === 'ALL' ? '#EFF6FF' : 'transparent',
+                      color: selectedYear === 'ALL' ? '#1D4ED8' : '#0F172A',
+                      fontWeight: selectedYear === 'ALL' ? 700 : 500,
+                      fontSize: '12.5px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    All Years (Lifetime)
+                  </button>
+                  {availableYears.map((yr) => (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => {
+                        setSelectedYear(yr);
+                        setYearMenuOpen(false);
+                      }}
+                      style={{
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: '8px 10px',
+                        border: 'none',
+                        borderRadius: '7px',
+                        background: selectedYear === yr ? '#EFF6FF' : 'transparent',
+                        color: selectedYear === yr ? '#1D4ED8' : '#0F172A',
+                        fontWeight: selectedYear === yr ? 700 : 500,
+                        fontSize: '12.5px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Year {yr}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>

@@ -1656,3 +1656,120 @@ body,
     white-space: nowrap !important;
   }
 }
+
+/* Admissions Sub-Navigation Tabs: Single Horizontal Row on Desktop & Mobile */
+.admissions-subtabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  flex-wrap: nowrap;
+}
+.admissions-subtabs-bar > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+@media (max-width: 768px) {
+  .admissions-subtabs-bar {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+  .admissions-subtabs-bar > button {
+    width: 100% !important;
+    min-width: 0 !important;
+    white-space: normal !important;
+    text-align: center !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 4px !important;
+    font-size: 10.5px !important;
+    line-height: 1.25 !important;
+    padding: 7px 5px !important;
+    min-height: 48px !important;
+  }
+}
+
+/* Parent WhatsApp Chat History: Top 3 Action Buttons in 1 Row on Desktop & Mobile */
+.comm-header-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.comm-header-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+@media (max-width: 768px) {
+  .comm-header-actions {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+  .comm-header-actions > button {
+    width: 100% !important;
+    min-width: 0 !important;
+    white-space: normal !important;
+    text-align: center !important;
+    flex-direction: column !important;
+    gap: 4px !important;
+    font-size: 10px !important;
+    line-height: 1.25 !important;
+    padding: 7px 5px !important;
+    min-height: 48px !important;
+  }
+  .comm-filter-group {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  .comm-filter-group > * {
+    width: 100% !important;
+    flex: 1 1 100% !important;
+    min-width: 0 !important;
+  }
+}
+
+/* Student & Parent Lead Management: 2 Compact 3-Column Rows on Mobile, Same Flex Row on Desktop */
+.leads-header-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.leads-header-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+@media (max-width: 768px) {
+  .leads-header-actions {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+  .leads-header-actions > button {
+    width: 100% !important;
+    min-width: 0 !important;
+    white-space: normal !important;
+    text-align: center !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 4px !important;
+    font-size: 10px !important;
+    line-height: 1.25 !important;
+    padding: 7px 5px !important;
+    min-height: 48px !important;
+  }
+}

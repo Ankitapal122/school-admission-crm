@@ -2001,25 +2001,25 @@ export function LeadsView({
               Full lead dossier, 8-criteria school matching, 12-stage Kanban pipeline, ACID merge &amp; 90-90-90-360 lifecycle
             </span>
           </div>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <div className="leads-header-actions">
             <button
               className={`btn btn-sm ${viewMode === 'table' ? 'btn-navy' : 'btn-outline'}`}
               onClick={() => setViewMode('table')}
             >
-              <CrmIcon name="file-text" size={16} /> Table View
+              <CrmIcon name="file-text" size={15} /> <span>Table View</span>
             </button>
             <button
               className={`btn btn-sm ${viewMode === 'kanban' ? 'btn-navy' : 'btn-outline'}`}
               onClick={() => setViewMode('kanban')}
             >
-              <CrmIcon name="folder-open" size={16} /> 12-Stage Kanban
+              <CrmIcon name="folder-open" size={15} /> <span>12-Stage Kanban</span>
             </button>
             {hasRole(user?.role, 'SUPER_ADMIN', 'SENIOR_MANAGER') && (
               <button
                 className="btn btn-sm btn-warning"
                 onClick={() => setShowMergeModal(true)}
               >
-                <CrmIcon name="git-merge" size={16} /> ACID Merge Duplicates
+                <CrmIcon name="git-merge" size={15} /> <span>ACID Merge Duplicates</span>
               </button>
             )}
             <button
@@ -2038,7 +2038,7 @@ export function LeadsView({
                 }
               }}
             >
-              <CrmIcon name="download" size={15} /> Export Leads (.xlsx)
+              <CrmIcon name="download" size={15} /> <span>Export Leads (.xlsx)</span>
             </button>
             <button
               className="btn btn-sm btn-primary"
@@ -2056,10 +2056,10 @@ export function LeadsView({
                 }
               }}
             >
-              <CrmIcon name="database" size={15} /> All-Time Leads (.xlsx)
+              <CrmIcon name="database" size={15} /> <span>All-Time Leads (.xlsx)</span>
             </button>
             <button className="btn btn-sm btn-primary" onClick={onOpenNewLead}>
-              <CrmIcon name="plus" size={16} /> Add Student Lead
+              <CrmIcon name="plus" size={15} /> <span>Add Student Lead</span>
             </button>
           </div>
         </div>
