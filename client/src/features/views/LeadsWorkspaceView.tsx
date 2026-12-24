@@ -10,6 +10,12 @@ import LeadReportModal from '../leads/LeadReportModal';
 import EditLeadModal from '../leads/EditLeadModal';
 import { ALL_INDIA_STATES, CITY_TO_STATE_MAP } from '../../lib/indiaLocations';
 import { formatFeeWithRupee, parseCustomBudgetInput, useLeadFormOptions } from '../../lib/formOptionsStore';
+import {
+  CONCALL_MODE_META,
+  CONCALL_OUTCOME_META,
+  parseConCallPayload,
+  type ConCallMode,
+} from '../../lib/conCallUtils';
 
 export function LeadsView({
   leads = [],
@@ -7453,77 +7459,209 @@ function LeadDetailModal({
                   </div>
                 </div>
 
-                {/* 3. SCHOOL VISITS & SELECTION JOURNEY (VISIT #1 -> #2 -> #3...) */}
-                <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden' }}>
-                  <div style={{ background: '#F8FAFC', padding: '10px 14px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <strong style={{ fontSize: '12.5px', color: '#0F172A' }}>
-                      2. School Visit &amp; Selection Journey ({chronologicalTours.length} Visit{chronologicalTours.length === 1 ? '' : 's'})
-                    </strong>
-                    <span style={{ fontSize: '11px', color: '#64748B' }}>Online Zoom • Offline Campus • Liked / Not Liked History</span>
-                  </div>
-                  {chronologicalTours.length === 0 ? (
-                    <div style={{ padding: '14px', fontSize: '12px', color: '#64748B' }}>No school visits or online zoom tours scheduled yet.</div>
-                  ) : (
-                    <div style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      {chronologicalTours.map((t: any, vIdx: number) => (
-                        <div
-                          key={t.id}
-                          style={{
-                            border: t.proceedAdmission === true ? '1.5px solid #86EFAC' : t.proceedAdmission === false ? '1px solid #FECACA' : '1px solid #E2E8F0',
-                            borderRadius: '8px',
-                            padding: '10px 12px',
-                            background: t.proceedAdmission === true ? '#F0FDF4' : t.proceedAdmission === false ? '#FEF2F2' : '#FFFFFF',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'flex-start',
-                            gap: '10px',
-                            flexWrap: 'wrap',
-                          }}
-                        >
-                          <div>
-                            <div style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A' }}>
-                              <span style={{ color: '#2563EB', marginRight: '6px' }}>Visit #{vIdx + 1}:</span>
-                              {t.schoolName || t.school?.name || 'Partner School'}
-                              <span
-                                style={{
-                                  marginLeft: '8px',
-                                  fontSize: '10.5px',
-                                  padding: '2px 7px',
-                                  borderRadius: '6px',
-                                  background: t.tourType === 'RESCHEDULED' ? '#F3E8FF' : t.tourType === 'ONLINE_ZOOM' ? '#EFF6FF' : '#FEF3C7',
-                                  color: t.tourType === 'RESCHEDULED' ? '#6B21A8' : t.tourType === 'ONLINE_ZOOM' ? '#1D4ED8' : '#B45309',
-                                }}
-                              >
-                                {t.tourType === 'RESCHEDULED' ? 'Revisit / Reschedule' : t.tourType === 'ONLINE_ZOOM' ? 'Online Zoom' : 'Offline Campus Visit'}
-                              </span>
-                            </div>
-                            <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '3px' }}>
-                              Scheduled: <strong>{fmtDateTime(t.scheduledAt)}</strong>
-                              {t.proceedAdmission === true && (
-                                <span style={{ marginLeft: '8px', color: '#15803D', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                  • <CrmIcon name="check-circle" size={12} color="#15803D" /> Liked School &amp; Proceeded to Admission
-                                </span>
-                              )}
-                              {t.proceedAdmission === false && (
-                                <span style={{ marginLeft: '8px', color: '#DC2626', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                  • <CrmIcon name="x-circle" size={12} color="#DC2626" /> Did Not Like School (Moved to Next School)
-                                </span>
-                              )}
-                            </div>
-                            {t.postTourFeedback && (
-                              <div style={{ fontSize: '11.5px', color: '#475569', fontStyle: 'italic', marginTop: '3px' }}>
-                                Feedback: &quot;{t.postTourFeedback}&quot;
-                              </div>
-                            )}
-                          </div>
-                          <span className={`badge ${t.status === 'COMPLETED' ? 'badge-success' : 'badge-warning'}`}>
-                            {t.status}
+                {/* 2A. CON CALLS — PARENT & SCHOOL DISCUSSIONS (WITH COUNT & DUAL FEEDBACK) */}
+                {(() => {
+                  const conCallTours = chronologicalTours.filter((t: any) => t.tourType === 'CONFERENCE_CALL');
+                  const visitOnlyTours = chronologicalTours.filter((t: any) => t.tourType !== 'CONFERENCE_CALL');
+                  const uniqueConCallSchoolsCount = new Set(
+                    conCallTours
+                      .map((t: any) => t.schoolId || t.school?.id || t.schoolName || t.school?.name)
+                      .filter(Boolean)
+                  ).size;
+
+                  return (
+                    <>
+                      <div style={{ border: '1px solid #99F6E4', borderRadius: '10px', overflow: 'hidden', background: '#FFFFFF' }}>
+                        <div style={{ background: '#F0FDFA', padding: '10px 14px', borderBottom: '1px solid #99F6E4', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                          <strong style={{ fontSize: '12.5px', color: '#0F766E', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <CrmIcon name="phone" size={14} color="#0F766E" />
+                            Con Calls — Parent &amp; School Discussions ({conCallTours.length})
+                          </strong>
+                          <span style={{ fontSize: '11px', fontWeight: 800, color: '#0F766E', background: '#CCFBF1', padding: '3px 9px', borderRadius: '999px' }}>
+                            {uniqueConCallSchoolsCount} {uniqueConCallSchoolsCount === 1 ? 'School' : 'Schools'} Spoken via Con Call
                           </span>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                        {conCallTours.length === 0 ? (
+                          <div style={{ padding: '14px', fontSize: '12px', color: '#64748B' }}>
+                            No Conference Calls (Con Calls) scheduled with any school yet.
+                          </div>
+                        ) : (
+                          <div style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                            {conCallTours.map((t: any, cIdx: number) => {
+                              const parsed = parseConCallPayload(t.postTourFeedback);
+                              const modeKey = (parsed.conCallMode as ConCallMode) || 'NORMAL_CALL';
+                              const modeMeta = CONCALL_MODE_META[modeKey] || CONCALL_MODE_META.NORMAL_CALL;
+                              const outMeta = parsed.outcome ? CONCALL_OUTCOME_META[parsed.outcome] : null;
+                              const durSec = Number(parsed.callDurationSec || 0);
+                              return (
+                                <div
+                                  key={t.id}
+                                  style={{
+                                    border: '1px solid #CBD5E1',
+                                    borderRadius: '8px',
+                                    padding: '10px 12px',
+                                    background: '#F8FAFC',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: '6px',
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '8px' }}>
+                                    <div>
+                                      <div style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A' }}>
+                                        <span style={{ color: '#0F766E', marginRight: '6px' }}>Con Call #{cIdx + 1}:</span>
+                                        {t.schoolName || t.school?.name || 'Partner School'}
+                                        <span
+                                          style={{
+                                            marginLeft: '8px',
+                                            fontSize: '10.5px',
+                                            padding: '2px 7px',
+                                            borderRadius: '6px',
+                                            background: modeMeta.bg,
+                                            color: modeMeta.color,
+                                            fontWeight: 700,
+                                          }}
+                                        >
+                                          {modeMeta.shortLabel}
+                                        </span>
+                                      </div>
+                                      <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '2px' }}>
+                                        Scheduled: <strong>{fmtDateTime(t.scheduledAt)}</strong>
+                                        {durSec > 0 && (
+                                          <span style={{ marginLeft: '8px', color: '#0F766E', fontWeight: 700 }}>
+                                            • Duration: {String(Math.floor(durSec / 60)).padStart(2, '0')}:{String(durSec % 60).padStart(2, '0')}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                    <span className={`badge ${t.status === 'COMPLETED' ? 'badge-success' : 'badge-warning'}`}>
+                                      {t.status}
+                                    </span>
+                                  </div>
+
+                                  {outMeta && (
+                                    <div style={{ fontSize: '11.5px', fontWeight: 700, color: outMeta.color }}>
+                                      Outcome: {outMeta.label}
+                                      {parsed.alternativeSchoolName ? ` • Alternative Suggested: ${parsed.alternativeSchoolName}` : ''}
+                                    </div>
+                                  )}
+
+                                  {parsed.parentFeedback && (
+                                    <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '7px', padding: '7px 10px', fontSize: '11.5px', color: '#1E3A8A' }}>
+                                      <strong>Parent Feedback:</strong> {parsed.parentFeedback}
+                                      {Array.isArray(parsed.parentConcerns) && parsed.parentConcerns.length > 0 && (
+                                        <div style={{ marginTop: '4px', display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                                          {parsed.parentConcerns.map((tag: string) => (
+                                            <span key={tag} style={{ fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', background: '#DBEAFE', color: '#1D4ED8' }}>
+                                              {tag}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {parsed.schoolFeedback && (
+                                    <div style={{ background: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: '7px', padding: '7px 10px', fontSize: '11.5px', color: '#166534' }}>
+                                      <strong>School Feedback:</strong> {parsed.schoolFeedback}
+                                      {Array.isArray(parsed.schoolRemarks) && parsed.schoolRemarks.length > 0 && (
+                                        <div style={{ marginTop: '4px', display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                                          {parsed.schoolRemarks.map((tag: string) => (
+                                            <span key={tag} style={{ fontSize: '10px', fontWeight: 700, padding: '1px 6px', borderRadius: '999px', background: '#DCFCE7', color: '#15803D' }}>
+                                              {tag}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  {!parsed.parentFeedback && !parsed.schoolFeedback && (
+                                    <div style={{ fontSize: '11.5px', color: '#64748B', fontStyle: 'italic' }}>
+                                      Con Call scheduled — Parent &amp; School feedback will appear here once submitted.
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 3. SCHOOL VISITS & SELECTION JOURNEY (VISIT #1 -> #2 -> #3...) */}
+                      <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden' }}>
+                        <div style={{ background: '#F8FAFC', padding: '10px 14px', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <strong style={{ fontSize: '12.5px', color: '#0F172A' }}>
+                            2. School Visit &amp; Selection Journey ({visitOnlyTours.length} Visit{visitOnlyTours.length === 1 ? '' : 's'})
+                          </strong>
+                          <span style={{ fontSize: '11px', color: '#64748B' }}>Online Zoom • Offline Campus • Liked / Not Liked History</span>
+                        </div>
+                        {visitOnlyTours.length === 0 ? (
+                          <div style={{ padding: '14px', fontSize: '12px', color: '#64748B' }}>No school visits or online zoom tours scheduled yet.</div>
+                        ) : (
+                          <div style={{ padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                            {visitOnlyTours.map((t: any, vIdx: number) => (
+                              <div
+                                key={t.id}
+                                style={{
+                                  border: t.proceedAdmission === true ? '1.5px solid #86EFAC' : t.proceedAdmission === false ? '1px solid #FECACA' : '1px solid #E2E8F0',
+                                  borderRadius: '8px',
+                                  padding: '10px 12px',
+                                  background: t.proceedAdmission === true ? '#F0FDF4' : t.proceedAdmission === false ? '#FEF2F2' : '#FFFFFF',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'flex-start',
+                                  gap: '10px',
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                <div>
+                                  <div style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A' }}>
+                                    <span style={{ color: '#2563EB', marginRight: '6px' }}>Visit #{vIdx + 1}:</span>
+                                    {t.schoolName || t.school?.name || 'Partner School'}
+                                    <span
+                                      style={{
+                                        marginLeft: '8px',
+                                        fontSize: '10.5px',
+                                        padding: '2px 7px',
+                                        borderRadius: '6px',
+                                        background: t.tourType === 'RESCHEDULED' ? '#F3E8FF' : t.tourType === 'ONLINE_ZOOM' ? '#EFF6FF' : '#FEF3C7',
+                                        color: t.tourType === 'RESCHEDULED' ? '#6B21A8' : t.tourType === 'ONLINE_ZOOM' ? '#1D4ED8' : '#B45309',
+                                      }}
+                                    >
+                                      {t.tourType === 'RESCHEDULED' ? 'Revisit / Reschedule' : t.tourType === 'ONLINE_ZOOM' ? 'Online Zoom' : 'Offline Campus Visit'}
+                                    </span>
+                                  </div>
+                                  <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '3px' }}>
+                                    Scheduled: <strong>{fmtDateTime(t.scheduledAt)}</strong>
+                                    {t.proceedAdmission === true && (
+                                      <span style={{ marginLeft: '8px', color: '#15803D', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                        • <CrmIcon name="check-circle" size={12} color="#15803D" /> Liked School &amp; Proceeded to Admission
+                                      </span>
+                                    )}
+                                    {t.proceedAdmission === false && (
+                                      <span style={{ marginLeft: '8px', color: '#DC2626', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                        • <CrmIcon name="x-circle" size={12} color="#DC2626" /> Did Not Like School (Moved to Next School)
+                                      </span>
+                                    )}
+                                  </div>
+                                  {t.postTourFeedback && (
+                                    <div style={{ fontSize: '11.5px', color: '#475569', fontStyle: 'italic', marginTop: '3px' }}>
+                                      Feedback: &quot;{t.postTourFeedback}&quot;
+                                    </div>
+                                  )}
+                                </div>
+                                <span className={`badge ${t.status === 'COMPLETED' ? 'badge-success' : 'badge-warning'}`}>
+                                  {t.status}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
 
                 {/* 3. ADMISSION CONFIRMATION & APPLICATIONS */}
                 <div style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden' }}>
