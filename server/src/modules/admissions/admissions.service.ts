@@ -2025,7 +2025,70 @@ export class AdmissionsService {
       });
     } catch {}
 
+    // Send instant WhatsApp confirmation to BOTH Parent & School (when CRM WhatsApp Bot is connected)
+    await this.sendInstantScheduleConfirmation(tour, typeLabel, scheduledAt, actor);
+
     return tour;
+  }
+
+  private async sendInstantScheduleConfirmation(
+    tour: any,
+    modeLabel: string,
+    scheduledAt: Date,
+    actor: any,
+    isReschedule = false,
+  ) {
+    if (!this.whatsappBot) return;
+    try {
+      const parentDisplay = tour.lead?.fatherName || tour.lead?.parentName || 'Parent';
+      const studentDisplay = tour.lead?.studentName || 'Student';
+      const schoolName = tour.schoolName || tour.school?.name || 'Partner School';
+      const gradeLabel = String(tour.lead?.applyingForGrade || tour.lead?.classGrade || 'School Admission').trim();
+      const parentPhone = String(tour.lead?.parentPhone || tour.lead?.whatsappNumber || '')
+        .replace(/\D/g, '')
+        .slice(-10);
+      const schoolPhone = String(
+        tour.school?.phone ||
+          (tour.school?.details as any)?.phone ||
+          (tour.school?.details as any)?.contact ||
+          '',
+      )
+        .replace(/\D/g, '')
+        .slice(-10);
+      const timeLabel = scheduledAt.toLocaleTimeString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      });
+      const dateLabel = scheduledAt.toLocaleDateString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      });
+      const heading = isReschedule ? `${modeLabel} Rescheduled` : `${modeLabel} Confirmed`;
+
+      if (parentPhone.length === 10) {
+        const parentMsg =
+          `Hello ${parentDisplay},\n\n` +
+          `*${heading}:* Your *${modeLabel}* with *${schoolName}* for *${studentDisplay}* is scheduled for *${dateLabel}* at *${timeLabel}*.\n\n` +
+          `You will also receive automatic reminders *1 hour*, *5 minutes*, and *2 minutes* before the scheduled time.`;
+        await this.whatsappBot
+          .sendCounsellorMessage(actor?.id || 'system', parentPhone, parentMsg, tour.leadId)
+          .catch(() => null);
+      }
+
+      if (schoolPhone.length === 10) {
+        const schoolMsg =
+          `Hello *${schoolName} Admissions Team*,\n\n` +
+          `*${heading}:* BoardingEdu *${modeLabel}* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, Class: *${gradeLabel}*) is scheduled for *${dateLabel}* at *${timeLabel}*.\n\n` +
+          `Automatic reminders will be sent *1 hour*, *5 minutes*, and *2 minutes* before the scheduled time.`;
+        await this.whatsappBot
+          .sendCounsellorMessage(actor?.id || 'system', schoolPhone, schoolMsg, tour.leadId)
+          .catch(() => null);
+      }
+    } catch {}
   }
 
   /**
@@ -2584,6 +2647,13 @@ export class AdmissionsService {
       })
       .catch(() => null);
 
+    if (!isFeedbackUpdate && nextVisit.scheduledAt) {
+      const vDate = new Date(nextVisit.scheduledAt);
+      if (!Number.isNaN(vDate.getTime())) {
+        await this.sendInstantScheduleConfirmation(updated, modeLabel, vDate, actor, Boolean(prevVisit.scheduledAt));
+      }
+    }
+
     return { success: true, tour: updated, visit: nextVisit };
   }
 
@@ -2615,6 +2685,7 @@ export class AdmissionsService {
       where: { id: tourId },
       data: {
         scheduledAt: nextDate,
+        status: 'SCHEDULED',
         reminder10mSent: false,
         managerAlert5mSent: false,
         postTourFeedback: nextFeedback,
@@ -2623,6 +2694,15 @@ export class AdmissionsService {
     });
 
     const schoolName = tour.schoolName || tour.school?.name || 'School';
+    const modeLabel =
+      tour.tourType === 'CONFERENCE_CALL'
+        ? 'Conference Call (Con Call)'
+        : tour.tourType === 'ONLINE_ZOOM'
+        ? 'Online School Visit (Zoom / Google Meet)'
+        : tour.tourType === 'RESCHEDULED'
+        ? 'Rescheduled School Visit / Meeting'
+        : 'Offline Campus Visit';
+    await this.sendInstantScheduleConfirmation(updated, modeLabel, nextDate, actor, true);
     await this.prisma.leadRemark
       .create({
         data: {
