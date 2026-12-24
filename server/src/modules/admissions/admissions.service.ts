@@ -2025,8 +2025,15 @@ export class AdmissionsService {
       });
     } catch {}
 
-    // Send instant WhatsApp confirmation to BOTH Parent & School (when CRM WhatsApp Bot is connected)
-    await this.sendInstantScheduleConfirmation(tour, typeLabel, scheduledAt, actor);
+    // Send instant WhatsApp confirmation to BOTH Parent & School simultaneously (when CRM WhatsApp Bot is connected)
+    const cleanConfirmLabel = isConCall
+      ? 'Conference Call'
+      : tourType === 'ONLINE_ZOOM'
+      ? 'Online School Visit (Zoom)'
+      : tourType === 'RESCHEDULED'
+      ? 'Rescheduled School Visit'
+      : 'Offline Campus Visit';
+    await this.sendInstantScheduleConfirmation(tour, cleanConfirmLabel, scheduledAt, actor);
 
     return tour;
   }
@@ -2047,14 +2054,22 @@ export class AdmissionsService {
       const parentPhone = String(tour.lead?.parentPhone || tour.lead?.whatsappNumber || '')
         .replace(/\D/g, '')
         .slice(-10);
+
+      let schoolObj = tour.school;
+      if (!schoolObj && schoolName && schoolName !== 'Partner School') {
+        schoolObj = await this.prisma.school
+          .findFirst({ where: { name: { equals: schoolName, mode: 'insensitive' } } })
+          .catch(() => null);
+      }
       const schoolPhone = String(
-        tour.school?.phone ||
-          (tour.school?.details as any)?.phone ||
-          (tour.school?.details as any)?.contact ||
+        schoolObj?.phone ||
+          (schoolObj?.details as any)?.phone ||
+          (schoolObj?.details as any)?.contact ||
           '',
       )
         .replace(/\D/g, '')
         .slice(-10);
+
       const timeLabel = scheduledAt.toLocaleTimeString('en-IN', {
         timeZone: 'Asia/Kolkata',
         hour: '2-digit',
@@ -2069,24 +2084,34 @@ export class AdmissionsService {
       });
       const heading = isReschedule ? `${modeLabel} Rescheduled` : `${modeLabel} Confirmed`;
 
+      const tasks: Promise<any>[] = [];
+
       if (parentPhone.length === 10) {
         const parentMsg =
           `Hello ${parentDisplay},\n\n` +
           `*${heading}:* Your *${modeLabel}* with *${schoolName}* for *${studentDisplay}* is scheduled for *${dateLabel}* at *${timeLabel}*.\n\n` +
-          `You will also receive automatic reminders *1 hour*, *5 minutes*, and *2 minutes* before the scheduled time.`;
-        await this.whatsappBot
-          .sendCounsellorMessage(actor?.id || 'system', parentPhone, parentMsg, tour.leadId)
-          .catch(() => null);
+          `Please stay available on time. Thank you!`;
+        tasks.push(
+          this.whatsappBot
+            .sendCounsellorMessage(actor?.id || 'system', parentPhone, parentMsg, tour.leadId)
+            .catch(() => null),
+        );
       }
 
       if (schoolPhone.length === 10) {
         const schoolMsg =
           `Hello *${schoolName} Admissions Team*,\n\n` +
           `*${heading}:* BoardingEdu *${modeLabel}* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, Class: *${gradeLabel}*) is scheduled for *${dateLabel}* at *${timeLabel}*.\n\n` +
-          `Automatic reminders will be sent *1 hour*, *5 minutes*, and *2 minutes* before the scheduled time.`;
-        await this.whatsappBot
-          .sendCounsellorMessage(actor?.id || 'system', schoolPhone, schoolMsg, tour.leadId)
-          .catch(() => null);
+          `Please stay available on time. Thank you!`;
+        tasks.push(
+          this.whatsappBot
+            .sendCounsellorMessage(actor?.id || 'system', schoolPhone, schoolMsg, tour.leadId)
+            .catch(() => null),
+        );
+      }
+
+      if (tasks.length > 0) {
+        await Promise.allSettled(tasks);
       }
     } catch {}
   }

@@ -3106,31 +3106,50 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       tag: string,
     ): Promise<boolean> => {
       if (!this.sock || !this.isConnected) return false;
+      let resolvedSchoolPhone = schoolPhoneClean;
+      if (resolvedSchoolPhone.length !== 10 && schoolName && schoolName !== 'Partner School') {
+        const sc = await this.prisma.school
+          .findFirst({ where: { name: { equals: schoolName, mode: 'insensitive' } } })
+          .catch(() => null);
+        resolvedSchoolPhone = String(sc?.phone || (sc?.details as any)?.phone || (sc?.details as any)?.contact || '')
+          .replace(/\D/g, '')
+          .slice(-10);
+      }
       let sentAny = false;
+      const tasks: Promise<void>[] = [];
       if (parentPhoneClean.length === 10) {
-        try {
-          const pJid = `91${parentPhoneClean}@s.whatsapp.net`;
-          const sent = await this.sock.sendMessage(pJid, { text: parentMsg });
-          if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
-          await this.recordWhatsappChatLog(lead, parentPhoneClean, 'outbound', parentMsg);
-          sentAny = true;
-          this.logger.log(`Sent ${tag} WhatsApp reminder to Parent +91${parentPhoneClean}`);
-        } catch (err: any) {
-          this.logger.warn(`Failed ${tag} reminder to Parent: ${err.message}`);
-        }
+        tasks.push(
+          (async () => {
+            try {
+              const pJid = `91${parentPhoneClean}@s.whatsapp.net`;
+              const sent = await this.sock!.sendMessage(pJid, { text: parentMsg });
+              if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
+              await this.recordWhatsappChatLog(lead, parentPhoneClean, 'outbound', parentMsg);
+              sentAny = true;
+              this.logger.log(`Sent ${tag} WhatsApp reminder to Parent +91${parentPhoneClean}`);
+            } catch (err: any) {
+              this.logger.warn(`Failed ${tag} reminder to Parent: ${err.message}`);
+            }
+          })(),
+        );
       }
-      if (schoolPhoneClean.length === 10) {
-        try {
-          const sJid = `91${schoolPhoneClean}@s.whatsapp.net`;
-          const sent = await this.sock.sendMessage(sJid, { text: schoolMsg });
-          if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
-          await this.recordWhatsappChatLog(lead, schoolPhoneClean, 'outbound', schoolMsg);
-          sentAny = true;
-          this.logger.log(`Sent ${tag} WhatsApp reminder to School ${schoolName} (+91${schoolPhoneClean})`);
-        } catch (err: any) {
-          this.logger.warn(`Failed ${tag} reminder to School: ${err.message}`);
-        }
+      if (resolvedSchoolPhone.length === 10) {
+        tasks.push(
+          (async () => {
+            try {
+              const sJid = `91${resolvedSchoolPhone}@s.whatsapp.net`;
+              const sent = await this.sock!.sendMessage(sJid, { text: schoolMsg });
+              if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
+              await this.recordWhatsappChatLog(lead, resolvedSchoolPhone, 'outbound', schoolMsg);
+              sentAny = true;
+              this.logger.log(`Sent ${tag} WhatsApp reminder to School ${schoolName} (+91${resolvedSchoolPhone})`);
+            } catch (err: any) {
+              this.logger.warn(`Failed ${tag} reminder to School: ${err.message}`);
+            }
+          })(),
+        );
       }
+      if (tasks.length > 0) await Promise.allSettled(tasks);
       return sentAny;
     };
 
