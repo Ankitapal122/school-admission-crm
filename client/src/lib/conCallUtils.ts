@@ -8,6 +8,29 @@ export type ConCallOutcome =
   | 'NOT_INTERESTED'
   | 'CALL_INCOMPLETE';
 
+export type InlineVisitMode = 'ONLINE_ZOOM' | 'OFFLINE_CAMPUS';
+export type InlineVisitStatus = 'SCHEDULED' | 'COMPLETED' | 'NO_SHOW' | 'RESCHEDULED';
+export type InlineVisitParentRating = 'LIKED' | 'AVERAGE' | 'NOT_INTERESTED';
+export type InlineVisitSchoolResponse = 'SELECTED' | 'SEAT_AVAILABLE' | 'REJECTED' | 'WAITING';
+export type InlineVisitFinalDecision =
+  | 'ADMISSION_CONFIRMED'
+  | 'NEED_SECOND_VISIT'
+  | 'TRY_ANOTHER_SCHOOL';
+
+export interface InlineVisitData {
+  mode?: InlineVisitMode;
+  scheduledAt?: string;
+  status?: InlineVisitStatus;
+  parentRating?: InlineVisitParentRating;
+  parentNote?: string;
+  schoolResponse?: InlineVisitSchoolResponse;
+  schoolNote?: string;
+  finalDecision?: InlineVisitFinalDecision;
+  alternativeSchoolId?: string;
+  alternativeSchoolName?: string;
+  updatedAt?: string;
+}
+
 export interface ConCallFeedbackData {
   conCallMode?: ConCallMode;
   parentFeedback?: string;
@@ -20,6 +43,7 @@ export interface ConCallFeedbackData {
   callDurationSec?: number;
   notes?: string;
   completedAt?: string;
+  visit?: InlineVisitData;
 }
 
 export const PARENT_CONCERN_TAGS = [

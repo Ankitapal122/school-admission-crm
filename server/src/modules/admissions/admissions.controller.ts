@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -207,6 +208,22 @@ export class AdmissionsController {
     @Req() req: any,
   ) {
     return this.admissionsService.sendManualTourAddress(tourId, body, req.user);
+  }
+
+  @Patch('tours/:id/inline-visit')
+  @Roles('super_admin', 'manager', 'jr_counsellor', 'SUPER_ADMIN', 'SENIOR_MANAGER', 'COUNSELLOR')
+  saveInlineVisit(
+    @Param('id') tourId: string,
+    @Body() body: any,
+    @Req() req: any,
+  ) {
+    return this.admissionsService.saveInlineVisit(tourId, body, req.user);
+  }
+
+  @Delete('tours/:id')
+  @Roles('super_admin', 'SUPER_ADMIN')
+  deleteTour(@Param('id') tourId: string, @Req() req: any) {
+    return this.admissionsService.deleteTour(tourId, req.user);
   }
 
   // ==========================================

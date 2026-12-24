@@ -7581,6 +7581,33 @@ function LeadDetailModal({
                                       Con Call scheduled — Parent &amp; School feedback will appear here once submitted.
                                     </div>
                                   )}
+
+                                  {parsed.visit && (parsed.visit.scheduledAt || parsed.visit.parentRating || parsed.visit.schoolResponse) && (
+                                    <div style={{ background: '#FFFFFF', border: '1px solid #CBD5E1', borderRadius: '7px', padding: '7px 10px', fontSize: '11.5px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                      <div style={{ fontWeight: 800, color: '#0F766E' }}>
+                                        Next Visit: {parsed.visit.mode === 'OFFLINE_CAMPUS' ? 'Offline Campus Visit' : 'Online Visit (Zoom)'} • Status: {parsed.visit.status || 'SCHEDULED'}
+                                        {parsed.visit.scheduledAt ? ` • ${fmtDateTime(parsed.visit.scheduledAt)}` : ''}
+                                      </div>
+                                      {parsed.visit.parentRating && (
+                                        <div style={{ color: '#1E3A8A' }}>
+                                          <strong>Visit Parent Response:</strong> {String(parsed.visit.parentRating).replace(/_/g, ' ')}
+                                          {parsed.visit.parentNote ? ` — ${parsed.visit.parentNote}` : ''}
+                                        </div>
+                                      )}
+                                      {parsed.visit.schoolResponse && (
+                                        <div style={{ color: '#166534' }}>
+                                          <strong>Visit School Response:</strong> {String(parsed.visit.schoolResponse).replace(/_/g, ' ')}
+                                          {parsed.visit.schoolNote ? ` — ${parsed.visit.schoolNote}` : ''}
+                                        </div>
+                                      )}
+                                      {parsed.visit.finalDecision && (
+                                        <div style={{ fontWeight: 700, color: '#1D4ED8' }}>
+                                          Final Decision: {String(parsed.visit.finalDecision).replace(/_/g, ' ')}
+                                          {parsed.visit.alternativeSchoolName ? ` (${parsed.visit.alternativeSchoolName})` : ''}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               );
                             })}

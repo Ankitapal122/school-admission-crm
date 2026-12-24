@@ -316,6 +316,7 @@ export class SchoolsService {
         parentFeedback: ccMeta?.parentFeedback || '',
         schoolFeedback: ccMeta?.schoolFeedback || '',
         outcome: ccMeta?.outcome || null,
+        inlineVisit: ccMeta?.visit || null,
         isToday: ts >= startOfTodayMs || new Date(t.createdAt).getTime() >= startOfTodayMs,
       };
     });

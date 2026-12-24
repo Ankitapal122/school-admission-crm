@@ -1,6 +1,8 @@
 ﻿import React, { useState, useEffect } from 'react';
 import CrmIcon from '../../components/CrmIcon';
 import { apiCall } from '../../lib/api';
+import { useAuthStore } from '../../stores/authStore';
+import { hasRole } from '../../lib/roles';
 import { PostTourDecisionModal } from './PostTourDecisionModal';
 import {
   ConCallMode,
@@ -11,6 +13,11 @@ import {
   SCHOOL_REMARK_TAGS,
   parseConCallPayload,
   cleanIndianPhone,
+  type InlineVisitMode,
+  type InlineVisitStatus,
+  type InlineVisitParentRating,
+  type InlineVisitSchoolResponse,
+  type InlineVisitFinalDecision,
 } from '../../lib/conCallUtils';
 
 interface TourItem {
@@ -58,9 +65,32 @@ export function VirtualTourManager({
   onRefresh: () => void;
   onShowToast: (m: string, t?: 'success' | 'danger' | 'warning') => void;
 }) {
+  const { user } = useAuthStore();
+  const isSuperAdmin = hasRole(user?.role, 'SUPER_ADMIN');
   const [tours, setTours] = useState<TourItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [deletingTourId, setDeletingTourId] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<'ALL' | 'CONFERENCE_CALL' | 'ONLINE_ZOOM' | 'VISIT_PHYSICAL' | 'RESCHEDULED'>('ALL');
+
+  const handleDeleteTour = async (tour: TourItem) => {
+    if (!isSuperAdmin) return;
+    const label = tour.tourType === 'CONFERENCE_CALL' ? 'Con Call' : 'Visit / Tour';
+    const student = tour.lead?.studentName || 'Student';
+    if (!window.confirm(`Delete this ${label} for ${student} (${tour.schoolName || tour.school?.name || 'School'})?`)) {
+      return;
+    }
+    setDeletingTourId(tour.id);
+    try {
+      await apiCall(`/applications/tours/${tour.id}`, 'DELETE');
+      onShowToast(`${label} for ${student} deleted successfully!`, 'success');
+      fetchTours();
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to delete entry.', 'danger');
+    } finally {
+      setDeletingTourId(null);
+    }
+  };
 
   // Schedule modal
   const [showScheduleModal, setShowScheduleModal] = useState(false);
@@ -110,6 +140,108 @@ export function VirtualTourManager({
   const [ccAltSchoolSearch, setCcAltSchoolSearch] = useState('');
   const [ccAltDropdownOpen, setCcAltDropdownOpen] = useState(false);
   const [savingConCallFeedback, setSavingConCallFeedback] = useState(false);
+
+  // Inline Visit Mode & Date inside the same Con Call Card (NO duplicate boxes!)
+  const [inlineVisitModeMap, setInlineVisitModeMap] = useState<Record<string, InlineVisitMode>>({});
+  const [inlineVisitDateMap, setInlineVisitDateMap] = useState<Record<string, string>>({});
+  const [savingInlineVisitId, setSavingInlineVisitId] = useState<string | null>(null);
+
+  // Fill Visit Feedback & Response Modal (Visit Status + Parent Response + School Response + Final Decision -> Fees)
+  const [visitFeedbackTour, setVisitFeedbackTour] = useState<TourItem | null>(null);
+  const [vfStatus, setVfStatus] = useState<InlineVisitStatus>('COMPLETED');
+  const [vfParentRating, setVfParentRating] = useState<InlineVisitParentRating>('LIKED');
+  const [vfParentNote, setVfParentNote] = useState('');
+  const [vfSchoolResponse, setVfSchoolResponse] = useState<InlineVisitSchoolResponse>('SEAT_AVAILABLE');
+  const [vfSchoolNote, setVfSchoolNote] = useState('');
+  const [vfFinalDecision, setVfFinalDecision] = useState<InlineVisitFinalDecision>('ADMISSION_CONFIRMED');
+  const [vfAltSchoolId, setVfAltSchoolId] = useState('');
+  const [vfAltSchoolSearch, setVfAltSchoolSearch] = useState('');
+  const [vfAltDropdownOpen, setVfAltDropdownOpen] = useState(false);
+  const [savingVisitFeedback, setSavingVisitFeedback] = useState(false);
+
+  const handleSaveInlineVisitSchedule = async (tour: TourItem, mode: InlineVisitMode, dtStr: string) => {
+    if (!dtStr) {
+      onShowToast('Please choose Date & Time for the visit.', 'warning');
+      return;
+    }
+    setSavingInlineVisitId(tour.id);
+    try {
+      await apiCall(`/applications/tours/${tour.id}/inline-visit`, 'PATCH', {
+        mode,
+        scheduledAt: new Date(dtStr).toISOString(),
+        status: 'SCHEDULED',
+      });
+      onShowToast(
+        `${mode === 'OFFLINE_CAMPUS' ? 'Offline Campus Visit' : 'Online Visit (Zoom)'} saved inside this card & synced to Student + School Dossiers!`,
+        'success',
+      );
+      fetchTours();
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to save visit schedule.', 'danger');
+    } finally {
+      setSavingInlineVisitId(null);
+    }
+  };
+
+  const handleOpenVisitFeedbackModal = (tour: TourItem) => {
+    const parsed = parseConCallPayload(tour.postTourFeedback);
+    const v = parsed.visit || {};
+    setVisitFeedbackTour(tour);
+    setVfStatus((v.status && v.status !== 'SCHEDULED' ? v.status : 'COMPLETED') as InlineVisitStatus);
+    setVfParentRating(v.parentRating || 'LIKED');
+    setVfParentNote(v.parentNote || '');
+    setVfSchoolResponse(v.schoolResponse || 'SEAT_AVAILABLE');
+    setVfSchoolNote(v.schoolNote || '');
+    setVfFinalDecision(v.finalDecision || 'ADMISSION_CONFIRMED');
+    setVfAltSchoolId(v.alternativeSchoolId || '');
+    setVfAltSchoolSearch(v.alternativeSchoolName || '');
+    setVfAltDropdownOpen(false);
+  };
+
+  const handleSubmitVisitFeedback = async (e: React.FormEvent, openFeesAfter = false) => {
+    e.preventDefault();
+    if (!visitFeedbackTour) return;
+    const altSc = vfFinalDecision === 'TRY_ANOTHER_SCHOOL' ? schools.find((s) => s.id === vfAltSchoolId) : null;
+    if (vfFinalDecision === 'TRY_ANOTHER_SCHOOL' && !altSc) {
+      onShowToast('Please select an alternative school to suggest.', 'warning');
+      return;
+    }
+    const parsed = parseConCallPayload(visitFeedbackTour.postTourFeedback);
+    const mode = inlineVisitModeMap[visitFeedbackTour.id] || parsed.visit?.mode || 'ONLINE_ZOOM';
+    setSavingVisitFeedback(true);
+    try {
+      await apiCall(`/applications/tours/${visitFeedbackTour.id}/inline-visit`, 'PATCH', {
+        mode,
+        status: vfStatus,
+        parentRating: vfParentRating,
+        parentNote: vfParentNote.trim(),
+        schoolResponse: vfSchoolResponse,
+        schoolNote: vfSchoolNote.trim(),
+        finalDecision: vfFinalDecision,
+        alternativeSchoolId: altSc?.id || '',
+        alternativeSchoolName: altSc?.name || '',
+      });
+      if (altSc && visitFeedbackTour.leadId) {
+        await apiCall(`/leads/${visitFeedbackTour.leadId}/shortlist`, 'POST', {
+          school_id: altSc.id,
+          priority_rank: 1,
+        }).catch(() => {});
+      }
+      const targetTour = visitFeedbackTour;
+      setVisitFeedbackTour(null);
+      onShowToast('Visit Feedback & Response saved to Student & School Dossiers!', 'success');
+      fetchTours();
+      onRefresh();
+      if (openFeesAfter || vfFinalDecision === 'ADMISSION_CONFIRMED') {
+        setCompletingTour(targetTour);
+      }
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to save visit feedback.', 'danger');
+    } finally {
+      setSavingVisitFeedback(false);
+    }
+  };
 
   // Active Con Call Session Tracker (Live Timer + 1-Min Minimum Unlock — Feedback opens ONLY after clicking End Call!)
   const [activeConCall, setActiveConCall] = useState<{
@@ -332,16 +464,6 @@ export function VirtualTourManager({
     if (!requiresConCallLead) return leads;
     return leads.filter((l) => conCallLeadIds.has(l.id));
   }, [leads, requiresConCallLead, conCallLeadIds]);
-
-  const handleOpenVisitFromConCall = (tour: TourItem, targetType: 'ONLINE_ZOOM' | 'VISIT_PHYSICAL') => {
-    setNewLeadId(tour.leadId);
-    setNewSchoolId(tour.schoolId || '');
-    setNewTourType(targetType);
-    setShowConCallView(false);
-    setNewZoomUrl('');
-    setNewScheduledAt(new Date(Date.now() + 86400000).toISOString().slice(0, 16));
-    setShowScheduleModal(true);
-  };
 
   const handleScheduleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1108,16 +1230,47 @@ export function VirtualTourManager({
 
                 {/* Student & School Info */}
                 <div>
-                  <h4
-                    style={{
-                      margin: '0 0 2px 0',
-                      fontSize: '15px',
-                      fontWeight: 800,
-                      color: '#0F172A',
-                    }}
-                  >
-                    {tour.lead?.studentName || 'Student'}
-                  </h4>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
+                    <h4
+                      style={{
+                        margin: 0,
+                        fontSize: '15px',
+                        fontWeight: 800,
+                        color: '#0F172A',
+                        minWidth: 0,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {tour.lead?.studentName || 'Student'}
+                    </h4>
+                    {isSuperAdmin && (
+                      <button
+                        type="button"
+                        disabled={deletingTourId === tour.id}
+                        onClick={() => handleDeleteTour(tour)}
+                        title="Admin Only: Delete this entry"
+                        style={{
+                          flexShrink: 0,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          border: '1px solid #FECACA',
+                          background: '#FEF2F2',
+                          color: '#DC2626',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          cursor: deletingTourId === tour.id ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        <CrmIcon name="trash" size={12} color="#DC2626" />
+                        {deletingTourId === tour.id ? '...' : 'Delete'}
+                      </button>
+                    )}
+                  </div>
                   <div style={{ fontSize: '12px', color: '#475569' }}>
                     Parent: <strong>{tour.lead?.parentName || 'Parent'}</strong> ({tour.lead?.parentPhone || 'Phone N/A'})
                   </div>
@@ -1193,13 +1346,13 @@ export function VirtualTourManager({
                       style={{
                         marginTop: '6px',
                         paddingTop: '6px',
-                        borderTop: '1px dashed #FCD34D',
-                        color: '#B45309',
-                        fontWeight: 700,
+                        borderTop: '1px dashed #CBD5E1',
+                        color: '#475569',
+                        fontWeight: 600,
                         fontSize: '11.5px',
                       }}
                     >
-                      <CrmIcon name="alert" size={13} color="#B45309" /> Google Meet / Zoom link pending — please share manually
+                      Manager shares meeting link manually with Parent &amp; School. Fill feedback below after the online visit.
                     </div>
                   ) : null}
                 </div>
@@ -1433,90 +1586,208 @@ export function VirtualTourManager({
 
                 {/* Action buttons */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: 'auto', paddingTop: '4px' }}>
-                  {isConCall && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-success"
-                        style={{
-                          flex: '1 1 100%',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                          background: isCompleted ? '#0F766E' : '#16A34A',
-                          borderColor: isCompleted ? '#0F766E' : '#16A34A',
-                        }}
-                        onClick={() => handleOpenConCallFeedback(tour)}
-                      >
-                        <CrmIcon name="check-circle" size={14} color="#FFFFFF" />
-                        {isCompleted ? 'Update Con Call Feedback' : 'Record Parent & School Feedback'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline"
-                        style={{
-                          flex: 1,
-                          minWidth: '125px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '5px',
-                          borderColor: '#93C5FD',
-                          color: '#1D4ED8',
-                          fontWeight: 700,
-                        }}
-                        onClick={() => handleOpenVisitFromConCall(tour, 'ONLINE_ZOOM')}
-                      >
-                        <CrmIcon name="video" size={13} color="#1D4ED8" /> Online Visit
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline"
-                        style={{
-                          flex: 1,
-                          minWidth: '125px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '5px',
-                          borderColor: '#FCD34D',
-                          color: '#B45309',
-                          fontWeight: 700,
-                        }}
-                        onClick={() => handleOpenVisitFromConCall(tour, 'VISIT_PHYSICAL')}
-                      >
-                        <CrmIcon name="building" size={13} color="#B45309" /> Offline Visit
-                      </button>
-                    </>
-                  )}
+                  {isConCall && (() => {
+                    const savedVisit = ccData?.visit;
+                    const activeMode: InlineVisitMode =
+                      inlineVisitModeMap[tour.id] || savedVisit?.mode || 'ONLINE_ZOOM';
+                    const defaultDt = savedVisit?.scheduledAt
+                      ? new Date(savedVisit.scheduledAt).toISOString().slice(0, 16)
+                      : new Date(Date.now() + 86400000).toISOString().slice(0, 16);
+                    const activeDt = inlineVisitDateMap[tour.id] ?? defaultDt;
+                    const vStatusLabel =
+                      savedVisit?.status === 'COMPLETED'
+                        ? 'Completed'
+                        : savedVisit?.status === 'NO_SHOW'
+                        ? 'Parent No-Show'
+                        : savedVisit?.status === 'RESCHEDULED'
+                        ? 'Rescheduled'
+                        : savedVisit?.scheduledAt
+                        ? 'Scheduled'
+                        : 'Not Scheduled';
 
-                  {!isConCall && isZoom && !isCompleted && (
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-primary"
-                      style={{
-                        flex: 1,
-                        minWidth: '140px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                        background: tour.zoomMeetingUrl ? '#2563EB' : '#D97706',
-                        borderColor: tour.zoomMeetingUrl ? '#2563EB' : '#D97706',
-                      }}
-                      onClick={() => {
-                        setLinkModalTour(tour);
-                        setManualMeetLink(tour.zoomMeetingUrl || '');
-                        setManualLinkTime(
-                          tour.scheduledAt ? new Date(tour.scheduledAt).toISOString().slice(0, 16) : ''
-                        );
-                      }}
-                    >
-                      <CrmIcon name="video" size={14} />{' '}
-                      {tour.zoomMeetingUrl ? 'Update / Resend Link' : 'Send Meet / Zoom Link'}
-                    </button>
-                  )}
+                    return (
+                      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-primary"
+                          style={{
+                            width: '100%',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '6px',
+                            background: isCompleted ? '#1E40AF' : '#16A34A',
+                            borderColor: isCompleted ? '#1E40AF' : '#16A34A',
+                            fontWeight: 700,
+                          }}
+                          onClick={() => handleOpenConCallFeedback(tour)}
+                        >
+                          <CrmIcon name="check-circle" size={14} color="#FFFFFF" />
+                          {isCompleted ? 'Update Con Call Feedback' : 'Record Parent & School Feedback'}
+                        </button>
+
+                        {/* INLINE NEXT VISIT BLOCK (Matches Image 5 — No Separate Duplicate Cards!) */}
+                        <div
+                          style={{
+                            background: '#F8FAFC',
+                            border: '1px solid #E2E8F0',
+                            borderRadius: '10px',
+                            padding: '10px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '8px',
+                          }}
+                        >
+                          <div style={{ fontSize: '10.5px', fontWeight: 800, color: '#475569', letterSpacing: '0.03em' }}>
+                            CHOOSE NEXT VISIT MODE:
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '6px' }}>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setInlineVisitModeMap((prev) => ({ ...prev, [tour.id]: 'ONLINE_ZOOM' }))
+                              }
+                              style={{
+                                padding: '6px 8px',
+                                borderRadius: '7px',
+                                fontSize: '11.5px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '5px',
+                                background: activeMode === 'ONLINE_ZOOM' ? '#2563EB' : '#FFFFFF',
+                                color: activeMode === 'ONLINE_ZOOM' ? '#FFFFFF' : '#334155',
+                                border: activeMode === 'ONLINE_ZOOM' ? '1px solid #2563EB' : '1px solid #CBD5E1',
+                              }}
+                            >
+                              <CrmIcon name="video" size={12} color={activeMode === 'ONLINE_ZOOM' ? '#FFFFFF' : '#475569'} />
+                              Online Visit (Zoom)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setInlineVisitModeMap((prev) => ({ ...prev, [tour.id]: 'OFFLINE_CAMPUS' }))
+                              }
+                              style={{
+                                padding: '6px 8px',
+                                borderRadius: '7px',
+                                fontSize: '11.5px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '5px',
+                                background: activeMode === 'OFFLINE_CAMPUS' ? '#2563EB' : '#FFFFFF',
+                                color: activeMode === 'OFFLINE_CAMPUS' ? '#FFFFFF' : '#334155',
+                                border: activeMode === 'OFFLINE_CAMPUS' ? '1px solid #2563EB' : '1px solid #CBD5E1',
+                              }}
+                            >
+                              <CrmIcon name="building" size={12} color={activeMode === 'OFFLINE_CAMPUS' ? '#FFFFFF' : '#475569'} />
+                              Offline Campus Visit
+                            </button>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <input
+                              type="datetime-local"
+                              className="form-control form-control-sm"
+                              style={{ flex: '1 1 150px', fontSize: '11.5px', padding: '5px 8px' }}
+                              value={activeDt}
+                              onChange={(e) =>
+                                setInlineVisitDateMap((prev) => ({ ...prev, [tour.id]: e.target.value }))
+                              }
+                            />
+                            <button
+                              type="button"
+                              disabled={savingInlineVisitId === tour.id}
+                              onClick={() => handleSaveInlineVisitSchedule(tour, activeMode, activeDt)}
+                              className="btn btn-sm btn-primary"
+                              style={{
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                padding: '6px 10px',
+                                background: '#1E40AF',
+                                borderColor: '#1E40AF',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              <CrmIcon name="calendar" size={12} color="#FFFFFF" />
+                              {savingInlineVisitId === tour.id ? 'Saving...' : 'Save & Schedule Visit'}
+                            </button>
+                          </div>
+
+                          {/* Saved Inline Visit Feedback Summary (if already recorded) */}
+                          {savedVisit && (savedVisit.parentRating || savedVisit.schoolResponse) && (
+                            <div
+                              style={{
+                                background: '#FFFFFF',
+                                border: '1px solid #BBF7D0',
+                                borderRadius: '8px',
+                                padding: '7px 9px',
+                                fontSize: '11px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '3px',
+                              }}
+                            >
+                              <div style={{ fontWeight: 800, color: '#0F766E' }}>
+                                {savedVisit.mode === 'OFFLINE_CAMPUS' ? 'Offline Campus Visit' : 'Online Visit (Zoom)'} — {vStatusLabel}
+                              </div>
+                              {savedVisit.parentRating && (
+                                <div style={{ color: '#1E3A8A' }}>
+                                  <strong>Parent:</strong> {savedVisit.parentRating.replace(/_/g, ' ')}
+                                  {savedVisit.parentNote ? ` — ${savedVisit.parentNote}` : ''}
+                                </div>
+                              )}
+                              {savedVisit.schoolResponse && (
+                                <div style={{ color: '#166534' }}>
+                                  <strong>School:</strong> {savedVisit.schoolResponse.replace(/_/g, ' ')}
+                                  {savedVisit.schoolNote ? ` — ${savedVisit.schoolNote}` : ''}
+                                </div>
+                              )}
+                              {savedVisit.finalDecision && (
+                                <div style={{ fontWeight: 700, color: '#1D4ED8' }}>
+                                  Decision: {savedVisit.finalDecision.replace(/_/g, ' ')}
+                                  {savedVisit.alternativeSchoolName ? ` (${savedVisit.alternativeSchoolName})` : ''}
+                                </div>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Status Row + Fill Visit Feedback & Response Button */}
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155' }}>
+                              Status: <span style={{ color: savedVisit?.status === 'COMPLETED' ? '#15803D' : '#1D4ED8' }}>{vStatusLabel}</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenVisitFeedbackModal(tour)}
+                              className="btn btn-sm btn-success"
+                              style={{
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                padding: '5px 10px',
+                                background: '#16A34A',
+                                borderColor: '#16A34A',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                              }}
+                            >
+                              <CrmIcon name="file-text" size={12} color="#FFFFFF" />
+                              Fill Visit Feedback &amp; Response
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {!isConCall && !isZoom && !isCompleted && (
                     <button
@@ -1582,7 +1853,8 @@ export function VirtualTourManager({
                         setCompletingTour(tour);
                       }}
                     >
-                      <CrmIcon name="check-circle" size={14} /> Complete &amp; Record Fees
+                      <CrmIcon name="check-circle" size={14} />{' '}
+                      {isZoom ? 'Fill Feedback & Record Fees' : 'Complete & Record Fees'}
                     </button>
                   )}
 
@@ -2254,22 +2526,6 @@ export function VirtualTourManager({
                         onChange={(e) => setNewScheduledAt(e.target.value)}
                       />
                     </div>
-
-                    {(newTourType === 'ONLINE_ZOOM' || (newTourType === 'RESCHEDULED' && rescheduleMode === 'ONLINE')) && (
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label">Google Meet / Zoom Link (Optional — Manager can add later)</label>
-                        <input
-                          type="url"
-                          className="form-control"
-                          value={newZoomUrl}
-                          onChange={(e) => setNewZoomUrl(e.target.value)}
-                          placeholder="https://meet.google.com/... or https://zoom.us/j/..."
-                        />
-                        <small style={{ color: '#64748B', fontSize: '11px', display: 'block', marginTop: '4px' }}>
-                          Manager will receive a dashboard alert &amp; parent will receive an automatic WhatsApp reminder 1 hour before the meeting.
-                        </small>
-                      </div>
-                    )}
                   </>
                 )}
               </div>
@@ -2312,6 +2568,264 @@ export function VirtualTourManager({
           onShowToast={onShowToast}
         />
       )}
+
+      {/* Fill Visit Feedback & Response Modal (Inline Visit Status + Parent Response + School Response + Final Decision -> Fees) */}
+      {visitFeedbackTour && (() => {
+        const vfAltQ = vfAltSchoolSearch.trim().toLowerCase();
+        const vfAltMatches = schools
+          .filter((s) => s.id !== visitFeedbackTour.schoolId)
+          .filter((s) => !vfAltQ || `${s.name || ''} ${s.city || ''} ${s.state || ''} ${s.board || ''}`.toLowerCase().includes(vfAltQ))
+          .slice(0, 35);
+        return (
+          <div className="modal-overlay" onClick={() => setVisitFeedbackTour(null)}>
+            <div
+              className="modal-content"
+              style={{ maxWidth: '640px', width: '96vw', maxHeight: '92vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: '14px' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="modal-header" style={{ flexShrink: 0, padding: '14px 18px' }}>
+                <div>
+                  <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', margin: 0, display: 'flex', alignItems: 'center', gap: '7px' }}>
+                    <CrmIcon name="file-text" size={17} color="#16A34A" />
+                    Fill Visit Feedback &amp; Response
+                  </h3>
+                  <span style={{ fontSize: '12px', color: '#64748B' }}>
+                    {visitFeedbackTour.lead?.studentName} ({visitFeedbackTour.lead?.parentName || 'Parent'}) &harr;{' '}
+                    {visitFeedbackTour.schoolName || visitFeedbackTour.school?.name || 'School'}
+                  </span>
+                </div>
+                <button type="button" className="btn btn-sm btn-outline" onClick={() => setVisitFeedbackTour(null)}>
+                  <CrmIcon name="x" size={16} />
+                </button>
+              </div>
+
+              <form onSubmit={(e) => handleSubmitVisitFeedback(e, false)} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+                <div className="modal-body" style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '14px', padding: '16px 18px' }}>
+                  {/* 1. Visit Status */}
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A' }}>
+                      Visit Status *
+                    </label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px' }}>
+                      {(
+                        [
+                          { id: 'COMPLETED' as InlineVisitStatus, label: 'Completed' },
+                          { id: 'NO_SHOW' as InlineVisitStatus, label: 'Parent No-Show' },
+                          { id: 'RESCHEDULED' as InlineVisitStatus, label: 'Rescheduled' },
+                        ]
+                      ).map((opt) => {
+                        const active = vfStatus === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setVfStatus(opt.id)}
+                            style={{
+                              padding: '8px 10px',
+                              borderRadius: '8px',
+                              fontSize: '12px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              background: active ? '#EFF6FF' : '#FFFFFF',
+                              color: active ? '#1D4ED8' : '#334155',
+                              border: active ? '1.5px solid #2563EB' : '1px solid #CBD5E1',
+                            }}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 2. Parent Feedback (Response) */}
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: '12px', fontWeight: 800, color: '#1E3A8A' }}>
+                      Parent Feedback (Response) *
+                    </label>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '7px' }}>
+                      {(
+                        [
+                          { id: 'LIKED' as InlineVisitParentRating, label: 'Liked' },
+                          { id: 'AVERAGE' as InlineVisitParentRating, label: 'Average' },
+                          { id: 'NOT_INTERESTED' as InlineVisitParentRating, label: 'Not Interested' },
+                        ]
+                      ).map((opt) => {
+                        const active = vfParentRating === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setVfParentRating(opt.id)}
+                            style={{
+                              padding: '5px 12px',
+                              borderRadius: '999px',
+                              fontSize: '11.5px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              background: active ? '#DBEAFE' : '#FFFFFF',
+                              color: active ? '#1D4ED8' : '#334155',
+                              border: active ? '1.5px solid #2563EB' : '1px solid #CBD5E1',
+                            }}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <textarea
+                      rows={2}
+                      className="form-control"
+                      required
+                      value={vfParentNote}
+                      onChange={(e) => setVfParentNote(e.target.value)}
+                      placeholder="e.g. Liked hostel & sports facilities, ready for admission..."
+                      style={{ fontSize: '12.5px', background: '#EFF6FF', borderColor: '#BFDBFE' }}
+                    />
+                  </div>
+
+                  {/* 3. School Feedback (Response) */}
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: '12px', fontWeight: 800, color: '#166534' }}>
+                      School Feedback (Response) *
+                    </label>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '7px' }}>
+                      {(
+                        [
+                          { id: 'SELECTED' as InlineVisitSchoolResponse, label: 'Selected' },
+                          { id: 'SEAT_AVAILABLE' as InlineVisitSchoolResponse, label: 'Seat Available' },
+                          { id: 'WAITING' as InlineVisitSchoolResponse, label: 'Waiting' },
+                          { id: 'REJECTED' as InlineVisitSchoolResponse, label: 'Rejected' },
+                        ]
+                      ).map((opt) => {
+                        const active = vfSchoolResponse === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setVfSchoolResponse(opt.id)}
+                            style={{
+                              padding: '5px 12px',
+                              borderRadius: '999px',
+                              fontSize: '11.5px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              background: active ? '#DCFCE7' : '#FFFFFF',
+                              color: active ? '#15803D' : '#334155',
+                              border: active ? '1.5px solid #16A34A' : '1px solid #CBD5E1',
+                            }}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <textarea
+                      rows={2}
+                      className="form-control"
+                      required
+                      value={vfSchoolNote}
+                      onChange={(e) => setVfSchoolNote(e.target.value)}
+                      placeholder="e.g. Seat available in Class 9, admission form can be issued..."
+                      style={{ fontSize: '12.5px', background: '#F0FDF4', borderColor: '#BBF7D0' }}
+                    />
+                  </div>
+
+                  {/* 4. Final Decision / Next Step (Dropdown) */}
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label" style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A' }}>
+                      Final Decision / Next Step *
+                    </label>
+                    <select
+                      className="form-control"
+                      value={vfFinalDecision}
+                      onChange={(e) => setVfFinalDecision(e.target.value as InlineVisitFinalDecision)}
+                    >
+                      <option value="ADMISSION_CONFIRMED">Admission Confirmed (Proceed to Fees)</option>
+                      <option value="NEED_SECOND_VISIT">Need Second Visit / Time</option>
+                      <option value="TRY_ANOTHER_SCHOOL">Try Another School</option>
+                    </select>
+                  </div>
+
+                  {/* Conditional: Admission Confirmed -> Record Admission Fees / 3-Tier Installment info */}
+                  {vfFinalDecision === 'ADMISSION_CONFIRMED' && (
+                    <div
+                      style={{
+                        background: '#ECFDF5',
+                        border: '1px solid #86EFAC',
+                        borderRadius: '10px',
+                        padding: '10px 12px',
+                        fontSize: '12px',
+                        color: '#166534',
+                        fontWeight: 600,
+                      }}
+                    >
+                      Clicking <strong>&quot;Save &amp; Record Admission Fees / 3-Tier Installment&quot;</strong> will save this visit feedback to both Student &amp; School Dossiers and immediately open the Fee &amp; 3-Tier Installment Ledger.
+                    </div>
+                  )}
+
+                  {/* Conditional: Try Another School -> Alternative School Selector */}
+                  {vfFinalDecision === 'TRY_ANOTHER_SCHOOL' && (
+                    <div className="form-group" style={{ margin: 0 }}>
+                      <label className="form-label" style={{ fontSize: '11.5px', fontWeight: 700, color: '#475569' }}>
+                        Suggest Alternative School *
+                      </label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        value={vfAltSchoolSearch}
+                        onFocus={() => setVfAltDropdownOpen(true)}
+                        onChange={(e) => {
+                          setVfAltSchoolSearch(e.target.value);
+                          setVfAltSchoolId('');
+                          setVfAltDropdownOpen(true);
+                        }}
+                        placeholder="Search & select another partner school..."
+                      />
+                      {vfAltDropdownOpen && (
+                        <div style={{ marginTop: '4px', maxHeight: '150px', overflowY: 'auto', border: '1px solid #CBD5E1', borderRadius: '8px', background: '#FFFFFF' }}>
+                          {vfAltMatches.map((s) => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => {
+                                setVfAltSchoolId(s.id);
+                                setVfAltSchoolSearch(`${s.name} (${s.city || ''}${s.state ? `, ${s.state}` : ''})`);
+                                setVfAltDropdownOpen(false);
+                              }}
+                              style={{ width: '100%', textAlign: 'left', padding: '7px 10px', border: 'none', borderBottom: '1px solid #F1F5F9', background: '#FFFFFF', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}
+                            >
+                              {s.name} ({s.city || ''}{s.state ? `, ${s.state}` : ''})
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="modal-footer" style={{ flexShrink: 0, padding: '12px 18px' }}>
+                  <button type="button" className="btn btn-outline" onClick={() => setVisitFeedbackTour(null)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingVisitFeedback}
+                    className="btn btn-success"
+                    style={{ fontWeight: 700, background: '#16A34A', borderColor: '#16A34A' }}
+                  >
+                    {savingVisitFeedback
+                      ? 'Saving...'
+                      : vfFinalDecision === 'ADMISSION_CONFIRMED'
+                      ? 'Save & Record Admission Fees / 3-Tier Installment'
+                      : 'Save Visit Feedback'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Con Call Dual Feedback Modal (Exact Reference Design: Parent + School + Tag Chips + 6 Outcomes + Conditional Alternative School) */}
       {conCallFeedbackTour && (() => {

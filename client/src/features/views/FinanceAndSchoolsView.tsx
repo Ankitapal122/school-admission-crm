@@ -6715,6 +6715,33 @@ export function SchoolsView({
                                       Con Call scheduled — awaiting Parent &amp; School feedback.
                                     </div>
                                   )}
+
+                                  {cc.inlineVisit && (cc.inlineVisit.scheduledAt || cc.inlineVisit.parentRating || cc.inlineVisit.schoolResponse) && (
+                                    <div style={{ background: '#F8FAFC', border: '1px solid #CBD5E1', borderRadius: '8px', padding: '8px 10px', fontSize: '11.5px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                                      <div style={{ fontWeight: 800, color: '#0F766E' }}>
+                                        Next Visit: {cc.inlineVisit.mode === 'OFFLINE_CAMPUS' ? 'Offline Campus Visit' : 'Online Visit (Zoom)'} • Status: {cc.inlineVisit.status || 'SCHEDULED'}
+                                        {cc.inlineVisit.scheduledAt ? ` • ${new Date(cc.inlineVisit.scheduledAt).toLocaleString('en-IN')}` : ''}
+                                      </div>
+                                      {cc.inlineVisit.parentRating && (
+                                        <div style={{ color: '#1E3A8A' }}>
+                                          <strong>Visit Parent Response:</strong> {String(cc.inlineVisit.parentRating).replace(/_/g, ' ')}
+                                          {cc.inlineVisit.parentNote ? ` — ${cc.inlineVisit.parentNote}` : ''}
+                                        </div>
+                                      )}
+                                      {cc.inlineVisit.schoolResponse && (
+                                        <div style={{ color: '#166534' }}>
+                                          <strong>Visit School Response:</strong> {String(cc.inlineVisit.schoolResponse).replace(/_/g, ' ')}
+                                          {cc.inlineVisit.schoolNote ? ` — ${cc.inlineVisit.schoolNote}` : ''}
+                                        </div>
+                                      )}
+                                      {cc.inlineVisit.finalDecision && (
+                                        <div style={{ fontWeight: 700, color: '#1D4ED8' }}>
+                                          Final Decision: {String(cc.inlineVisit.finalDecision).replace(/_/g, ' ')}
+                                          {cc.inlineVisit.alternativeSchoolName ? ` (${cc.inlineVisit.alternativeSchoolName})` : ''}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
                               );
                             })

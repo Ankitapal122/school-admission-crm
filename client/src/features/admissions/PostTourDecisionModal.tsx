@@ -352,6 +352,7 @@ export function PostTourDecisionModal({
 
       await apiCall(`/applications/tours/${tour.id}/complete`, 'POST', {
         proceedAdmission: proceed === 'YES',
+        fromInlineVisit: tour.tourType === 'CONFERENCE_CALL',
         feedback: feedback.trim(),
         totalFee: fee,
         academicYear,

@@ -2179,8 +2179,10 @@ export class AdmissionsService {
     if (!tour) throw new NotFoundException('Tour not found');
 
     const isConCall = tour.tourType === 'CONFERENCE_CALL';
-    // Enforce funnel rule: Admission & Fee process ONLY starts after completing an Online or Offline School Visit (never directly from Con Call)
-    const proceedAdmission = isConCall ? false : Boolean(body.proceedAdmission ?? body.proceed_admission);
+    const isFromInlineVisit = Boolean(body.fromInlineVisit);
+    // Enforce funnel rule: Admission & Fee process ONLY starts after completing an Online or Offline School Visit (or inline Visit on a Con Call card)
+    const proceedAdmission =
+      isConCall && !isFromInlineVisit ? false : Boolean(body.proceedAdmission ?? body.proceed_admission);
 
     let postTourFeedback = body.feedback || body.notes || body.postTourFeedback || '';
     if (isConCall && (body.parentFeedback !== undefined || body.schoolFeedback !== undefined)) {
@@ -2478,6 +2480,83 @@ export class AdmissionsService {
         ? 'Tour marked completed. Admission record and 3-Tier Fee Installment plan generated!'
         : 'Tour feedback recorded.',
     };
+  }
+
+  async deleteTour(tourId: string, actor: any) {
+    const tour = await this.prisma.schoolTour.findUnique({
+      where: { id: tourId },
+      include: { lead: true },
+    });
+    if (!tour) throw new NotFoundException('Tour / Con Call not found');
+    await this.prisma.schoolTour.delete({ where: { id: tourId } });
+    return {
+      success: true,
+      deletedId: tourId,
+      message: `Deleted ${tour.tourType === 'CONFERENCE_CALL' ? 'Con Call' : 'Visit'} for ${tour.lead?.studentName || 'Student'}.`,
+    };
+  }
+
+  async saveInlineVisit(tourId: string, body: any, actor: any) {
+    const tour = await this.prisma.schoolTour.findUnique({
+      where: { id: tourId },
+      include: { lead: true, school: true },
+    });
+    if (!tour) throw new NotFoundException('Con Call record not found');
+
+    let existingMeta: Record<string, any> = {};
+    if (tour.postTourFeedback && String(tour.postTourFeedback).startsWith('CONCALL_JSON:')) {
+      try {
+        existingMeta = JSON.parse(String(tour.postTourFeedback).slice('CONCALL_JSON:'.length)) || {};
+      } catch {}
+    }
+
+    const prevVisit = existingMeta.visit && typeof existingMeta.visit === 'object' ? existingMeta.visit : {};
+    const nextVisit = {
+      ...prevVisit,
+      ...(body.mode !== undefined ? { mode: body.mode } : {}),
+      ...(body.scheduledAt !== undefined ? { scheduledAt: body.scheduledAt } : {}),
+      ...(body.status !== undefined ? { status: body.status } : {}),
+      ...(body.parentRating !== undefined ? { parentRating: body.parentRating } : {}),
+      ...(body.parentNote !== undefined ? { parentNote: String(body.parentNote || '').trim() } : {}),
+      ...(body.schoolResponse !== undefined ? { schoolResponse: body.schoolResponse } : {}),
+      ...(body.schoolNote !== undefined ? { schoolNote: String(body.schoolNote || '').trim() } : {}),
+      ...(body.finalDecision !== undefined ? { finalDecision: body.finalDecision } : {}),
+      ...(body.alternativeSchoolId !== undefined ? { alternativeSchoolId: body.alternativeSchoolId } : {}),
+      ...(body.alternativeSchoolName !== undefined ? { alternativeSchoolName: body.alternativeSchoolName } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const nextMeta = { ...existingMeta, visit: nextVisit };
+    const updated = await this.prisma.schoolTour.update({
+      where: { id: tourId },
+      data: {
+        postTourFeedback: `CONCALL_JSON:${JSON.stringify(nextMeta)}`,
+      },
+      include: { lead: true, school: true },
+    });
+
+    const schoolName = tour.schoolName || tour.school?.name || 'School';
+    const modeLabel = nextVisit.mode === 'OFFLINE_CAMPUS' ? 'Offline Campus Visit' : 'Online Visit (Zoom)';
+    const isFeedbackUpdate =
+      body.parentRating !== undefined || body.schoolResponse !== undefined || body.finalDecision !== undefined;
+
+    const remarkText = isFeedbackUpdate
+      ? `${modeLabel} Feedback (${schoolName}) | Status: ${nextVisit.status || 'COMPLETED'} | Parent: ${nextVisit.parentRating || 'N/A'}${nextVisit.parentNote ? ` (${nextVisit.parentNote})` : ''} | School: ${nextVisit.schoolResponse || 'N/A'}${nextVisit.schoolNote ? ` (${nextVisit.schoolNote})` : ''} | Decision: ${nextVisit.finalDecision || 'N/A'}`
+      : `${modeLabel} scheduled inline for ${schoolName} on ${nextVisit.scheduledAt ? new Date(nextVisit.scheduledAt).toLocaleString('en-IN') : 'TBD'}`;
+
+    await this.prisma.leadRemark
+      .create({
+        data: {
+          leadId: tour.leadId,
+          userId: actor?.id || null,
+          userName: actor?.fullName || 'Manager',
+          userRole: actor?.role || 'MANAGER',
+          content: remarkText,
+        },
+      })
+      .catch(() => null);
+
+    return { success: true, tour: updated, visit: nextVisit };
   }
 
   // =========================================================================
