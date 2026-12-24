@@ -1485,6 +1485,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           targetDate.setHours(newMode === 'OFFLINE' ? 11 : 16, 0, 0, 0);
         }
         const dateTimeLabel = targetDate.toLocaleString('en-IN', {
+          timeZone: 'Asia/Kolkata',
           day: 'numeric',
           month: 'short',
           year: 'numeric',
@@ -1591,6 +1592,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       })();
       const schoolName = convState.selectedSchoolName || sortedShortlists[0]?.school?.name || 'Partner Boarding School';
       const dateTimeLabel = targetDate.toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
         day: 'numeric',
         month: 'short',
         year: 'numeric',
@@ -1730,6 +1732,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         }
 
         const dateTimeLabel = inlineDate.toLocaleString('en-IN', {
+          timeZone: 'Asia/Kolkata',
           day: 'numeric',
           month: 'short',
           year: 'numeric',
@@ -2298,13 +2301,13 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         await this.notifyManagersAndAdmins(lead, {
           type: 'zoom_tour_booked',
           title: `🎥 Online Visit Requested: ${studentName}`,
-          message: `Parent (${parentName}) requested Online School Visit for ${studentName} (${targetSchool?.name}) on ${targetDate.toLocaleString('en-IN')}. Please manually send Google Meet / Zoom link.`,
+          message: `Parent (${parentName}) requested Online School Visit for ${studentName} (${targetSchool?.name}) on ${targetDate.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}. Please manually send Google Meet / Zoom link.`,
           relatedEntityId: createdTour.id,
           relatedEntityType: 'tour',
           link: `/tours`,
         });
 
-        const formattedTimeStr = targetDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+        const formattedTimeStr = targetDate.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true });
         const tourConfirmReply =
           `✅ *Online School Visit Request Recorded!* 🎥\n\n` +
           `👤 *Student:* ${studentName}\n` +
@@ -3178,11 +3181,13 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             .replace(/\D/g, '')
             .slice(-10);
           const timeLabel = tour.scheduledAt.toLocaleTimeString('en-IN', {
+            timeZone: 'Asia/Kolkata',
             hour: '2-digit',
             minute: '2-digit',
             hour12: true,
           });
           const dateLabel = tour.scheduledAt.toLocaleDateString('en-IN', {
+            timeZone: 'Asia/Kolkata',
             day: 'numeric',
             month: 'short',
             year: 'numeric',
@@ -3385,8 +3390,8 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             )
               .replace(/\D/g, '')
               .slice(-10);
-            const timeLabel = vDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
-            const dateLabel = vDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+            const timeLabel = vDate.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true });
+            const dateLabel = vDate.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' });
 
             let metaChanged = false;
             const k1h = `${cc.id}:inline:${vTs}:1h`;
@@ -3477,6 +3482,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             mt.tourType === 'OFFLINE_CAMPUS' ||
             String(mt.postTourFeedback || '').toLowerCase().includes('offline');
           const timeLabel = mt.scheduledAt.toLocaleTimeString('en-IN', {
+            timeZone: 'Asia/Kolkata',
             hour: '2-digit',
             minute: '2-digit',
             hour12: true,

@@ -2009,7 +2009,7 @@ export class AdmissionsService {
           userId: actor?.id || null,
           userName: actor?.fullName || 'System',
           userRole: actor?.role || 'SYSTEM',
-          content: `${typeLabel} scheduled for ${scheduledAt.toLocaleString('en-IN')} (${schoolName || 'School'})${zoomMeetingUrl ? `. Link: ${zoomMeetingUrl}` : ''}`,
+          content: `${typeLabel} scheduled for ${scheduledAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} (${schoolName || 'School'})${zoomMeetingUrl ? `. Link: ${zoomMeetingUrl}` : ''}`,
         },
       });
     } catch {}
@@ -2018,7 +2018,7 @@ export class AdmissionsService {
       await this.notifications?.notifyRoles(['manager', 'super_admin', 'SENIOR_MANAGER', 'SUPER_ADMIN'], {
         type: 'tour_scheduled',
         title: `New ${isConCall ? 'Con Call' : 'Tour'} Scheduled: ${lead.studentName}`,
-        message: `${typeLabel} booked for ${lead.studentName} (${schoolName || 'School'}) on ${scheduledAt.toLocaleString('en-IN')}`,
+        message: `${typeLabel} booked for ${lead.studentName} (${schoolName || 'School'}) on ${scheduledAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`,
         relatedEntityId: tour.id,
         relatedEntityType: 'tour',
         link: `/tours`,
@@ -2061,6 +2061,7 @@ export class AdmissionsService {
     const schoolName = tour.schoolName || tour.school?.name || 'Partner School';
     const managerName = actor?.fullName || 'Admission Manager';
     const dateTimeLabel = scheduledAt.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
       day: 'numeric',
       month: 'short',
       year: 'numeric',
@@ -2145,6 +2146,7 @@ export class AdmissionsService {
     const studentName = tour.lead?.studentName || 'Student';
     const managerName = actor?.fullName || 'Admission Manager';
     const dateTimeLabel = scheduledAt.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
       day: 'numeric',
       month: 'short',
       year: 'numeric',
@@ -2568,7 +2570,7 @@ export class AdmissionsService {
 
     const remarkText = isFeedbackUpdate
       ? `${modeLabel} Feedback (${schoolName}) | Status: ${nextVisit.status || 'COMPLETED'} | Parent: ${nextVisit.parentRating || 'N/A'}${nextVisit.parentNote ? ` (${nextVisit.parentNote})` : ''} | School: ${nextVisit.schoolResponse || 'N/A'}${nextVisit.schoolNote ? ` (${nextVisit.schoolNote})` : ''} | Decision: ${nextVisit.finalDecision || 'N/A'}`
-      : `${modeLabel} scheduled inline for ${schoolName} on ${nextVisit.scheduledAt ? new Date(nextVisit.scheduledAt).toLocaleString('en-IN') : 'TBD'}`;
+      : `${modeLabel} scheduled inline for ${schoolName} on ${nextVisit.scheduledAt ? new Date(nextVisit.scheduledAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'TBD'}`;
 
     await this.prisma.leadRemark
       .create({
@@ -2628,7 +2630,7 @@ export class AdmissionsService {
           userId: actor?.id || null,
           userName: actor?.fullName || 'Manager',
           userRole: actor?.role || 'MANAGER',
-          content: `${tour.tourType === 'CONFERENCE_CALL' ? 'Con Call' : 'Visit'} scheduled time updated for ${schoolName} to ${nextDate.toLocaleString('en-IN')}.`,
+          content: `${tour.tourType === 'CONFERENCE_CALL' ? 'Con Call' : 'Visit'} scheduled time updated for ${schoolName} to ${nextDate.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}.`,
         },
       })
       .catch(() => null);
