@@ -23,21 +23,23 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       }).catch(() => {});
     }
   } else {
+    const hadController = Boolean(navigator.serviceWorker.controller);
     let refreshing = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (refreshing) return;
+      if (!hadController || refreshing) return;
       refreshing = true;
       window.location.reload();
     });
 
-    navigator.serviceWorker
-      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
-      .then((reg) => {
-        reg.update().catch(() => {});
-        console.log('[PWA] Service Worker registered with scope:', reg.scope);
+    window.addEventListener('load', () => {
+      navigator.serviceWorker
+        .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+        .then((reg) => {
+          reg.update().catch(() => {});
+          console.log('[PWA] Service Worker registered with scope:', reg.scope);
 
-        reg.onupdatefound = () => {
-          const installingWorker = reg.installing;
+          reg.onupdatefound = () => {
+            const installingWorker = reg.installing;
           if (installingWorker) {
             installingWorker.onstatechange = () => {
               if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
@@ -52,6 +54,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       .catch((err) => {
         console.warn('[PWA] Service Worker registration failed:', err);
       });
+    });
   }
 }
 

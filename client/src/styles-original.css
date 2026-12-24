@@ -11,7 +11,7 @@
    - Danger: #DC4545
    ========================================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
+/* Google Fonts loaded non-blocking via index.html */
 
 * {
   margin: 0;
@@ -1273,8 +1273,8 @@ textarea.form-control {
 .auth-role-divider span {
   padding: 0 12px;
   font-size: 12px;
-  color: #8C9BAE;
-  font-weight: 500;
+  color: #475569;
+  font-weight: 600;
 }
 
 /* 3-Column Role Selection Cards */
@@ -1304,17 +1304,17 @@ textarea.form-control {
 
 .auth-role-card.admin {
   background: #EBF3FE;
-  color: #2563EB;
+  color: #1D4ED8;
 }
 
 .auth-role-card.manager {
   background: #EAF7EE;
-  color: #16A34A;
+  color: #166534;
 }
 
 .auth-role-card.counsellor {
   background: #FFF5EA;
-  color: #D97706;
+  color: #92400E;
 }
 
 .auth-role-card.selected.admin {
