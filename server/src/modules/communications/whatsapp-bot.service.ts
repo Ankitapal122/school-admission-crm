@@ -52,6 +52,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
   private recentlySentBotMsgIds = new Set<string>();
   private missedFollowUpSentIds = new Set<string>();
   private conCall2MinSentIds = new Set<string>();
+  private tourReminderSentKeys = new Set<string>();
   private jidProcessingQueue = new Map<string, Promise<void>>();
   private welcomeSentCooldownByKey = new Map<string, number>();
   private conversationStateByJid = new Map<
@@ -3082,11 +3083,64 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * 1-Hour Before Online Visit Reminder Poller (runs every 60 seconds):
-   * 1) Sends Real-Time Notification to Manager Dashboard (exact parent, school & time) — ALWAYS fires even if WhatsApp is offline.
-   * 2) Sends Automatic WhatsApp Reminder to Parent ("Today is your Google Meet / Online School Visit at [Time]") when WhatsApp is connected.
+   * Unified Automatic Reminder Poller (runs every 30 seconds):
+   * 1) Sends Real-Time 1-Hour Alert to Manager Dashboard (always fires even if WhatsApp is offline).
+   * 2) Sends Automatic WhatsApp Reminders to BOTH Parent & School (while CRM WhatsApp Bot is connected)
+   *    at 1 Hour before, 5 Minutes before, and 2 Minutes before scheduled time for:
+   *    - Conference Call (Parent + School)
+   *    - Online Live Zoom Tour (and inline Online Visit)
+   *    - Physical Campus Visit (and inline Offline Visit)
+   *    - Revisit / Reschedule
    */
   private startReminderPoller() {
+    const sendDualReminder = async (
+      lead: any,
+      parentPhoneClean: string,
+      schoolPhoneClean: string,
+      schoolName: string,
+      parentMsg: string,
+      schoolMsg: string,
+      tag: string,
+    ): Promise<boolean> => {
+      if (!this.sock || !this.isConnected) return false;
+      let sentAny = false;
+      if (parentPhoneClean.length === 10) {
+        try {
+          const pJid = `91${parentPhoneClean}@s.whatsapp.net`;
+          const sent = await this.sock.sendMessage(pJid, { text: parentMsg });
+          if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
+          await this.recordWhatsappChatLog(lead, parentPhoneClean, 'outbound', parentMsg);
+          sentAny = true;
+          this.logger.log(`Sent ${tag} WhatsApp reminder to Parent +91${parentPhoneClean}`);
+        } catch (err: any) {
+          this.logger.warn(`Failed ${tag} reminder to Parent: ${err.message}`);
+        }
+      }
+      if (schoolPhoneClean.length === 10) {
+        try {
+          const sJid = `91${schoolPhoneClean}@s.whatsapp.net`;
+          const sent = await this.sock.sendMessage(sJid, { text: schoolMsg });
+          if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
+          await this.recordWhatsappChatLog(lead, schoolPhoneClean, 'outbound', schoolMsg);
+          sentAny = true;
+          this.logger.log(`Sent ${tag} WhatsApp reminder to School ${schoolName} (+91${schoolPhoneClean})`);
+        } catch (err: any) {
+          this.logger.warn(`Failed ${tag} reminder to School: ${err.message}`);
+        }
+      }
+      return sentAny;
+    };
+
+    const getModeLabel = (tourType: string, feedback?: string | null) => {
+      if (tourType === 'CONFERENCE_CALL') return 'Conference Call (Con Call)';
+      if (tourType === 'RESCHEDULED') return 'Rescheduled School Visit / Meeting';
+      const isOffline =
+        tourType === 'VISIT_PHYSICAL' ||
+        tourType === 'OFFLINE_CAMPUS' ||
+        String(feedback || '').toLowerCase().includes('offline');
+      return isOffline ? 'Offline Campus Visit' : 'Online School Visit (Zoom / Google Meet)';
+    };
+
     this.reminderInterval = setInterval(async () => {
       try {
         const now = new Date();
@@ -3105,9 +3159,24 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           const diffMs = tour.scheduledAt.getTime() - now.getTime();
           const diffMinExact = diffMs / 60000;
           const diffMin = Math.round(diffMinExact);
+          const schedTs = tour.scheduledAt.getTime();
           const parentDisplay = tour.lead?.fatherName || tour.lead?.parentName || 'Parent';
           const studentDisplay = tour.lead?.studentName || 'Student';
           const schoolName = tour.schoolName || tour.school?.name || 'Partner School';
+          const gradeLabel = String(
+            tour.lead?.applyingForGrade || tour.lead?.classGrade || 'School Admission',
+          ).trim();
+          const parentPhoneClean = String(tour.lead?.parentPhone || tour.lead?.whatsappNumber || '')
+            .replace(/\D/g, '')
+            .slice(-10);
+          const schoolPhoneClean = String(
+            tour.school?.phone ||
+              (tour.school?.details as any)?.phone ||
+              (tour.school?.details as any)?.contact ||
+              '',
+          )
+            .replace(/\D/g, '')
+            .slice(-10);
           const timeLabel = tour.scheduledAt.toLocaleTimeString('en-IN', {
             hour: '2-digit',
             minute: '2-digit',
@@ -3119,244 +3188,267 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             year: 'numeric',
           });
 
-          // =================================================================
-          // CON CALL (PARENT + SCHOOL) AUTOMATIC WHATSAPP REMINDERS
-          // 1) 1 Hour Before -> Both Parent & School (when CRM WhatsApp Bot is connected)
-          // 2) 2 Minutes Before -> Both Parent & School (when CRM WhatsApp Bot is connected)
-          // =================================================================
-          if (tour.tourType === 'CONFERENCE_CALL') {
-            let ccMeta: Record<string, any> = {};
+          const isConCall = tour.tourType === 'CONFERENCE_CALL';
+          const modeLabel = getModeLabel(tour.tourType, tour.postTourFeedback);
+          let ccMeta: Record<string, any> | null = null;
+          if (isConCall) {
+            ccMeta = {};
             if (tour.postTourFeedback && String(tour.postTourFeedback).startsWith('CONCALL_JSON:')) {
               try {
                 ccMeta = JSON.parse(String(tour.postTourFeedback).slice('CONCALL_JSON:'.length)) || {};
               } catch {}
             }
-            const parentPhoneClean = String(tour.lead?.parentPhone || tour.lead?.whatsappNumber || '')
-              .replace(/\D/g, '')
-              .slice(-10);
-            const schoolPhoneClean = String(
-              tour.school?.phone ||
-                (tour.school?.details as any)?.phone ||
-                (tour.school?.details as any)?.contact ||
-                '',
-            )
-              .replace(/\D/g, '')
-              .slice(-10);
-            const gradeLabel = String(
-              tour.lead?.applyingForGrade || tour.lead?.classGrade || 'School Admission',
-            ).trim();
-
-            // Manager Dashboard 1-Hour Alert
-            if (diffMinExact <= 60 && diffMinExact > 0 && !tour.managerAlert5mSent) {
-              try {
-                await this.notifyManagersAndAdmins(tour.lead, {
-                  type: 'concall_1h_alert',
-                  title: `Con Call Reminder: ${studentDisplay} & ${schoolName} (${timeLabel})`,
-                  message: `Conference Call between Parent ${parentDisplay} and ${schoolName} is scheduled at ${timeLabel} (in ${Math.max(1, diffMin)} mins).`,
-                  relatedEntityId: tour.id,
-                  relatedEntityType: 'tour',
-                  link: `/tours`,
-                });
-                await this.prisma.schoolTour.update({
-                  where: { id: tour.id },
-                  data: { managerAlert5mSent: true },
-                });
-              } catch (err: any) {
-                this.logger.warn(`Failed sending Con Call manager alert: ${err.message}`);
-              }
-            }
-
-            // A) 1-Hour Before Automatic WhatsApp Reminder (Parent + School) — ONLY while WhatsApp Bot is connected
-            if (
-              this.sock &&
-              this.isConnected &&
-              diffMinExact <= 60 &&
-              diffMinExact > 2.5 &&
-              !tour.reminder10mSent &&
-              !ccMeta.reminder1hSent
-            ) {
-              const approxWindow = diffMin >= 45 ? '1 hour' : `${Math.max(1, diffMin)} minutes`;
-              const parent1hMsg =
-                `Hello ${parentDisplay},\n\n` +
-                `*Conference Call Reminder:* Your scheduled *Con Call* with *${schoolName}* for *${studentDisplay}* is in *${approxWindow}* at *${timeLabel}* (${dateLabel}).\n\n` +
-                `Our BoardingEdu Manager will connect you with the school admissions team on time. Please stay available!`;
-              const school1hMsg =
-                `Hello *${schoolName} Admissions Team*,\n\n` +
-                `*Conference Call Reminder:* Your BoardingEdu *Con Call* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, Class: *${gradeLabel}*) is in *${approxWindow}* at *${timeLabel}* (${dateLabel}).\n\n` +
-                `Our BoardingEdu Manager will connect you with the parent at the scheduled time.`;
-
-              let sentAny = false;
-              if (parentPhoneClean.length === 10) {
-                try {
-                  const pJid = `91${parentPhoneClean}@s.whatsapp.net`;
-                  const sent = await this.sock.sendMessage(pJid, { text: parent1hMsg });
-                  if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
-                  await this.recordWhatsappChatLog(tour.lead, parentPhoneClean, 'outbound', parent1hMsg);
-                  sentAny = true;
-                  this.logger.log(`Sent 1-hour Con Call WhatsApp reminder to Parent +91${parentPhoneClean}`);
-                } catch (err: any) {
-                  this.logger.warn(`Failed 1-hour Con Call reminder to Parent: ${err.message}`);
-                }
-              }
-              if (schoolPhoneClean.length === 10) {
-                try {
-                  const sJid = `91${schoolPhoneClean}@s.whatsapp.net`;
-                  const sent = await this.sock.sendMessage(sJid, { text: school1hMsg });
-                  if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
-                  await this.recordWhatsappChatLog(tour.lead, schoolPhoneClean, 'outbound', school1hMsg);
-                  sentAny = true;
-                  this.logger.log(`Sent 1-hour Con Call WhatsApp reminder to School ${schoolName} (+91${schoolPhoneClean})`);
-                } catch (err: any) {
-                  this.logger.warn(`Failed 1-hour Con Call reminder to School: ${err.message}`);
-                }
-              }
-
-              if (sentAny) {
-                ccMeta.reminder1hSent = true;
-                await this.prisma.schoolTour
-                  .update({
-                    where: { id: tour.id },
-                    data: {
-                      reminder10mSent: true,
-                      postTourFeedback: `CONCALL_JSON:${JSON.stringify(ccMeta)}`,
-                    },
-                  })
-                  .catch(() => {});
-              }
-            }
-
-            // B) 2-Minute Before Final Automatic WhatsApp Reminder (Parent + School) — ONLY while WhatsApp Bot is connected
-            if (
-              this.sock &&
-              this.isConnected &&
-              diffMinExact <= 2.5 &&
-              diffMinExact >= -0.5 &&
-              !ccMeta.reminder2mSent &&
-              !this.conCall2MinSentIds.has(tour.id)
-            ) {
-              this.conCall2MinSentIds.add(tour.id);
-              if (this.conCall2MinSentIds.size > 1000) this.conCall2MinSentIds.clear();
-
-              const parent2mMsg =
-                `Hello ${parentDisplay},\n\n` +
-                `*Starting in 2 Minutes:* Your *Conference Call (Con Call)* with *${schoolName}* for *${studentDisplay}* is starting at *${timeLabel}*.\n\n` +
-                `Please keep your phone ready — our BoardingEdu Manager is connecting you with the school now!`;
-              const school2mMsg =
-                `Hello *${schoolName} Admissions Team*,\n\n` +
-                `*Starting in 2 Minutes:* Your BoardingEdu *Conference Call (Con Call)* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, Class: *${gradeLabel}*) is starting at *${timeLabel}*.\n\n` +
-                `Please stay available — our BoardingEdu Manager is connecting the call now!`;
-
-              let sentAny2m = false;
-              if (parentPhoneClean.length === 10) {
-                try {
-                  const pJid = `91${parentPhoneClean}@s.whatsapp.net`;
-                  const sent = await this.sock.sendMessage(pJid, { text: parent2mMsg });
-                  if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
-                  await this.recordWhatsappChatLog(tour.lead, parentPhoneClean, 'outbound', parent2mMsg);
-                  sentAny2m = true;
-                  this.logger.log(`Sent 2-min Con Call WhatsApp reminder to Parent +91${parentPhoneClean}`);
-                } catch (err: any) {
-                  this.logger.warn(`Failed 2-min Con Call reminder to Parent: ${err.message}`);
-                }
-              }
-              if (schoolPhoneClean.length === 10) {
-                try {
-                  const sJid = `91${schoolPhoneClean}@s.whatsapp.net`;
-                  const sent = await this.sock.sendMessage(sJid, { text: school2mMsg });
-                  if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
-                  await this.recordWhatsappChatLog(tour.lead, schoolPhoneClean, 'outbound', school2mMsg);
-                  sentAny2m = true;
-                  this.logger.log(`Sent 2-min Con Call WhatsApp reminder to School ${schoolName} (+91${schoolPhoneClean})`);
-                } catch (err: any) {
-                  this.logger.warn(`Failed 2-min Con Call reminder to School: ${err.message}`);
-                }
-              }
-
-              if (sentAny2m) {
-                ccMeta.reminder2mSent = true;
-                await this.prisma.schoolTour
-                  .update({
-                    where: { id: tour.id },
-                    data: {
-                      postTourFeedback: `CONCALL_JSON:${JSON.stringify(ccMeta)}`,
-                    },
-                  })
-                  .catch(() => {});
-              }
-            }
-
-            continue;
           }
 
-          const isOffline =
-            tour.tourType === 'VISIT_PHYSICAL' ||
-            tour.tourType === 'OFFLINE_CAMPUS' ||
-            String(tour.postTourFeedback || '').toLowerCase().includes('offline');
-          const modeLabel = isOffline ? 'Offline Campus Visit' : 'Online School Visit (Google Meet / Zoom)';
-
-          // 1. 1-Hour Before Manager Dashboard Notification (Real-Time Socket.IO + DB + Bell Badge + Chime)
-          if (diffMin <= 60 && diffMin >= 0 && !tour.managerAlert5mSent) {
+          // 1) Manager Dashboard 1-Hour Alert (ALWAYS fires even if WhatsApp is offline)
+          if (diffMinExact <= 60 && diffMinExact > 0 && !tour.managerAlert5mSent) {
             try {
               await this.notifyManagersAndAdmins(tour.lead, {
-                type: 'zoom_tour_1h_alert',
-                title: `⏰ 1-Hour Reminder: ${modeLabel} (${timeLabel})`,
-                message: `Parent ${parentDisplay} (${studentDisplay}) has a ${modeLabel} for ${schoolName} at ${timeLabel} (in ${Math.max(1, diffMin)} mins).${
-                  !isOffline && tour.zoomMeetingUrl
-                    ? ` Meeting Link: ${tour.zoomMeetingUrl}`
-                    : !isOffline
-                    ? ' Please share the Google Meet / Zoom link with the parent!'
-                    : ''
-                }`,
+                type: isConCall ? 'concall_1h_alert' : 'zoom_tour_1h_alert',
+                title: `1-Hour Reminder: ${modeLabel} (${timeLabel})`,
+                message: `Parent ${parentDisplay} (${studentDisplay}) has a ${modeLabel} with ${schoolName} at ${timeLabel} (in ${Math.max(1, diffMin)} mins).`,
                 relatedEntityId: tour.id,
                 relatedEntityType: 'tour',
                 link: `/tours`,
               });
-
               await this.prisma.schoolTour.update({
                 where: { id: tour.id },
                 data: { managerAlert5mSent: true },
               });
-              this.logger.log(`✅ Sent 1-hour ${modeLabel} reminder to Manager Dashboard for ${studentDisplay} (${timeLabel})`);
             } catch (err: any) {
               this.logger.warn(`Failed sending 1-hour manager reminder: ${err.message}`);
             }
           }
 
-          // 2. 1-Hour Before Automatic WhatsApp Reminder to Parent
+          if (this.tourReminderSentKeys.size > 3000) this.tourReminderSentKeys.clear();
+
+          // 2A) 1-Hour Before Automatic WhatsApp Reminder (Parent + School)
+          const key1h = `${tour.id}:${schedTs}:1h`;
           if (
             this.sock &&
             this.isConnected &&
-            diffMin <= 60 &&
-            diffMin >= 0 &&
+            diffMinExact <= 60 &&
+            diffMinExact > 6 &&
             !tour.reminder10mSent &&
-            tour.lead?.parentPhone
+            !(ccMeta && ccMeta.reminder1hSent) &&
+            !this.tourReminderSentKeys.has(key1h)
           ) {
-            const cleanPhone = tour.lead.parentPhone.replace(/\D/g, '').slice(-10);
-            const parentJid = `91${cleanPhone}@s.whatsapp.net`;
-            const linkSection = isOffline
-              ? `\n📍 *School:* ${schoolName}\nPlease carry a valid ID proof for campus entry.\n`
-              : tour.zoomMeetingUrl
-              ? `\n🔗 *Join Meeting Link:*\n${tour.zoomMeetingUrl}\n`
-              : `\nOur Admission Manager will share your Google Meet / Zoom joining link shortly.\n`;
+            const approxWindow = diffMin >= 45 ? '1 hour' : `${Math.max(1, diffMin)} minutes`;
+            const parent1hMsg =
+              `Hello ${parentDisplay},\n\n` +
+              `*${modeLabel} Reminder:* Your scheduled *${modeLabel}* with *${schoolName}* for *${studentDisplay}* is in *${approxWindow}* at *${timeLabel}* (${dateLabel}).\n\n` +
+              `Our BoardingEdu Manager will coordinate with you on time. Please stay available!`;
+            const school1hMsg =
+              `Hello *${schoolName} Admissions Team*,\n\n` +
+              `*${modeLabel} Reminder:* Your BoardingEdu *${modeLabel}* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, Class: *${gradeLabel}*) is in *${approxWindow}* at *${timeLabel}* (${dateLabel}).\n\n` +
+              `Our BoardingEdu Manager will coordinate with you at the scheduled time.`;
 
-            const reminderMsg =
-              `Hello ${parentDisplay}! 👋\n\n` +
-              `⏰ *Reminder:* Today is your *${modeLabel}* for *${schoolName}* at *${timeLabel}* (in 1 hour)! 🏫\n` +
-              `${linkSection}\n` +
-              `👤 *Student:* ${studentDisplay}\n` +
-              `Please join on time. Looking forward to meeting you! 😊`;
+            const sentAny = await sendDualReminder(
+              tour.lead,
+              parentPhoneClean,
+              schoolPhoneClean,
+              schoolName,
+              parent1hMsg,
+              school1hMsg,
+              `1-hour ${modeLabel}`,
+            );
+            if (sentAny) {
+              this.tourReminderSentKeys.add(key1h);
+              const updateData: any = { reminder10mSent: true };
+              if (ccMeta) {
+                ccMeta.reminder1hSent = true;
+                updateData.postTourFeedback = `CONCALL_JSON:${JSON.stringify(ccMeta)}`;
+              }
+              await this.prisma.schoolTour.update({ where: { id: tour.id }, data: updateData }).catch(() => {});
+            }
+          }
 
+          // 2B) 5-Minute Before Automatic WhatsApp Reminder (Parent + School)
+          const key5m = `${tour.id}:${schedTs}:5m`;
+          if (
+            this.sock &&
+            this.isConnected &&
+            diffMinExact <= 5.5 &&
+            diffMinExact > 2.5 &&
+            !(ccMeta && ccMeta.reminder5mSent) &&
+            !this.tourReminderSentKeys.has(key5m)
+          ) {
+            this.tourReminderSentKeys.add(key5m);
+            const parent5mMsg =
+              `Hello ${parentDisplay},\n\n` +
+              `*Starting in 5 Minutes:* Your *${modeLabel}* with *${schoolName}* for *${studentDisplay}* is scheduled at *${timeLabel}* (${dateLabel}).\n\n` +
+              `Please get ready — our BoardingEdu Manager will connect you shortly!`;
+            const school5mMsg =
+              `Hello *${schoolName} Admissions Team*,\n\n` +
+              `*Starting in 5 Minutes:* Your BoardingEdu *${modeLabel}* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, Class: *${gradeLabel}*) is scheduled at *${timeLabel}* (${dateLabel}).\n\n` +
+              `Please stay ready — our BoardingEdu Manager will coordinate shortly!`;
+
+            const sentAny5m = await sendDualReminder(
+              tour.lead,
+              parentPhoneClean,
+              schoolPhoneClean,
+              schoolName,
+              parent5mMsg,
+              school5mMsg,
+              `5-min ${modeLabel}`,
+            );
+            if (sentAny5m && ccMeta) {
+              ccMeta.reminder5mSent = true;
+              await this.prisma.schoolTour
+                .update({
+                  where: { id: tour.id },
+                  data: { postTourFeedback: `CONCALL_JSON:${JSON.stringify(ccMeta)}` },
+                })
+                .catch(() => {});
+            }
+          }
+
+          // 2C) 2-Minute Before Final Automatic WhatsApp Reminder (Parent + School)
+          const key2m = `${tour.id}:${schedTs}:2m`;
+          if (
+            this.sock &&
+            this.isConnected &&
+            diffMinExact <= 2.5 &&
+            diffMinExact >= -0.5 &&
+            !(ccMeta && ccMeta.reminder2mSent) &&
+            !this.tourReminderSentKeys.has(key2m)
+          ) {
+            this.tourReminderSentKeys.add(key2m);
+            const parent2mMsg =
+              `Hello ${parentDisplay},\n\n` +
+              `*Starting in 2 Minutes:* Your *${modeLabel}* with *${schoolName}* for *${studentDisplay}* is starting at *${timeLabel}*.\n\n` +
+              `Please keep your phone ready — our BoardingEdu Manager is connecting you now!`;
+            const school2mMsg =
+              `Hello *${schoolName} Admissions Team*,\n\n` +
+              `*Starting in 2 Minutes:* Your BoardingEdu *${modeLabel}* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, Class: *${gradeLabel}*) is starting at *${timeLabel}*.\n\n` +
+              `Please stay available — our BoardingEdu Manager is connecting now!`;
+
+            const sentAny2m = await sendDualReminder(
+              tour.lead,
+              parentPhoneClean,
+              schoolPhoneClean,
+              schoolName,
+              parent2mMsg,
+              school2mMsg,
+              `2-min ${modeLabel}`,
+            );
+            if (sentAny2m && ccMeta) {
+              ccMeta.reminder2mSent = true;
+              await this.prisma.schoolTour
+                .update({
+                  where: { id: tour.id },
+                  data: { postTourFeedback: `CONCALL_JSON:${JSON.stringify(ccMeta)}` },
+                })
+                .catch(() => {});
+            }
+          }
+        }
+
+        // 2D) INLINE ONLINE / OFFLINE VISITS saved inside Con Call cards (1h, 5m, 2m to Parent + School)
+        if (this.sock && this.isConnected) {
+          const conCallWithVisits = await this.prisma.schoolTour.findMany({
+            where: {
+              tourType: 'CONFERENCE_CALL',
+              postTourFeedback: { contains: '"visit"' },
+            },
+            include: { lead: true, school: true },
+          });
+
+          for (const cc of conCallWithVisits) {
+            if (!cc.postTourFeedback || !String(cc.postTourFeedback).startsWith('CONCALL_JSON:')) continue;
+            let meta: Record<string, any> = {};
             try {
-              const sent = await this.sock.sendMessage(parentJid, { text: reminderMsg });
-              if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
-              await this.recordWhatsappChatLog(tour.lead, cleanPhone, 'outbound', reminderMsg);
-              await this.prisma.schoolTour.update({
-                where: { id: tour.id },
-                data: { reminder10mSent: true },
-              });
-              this.logger.log(`✅ Sent 1-hour automatic WhatsApp reminder to parent +91${cleanPhone}`);
-            } catch (err: any) {
-              this.logger.warn(`Failed sending 1-hour parent WhatsApp reminder: ${err.message}`);
+              meta = JSON.parse(String(cc.postTourFeedback).slice('CONCALL_JSON:'.length)) || {};
+            } catch {
+              continue;
+            }
+            const visit = meta.visit;
+            if (!visit || !visit.scheduledAt || visit.status === 'COMPLETED') continue;
+            const vDate = new Date(visit.scheduledAt);
+            if (Number.isNaN(vDate.getTime())) continue;
+            const diffMinExact = (vDate.getTime() - now.getTime()) / 60000;
+            if (diffMinExact > 65 || diffMinExact < -1) continue;
+
+            const diffMin = Math.round(diffMinExact);
+            const vTs = vDate.getTime();
+            const vModeLabel =
+              visit.mode === 'OFFLINE_CAMPUS' ? 'Offline Campus Visit' : 'Online School Visit (Zoom / Google Meet)';
+            const parentDisplay = cc.lead?.fatherName || cc.lead?.parentName || 'Parent';
+            const studentDisplay = cc.lead?.studentName || 'Student';
+            const schoolName = cc.schoolName || cc.school?.name || 'Partner School';
+            const gradeLabel = String(cc.lead?.applyingForGrade || cc.lead?.classGrade || 'School Admission').trim();
+            const parentPhoneClean = String(cc.lead?.parentPhone || cc.lead?.whatsappNumber || '')
+              .replace(/\D/g, '')
+              .slice(-10);
+            const schoolPhoneClean = String(
+              cc.school?.phone || (cc.school?.details as any)?.phone || (cc.school?.details as any)?.contact || '',
+            )
+              .replace(/\D/g, '')
+              .slice(-10);
+            const timeLabel = vDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+            const dateLabel = vDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+
+            let metaChanged = false;
+            const k1h = `${cc.id}:inline:${vTs}:1h`;
+            if (diffMinExact <= 60 && diffMinExact > 6 && !visit.reminder1hSent && !this.tourReminderSentKeys.has(k1h)) {
+              const approxWindow = diffMin >= 45 ? '1 hour' : `${Math.max(1, diffMin)} minutes`;
+              const sent = await sendDualReminder(
+                cc.lead,
+                parentPhoneClean,
+                schoolPhoneClean,
+                schoolName,
+                `Hello ${parentDisplay},\n\n*${vModeLabel} Reminder:* Your scheduled *${vModeLabel}* with *${schoolName}* for *${studentDisplay}* is in *${approxWindow}* at *${timeLabel}* (${dateLabel}).\n\nPlease stay available on time!`,
+                `Hello *${schoolName} Admissions Team*,\n\n*${vModeLabel} Reminder:* Your BoardingEdu *${vModeLabel}* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, Class: *${gradeLabel}*) is in *${approxWindow}* at *${timeLabel}* (${dateLabel}).`,
+                `1-hour inline ${vModeLabel}`,
+              );
+              if (sent) {
+                this.tourReminderSentKeys.add(k1h);
+                visit.reminder1hSent = true;
+                metaChanged = true;
+              }
+            }
+
+            const k5m = `${cc.id}:inline:${vTs}:5m`;
+            if (diffMinExact <= 5.5 && diffMinExact > 2.5 && !visit.reminder5mSent && !this.tourReminderSentKeys.has(k5m)) {
+              this.tourReminderSentKeys.add(k5m);
+              const sent = await sendDualReminder(
+                cc.lead,
+                parentPhoneClean,
+                schoolPhoneClean,
+                schoolName,
+                `Hello ${parentDisplay},\n\n*Starting in 5 Minutes:* Your *${vModeLabel}* with *${schoolName}* for *${studentDisplay}* is scheduled at *${timeLabel}* (${dateLabel}). Please get ready!`,
+                `Hello *${schoolName} Admissions Team*,\n\n*Starting in 5 Minutes:* Your BoardingEdu *${vModeLabel}* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, Class: *${gradeLabel}*) is scheduled at *${timeLabel}* (${dateLabel}).`,
+                `5-min inline ${vModeLabel}`,
+              );
+              if (sent) {
+                visit.reminder5mSent = true;
+                metaChanged = true;
+              }
+            }
+
+            const k2m = `${cc.id}:inline:${vTs}:2m`;
+            if (diffMinExact <= 2.5 && diffMinExact >= -0.5 && !visit.reminder2mSent && !this.tourReminderSentKeys.has(k2m)) {
+              this.tourReminderSentKeys.add(k2m);
+              const sent = await sendDualReminder(
+                cc.lead,
+                parentPhoneClean,
+                schoolPhoneClean,
+                schoolName,
+                `Hello ${parentDisplay},\n\n*Starting in 2 Minutes:* Your *${vModeLabel}* with *${schoolName}* for *${studentDisplay}* is starting at *${timeLabel}*. Please join on time!`,
+                `Hello *${schoolName} Admissions Team*,\n\n*Starting in 2 Minutes:* Your BoardingEdu *${vModeLabel}* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, Class: *${gradeLabel}*) is starting at *${timeLabel}*.`,
+                `2-min inline ${vModeLabel}`,
+              );
+              if (sent) {
+                visit.reminder2mSent = true;
+                metaChanged = true;
+              }
+            }
+
+            if (metaChanged) {
+              meta.visit = visit;
+              await this.prisma.schoolTour
+                .update({ where: { id: cc.id }, data: { postTourFeedback: `CONCALL_JSON:${JSON.stringify(meta)}` } })
+                .catch(() => {});
             }
           }
         }

@@ -2534,10 +2534,13 @@ export class AdmissionsService {
     }
 
     const prevVisit = existingMeta.visit && typeof existingMeta.visit === 'object' ? existingMeta.visit : {};
+    const scheduledAtChanged =
+      body.scheduledAt !== undefined && String(body.scheduledAt || '') !== String(prevVisit.scheduledAt || '');
     const nextVisit = {
       ...prevVisit,
       ...(body.mode !== undefined ? { mode: body.mode } : {}),
       ...(body.scheduledAt !== undefined ? { scheduledAt: body.scheduledAt } : {}),
+      ...(scheduledAtChanged ? { reminder1hSent: false, reminder5mSent: false, reminder2mSent: false } : {}),
       ...(body.status !== undefined ? { status: body.status } : {}),
       ...(body.parentRating !== undefined ? { parentRating: body.parentRating } : {}),
       ...(body.parentNote !== undefined ? { parentNote: String(body.parentNote || '').trim() } : {}),
@@ -2600,6 +2603,7 @@ export class AdmissionsService {
       try {
         const meta = JSON.parse(String(nextFeedback).slice('CONCALL_JSON:'.length)) || {};
         meta.reminder1hSent = false;
+        meta.reminder5mSent = false;
         meta.reminder2mSent = false;
         nextFeedback = `CONCALL_JSON:${JSON.stringify(meta)}`;
       } catch {}
