@@ -30,7 +30,10 @@ async function bootstrap() {
     helmet({
       contentSecurityPolicy: false,
       crossOriginEmbedderPolicy: false,
-      hsts: process.env.NODE_ENV === 'production',
+      hsts:
+        process.env.NODE_ENV === 'production'
+          ? { maxAge: 31536000, includeSubDomains: true, preload: true }
+          : false,
     }),
   );
   app.use(compression());
@@ -106,10 +109,11 @@ async function bootstrap() {
   if (resolvedDist) {
     app.useStaticAssets(resolvedDist, {
       setHeaders: (res: Response, filePath: string) => {
-        if (filePath.endsWith('index.html') || filePath.endsWith('sw.js') || filePath.endsWith('registerSW.js')) {
-          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-          res.setHeader('Pragma', 'no-cache');
-          res.setHeader('Expires', '0');
+        if (filePath.endsWith('index.html')) {
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        } else if (filePath.endsWith('sw.js') || filePath.endsWith('registerSW.js')) {
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
         }
       },
     });
@@ -122,7 +126,8 @@ async function bootstrap() {
         !req.url.startsWith('/notifications') &&
         !req.url.includes('.')
       ) {
-        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
         return res.sendFile(path.join(resolvedDist, 'index.html'), (err) => {
           if (err) next();
         });

@@ -1195,7 +1195,7 @@ export default function LoginPage() {
       )}
 
       {authView === 'login' && (
-        <div className="auth-wrapper">
+        <main className="auth-wrapper">
           <div className="auth-card">
             {/* Official BoardingEdu Logo Header */}
             <div style={{ textAlign: 'center', marginBottom: '20px' }}>
@@ -1208,11 +1208,15 @@ export default function LoginPage() {
                 }}
               >
                 <img
-                  src="/boardingedu-logo.png"
+                  src="/boardingedu-logo.webp"
                   alt="BoardingEdu - Connecting Parents & Schools"
+                  width={115}
+                  height={115}
+                  fetchPriority="high"
+                  decoding="async"
                   style={{
                     height: '115px',
-                    width: 'auto',
+                    width: '115px',
                     maxWidth: '260px',
                     objectFit: 'contain',
                     display: 'block',
@@ -1540,7 +1544,7 @@ export default function LoginPage() {
               </a>
             </div>
           </div>
-        </div>
+        </main>
       )}
 
       {showPrivacyModal && (

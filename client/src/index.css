@@ -167,8 +167,8 @@ body {
 .auth-role-divider span {
   padding: 0 12px;
   font-size: 12px;
-  color: #8C9BAE;
-  font-weight: 500;
+  color: #475569;
+  font-weight: 600;
 }
 
 .auth-role-grid {
@@ -197,17 +197,17 @@ body {
 
 .auth-role-card.admin {
   background: #EBF3FE;
-  color: #2563EB;
+  color: #1D4ED8;
 }
 
 .auth-role-card.manager {
   background: #EAF7EE;
-  color: #16A34A;
+  color: #166534;
 }
 
 .auth-role-card.counsellor {
   background: #FFF5EA;
-  color: #D97706;
+  color: #92400E;
 }
 
 .auth-role-card.selected.admin {
