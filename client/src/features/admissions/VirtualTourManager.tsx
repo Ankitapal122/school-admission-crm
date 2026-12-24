@@ -54,6 +54,90 @@ interface TourItem {
   };
 }
 
+function toLocalDateTimeStr(dateInput?: string | Date): string {
+  const d = dateInput ? new Date(dateInput) : new Date(Date.now() + 86400000);
+  if (Number.isNaN(d.getTime())) return new Date(Date.now() + 86400000).toISOString().slice(0, 16);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function DateTimeAmPmInput({
+  value,
+  onChange,
+  compact = false,
+}: {
+  value: string;
+  onChange: (nextVal: string) => void;
+  compact?: boolean;
+}) {
+  const safeVal = value && value.includes('T') ? value : toLocalDateTimeStr();
+  const [datePart, timePartRaw = '11:00'] = safeVal.split('T');
+  const [hRaw = '11', mRaw = '00'] = timePartRaw.split(':');
+  const h24 = Math.min(23, Math.max(0, Number(hRaw) || 0));
+  const minVal = Math.min(59, Math.max(0, Number(mRaw) || 0));
+  const ampm: 'AM' | 'PM' = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+
+  const emit = (nextDate: string, nextH12: number, nextMin: number, nextAmPm: 'AM' | 'PM') => {
+    let computed24 = nextH12 % 12;
+    if (nextAmPm === 'PM') computed24 += 12;
+    const hh = String(computed24).padStart(2, '0');
+    const mm = String(nextMin).padStart(2, '0');
+    onChange(`${nextDate || datePart}T${hh}:${mm}`);
+  };
+
+  const ctrlStyle: React.CSSProperties = compact
+    ? { fontSize: '11.5px', padding: '4px 6px', height: '30px', minWidth: 0 }
+    : { fontSize: '12.5px', padding: '6px 8px', height: '36px', minWidth: 0 };
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', width: '100%' }}>
+      <input
+        type="date"
+        className="form-control"
+        style={{ ...ctrlStyle, flex: '1 1 122px' }}
+        value={datePart}
+        onChange={(e) => emit(e.target.value, h12, minVal, ampm)}
+      />
+      <select
+        className="form-control"
+        style={{ ...ctrlStyle, width: compact ? '54px' : '62px', flexShrink: 0 }}
+        value={h12}
+        onChange={(e) => emit(datePart, Number(e.target.value), minVal, ampm)}
+        aria-label="Hour"
+      >
+        {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((hr) => (
+          <option key={hr} value={hr}>
+            {String(hr).padStart(2, '0')}
+          </option>
+        ))}
+      </select>
+      <select
+        className="form-control"
+        style={{ ...ctrlStyle, width: compact ? '54px' : '62px', flexShrink: 0 }}
+        value={minVal}
+        onChange={(e) => emit(datePart, h12, Number(e.target.value), ampm)}
+        aria-label="Minute"
+      >
+        {Array.from({ length: 60 }, (_, i) => i).map((mn) => (
+          <option key={mn} value={mn}>
+            {String(mn).padStart(2, '0')}
+          </option>
+        ))}
+      </select>
+      <select
+        className="form-control"
+        style={{ ...ctrlStyle, width: compact ? '60px' : '68px', flexShrink: 0, fontWeight: 700, color: '#1D4ED8' }}
+        value={ampm}
+        onChange={(e) => emit(datePart, h12, minVal, e.target.value as 'AM' | 'PM')}
+        aria-label="AM or PM"
+      >
+        <option value="AM">AM</option>
+        <option value="PM">PM</option>
+      </select>
+    </div>
+  );
+}
+
 export function VirtualTourManager({
   leads = [],
   schools = [],
@@ -97,7 +181,7 @@ export function VirtualTourManager({
   const [showConCallView, setShowConCallView] = useState(false);
   const [newLeadId, setNewLeadId] = useState('');
   const [newSchoolId, setNewSchoolId] = useState('');
-  const [newTourType, setNewTourType] = useState<'CONFERENCE_CALL' | 'ONLINE_ZOOM' | 'VISIT_PHYSICAL' | 'RESCHEDULED'>('ONLINE_ZOOM');
+  const [newTourType, setNewTourType] = useState<'CONFERENCE_CALL' | 'ONLINE_ZOOM' | 'VISIT_PHYSICAL' | 'RESCHEDULED'>('CONFERENCE_CALL');
   const [conCallSubType, setConCallSubType] = useState<'CON_CALL' | 'WHATSAPP_CONF' | 'MANAGER_CONF'>('CON_CALL');
   const [newConCallMode, setNewConCallMode] = useState<ConCallMode>('NORMAL_CALL');
   const [rescheduleMode, setRescheduleMode] = useState<'ONLINE' | 'OFFLINE'>('ONLINE');
@@ -109,6 +193,8 @@ export function VirtualTourManager({
   const [scheduling, setScheduling] = useState(false);
   const [selectedLeadDetail, setSelectedLeadDetail] = useState<any | null>(null);
   const [loadingLeadSchools, setLoadingLeadSchools] = useState(false);
+  const [leadDropdownOpen, setLeadDropdownOpen] = useState(false);
+  const [leadSearchQuery, setLeadSearchQuery] = useState('');
   const [schoolDropdownOpen, setSchoolDropdownOpen] = useState(false);
   const [schoolSearchQuery, setSchoolSearchQuery] = useState('');
   const [showAllAreaSchools, setShowAllAreaSchools] = useState(false);
@@ -475,6 +561,32 @@ export function VirtualTourManager({
     fetchTours();
   }, []);
 
+  // Leads that already have an active card below (hide them when scheduling a fresh lead)
+  const existingTourLeadIds = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const t of tours) {
+      if (t.leadId && String(t.status || '').toUpperCase() !== 'CANCELLED') {
+        set.add(t.leadId);
+      }
+    }
+    return set;
+  }, [tours]);
+
+  // Leads that already have an Online/Offline Visit card or inline visit
+  const existingVisitLeadIds = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const t of tours) {
+      if (!t.leadId || String(t.status || '').toUpperCase() === 'CANCELLED') continue;
+      if (t.tourType === 'ONLINE_ZOOM' || t.tourType === 'VISIT_PHYSICAL' || t.tourType === 'OFFLINE_CAMPUS') {
+        set.add(t.leadId);
+      } else if (t.tourType === 'CONFERENCE_CALL') {
+        const parsed = parseConCallPayload(t.postTourFeedback);
+        if (parsed.visit?.scheduledAt) set.add(t.leadId);
+      }
+    }
+    return set;
+  }, [tours]);
+
   // Leads that have at least one Conference Call (Con Call) — required before Online/Offline School Visit
   const conCallLeadIds = React.useMemo(() => {
     const set = new Set<string>();
@@ -488,9 +600,18 @@ export function VirtualTourManager({
     !showConCallView && (newTourType === 'ONLINE_ZOOM' || newTourType === 'VISIT_PHYSICAL');
 
   const modalSelectableLeads = React.useMemo(() => {
-    if (!requiresConCallLead) return leads;
-    return leads.filter((l) => conCallLeadIds.has(l.id));
-  }, [leads, requiresConCallLead, conCallLeadIds]);
+    const sortedLeads = [...leads].sort((a, b) => {
+      const tA = new Date(a.createdAt || a.updatedAt || 0).getTime();
+      const tB = new Date(b.createdAt || b.updatedAt || 0).getTime();
+      return tB - tA;
+    });
+    if (newTourType === 'RESCHEDULED') return sortedLeads;
+    if (requiresConCallLead) {
+      return sortedLeads.filter((l) => conCallLeadIds.has(l.id) && !existingVisitLeadIds.has(l.id));
+    }
+    // Fresh / new leads only (exclude leads that already have a card below)
+    return sortedLeads.filter((l) => !existingTourLeadIds.has(l.id));
+  }, [leads, newTourType, requiresConCallLead, conCallLeadIds, existingTourLeadIds, existingVisitLeadIds]);
 
   const handleScheduleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -925,6 +1046,9 @@ export function VirtualTourManager({
           <button
             className="btn btn-sm btn-primary"
             onClick={() => {
+              setNewLeadId('');
+              setNewSchoolId('');
+              setNewTourType('CONFERENCE_CALL');
               setShowConCallView(false);
               setShowScheduleModal(true);
             }}
@@ -1349,31 +1473,31 @@ export function VirtualTourManager({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '4px', flexWrap: 'wrap' }}>
                     <span style={{ color: '#64748B' }}>Scheduled For:</span>
                     {editingTimeTourId === tour.id ? (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', width: '100%', marginTop: '4px' }}>
-                        <input
-                          type="datetime-local"
-                          className="form-control form-control-sm"
-                          style={{ flex: '1 1 150px', fontSize: '11.5px', padding: '4px 7px' }}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '100%', marginTop: '4px' }}>
+                        <DateTimeAmPmInput
                           value={editingTimeValue}
-                          onChange={(e) => setEditingTimeValue(e.target.value)}
+                          onChange={setEditingTimeValue}
+                          compact
                         />
-                        <button
-                          type="button"
-                          disabled={savingEditedTime}
-                          onClick={() => handleSaveEditedScheduledTime(tour)}
-                          className="btn btn-sm btn-primary"
-                          style={{ fontSize: '11px', padding: '4px 9px', fontWeight: 700 }}
-                        >
-                          {savingEditedTime ? '...' : 'Save'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingTimeTourId(null)}
-                          className="btn btn-sm btn-outline"
-                          style={{ fontSize: '11px', padding: '4px 8px' }}
-                        >
-                          Cancel
-                        </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            onClick={() => setEditingTimeTourId(null)}
+                            className="btn btn-sm btn-outline"
+                            style={{ fontSize: '11px', padding: '4px 10px' }}
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingEditedTime}
+                            onClick={() => handleSaveEditedScheduledTime(tour)}
+                            className="btn btn-sm btn-primary"
+                            style={{ fontSize: '11px', padding: '4px 12px', fontWeight: 700 }}
+                          >
+                            {savingEditedTime ? 'Saving...' : 'Save Time'}
+                          </button>
+                        </div>
                       </div>
                     ) : (
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
@@ -1795,15 +1919,13 @@ export function VirtualTourManager({
                             </button>
                           </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                            <input
-                              type="datetime-local"
-                              className="form-control form-control-sm"
-                              style={{ flex: '1 1 150px', fontSize: '11.5px', padding: '5px 8px' }}
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            <DateTimeAmPmInput
                               value={activeDt}
-                              onChange={(e) =>
-                                setInlineVisitDateMap((prev) => ({ ...prev, [tour.id]: e.target.value }))
+                              onChange={(val) =>
+                                setInlineVisitDateMap((prev) => ({ ...prev, [tour.id]: val }))
                               }
+                              compact
                             />
                             <button
                               type="button"
@@ -1811,15 +1933,16 @@ export function VirtualTourManager({
                               onClick={() => handleSaveInlineVisitSchedule(tour, activeMode, activeDt)}
                               className="btn btn-sm btn-primary"
                               style={{
-                                fontSize: '11px',
+                                width: '100%',
+                                fontSize: '11.5px',
                                 fontWeight: 700,
                                 padding: '6px 10px',
                                 background: '#1E40AF',
                                 borderColor: '#1E40AF',
                                 display: 'inline-flex',
                                 alignItems: 'center',
-                                gap: '4px',
-                                whiteSpace: 'nowrap',
+                                justifyContent: 'center',
+                                gap: '5px',
                               }}
                             >
                               <CrmIcon name="calendar" size={12} color="#FFFFFF" />
@@ -2068,43 +2191,155 @@ export function VirtualTourManager({
                     gap: '12px',
                   }}
                 >
-                  <div className="form-group" style={{ marginBottom: 0 }}>
+                  <div className="form-group" style={{ marginBottom: 0, position: 'relative' }}>
                     <label className="form-label">
                       Select Student Lead *{' '}
-                      {requiresConCallLead && (
+                      {requiresConCallLead ? (
                         <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#0F766E', marginLeft: '4px' }}>
                           (Con Call Parents Only)
                         </span>
-                      )}
+                      ) : newTourType !== 'RESCHEDULED' ? (
+                        <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#2563EB', marginLeft: '4px' }}>
+                          (New Leads Only — {modalSelectableLeads.length})
+                        </span>
+                      ) : null}
                     </label>
-                    <select
-                      className="form-control"
-                      required
-                      value={requiresConCallLead && newLeadId && !conCallLeadIds.has(newLeadId) ? '' : newLeadId}
-                      onChange={(e) => {
-                        const nextId = e.target.value;
-                        setNewLeadId(nextId);
-                        if (requiresConCallLead && nextId) {
-                          const ccTour = tours.find((t) => t.tourType === 'CONFERENCE_CALL' && t.leadId === nextId);
-                          setNewSchoolId(ccTour?.schoolId || '');
-                        } else {
-                          setNewSchoolId('');
-                        }
-                      }}
-                    >
-                      <option value="">
-                        {requiresConCallLead
-                          ? modalSelectableLeads.length > 0
-                            ? '-- Select Con Call Parent / Lead --'
-                            : '-- No Con Call Parents Available (Schedule Con Call First) --'
-                          : '-- Select Student / Lead --'}
-                      </option>
-                      {modalSelectableLeads.map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.studentName} (Parent: {l.parentName || 'Parent'} - {l.fatherPhone || l.mobile || l.parentPhone || ''})
-                        </option>
-                      ))}
-                    </select>
+                    {/* Contained In-Box Lead Dropdown (Never overflows outside modal!) */}
+                    {(() => {
+                      const activeLeadObj = modalSelectableLeads.find((l) => l.id === newLeadId) || null;
+                      const lq = leadSearchQuery.trim().toLowerCase();
+                      const filteredLeads = lq
+                        ? modalSelectableLeads.filter((l) =>
+                            `${l.studentName || ''} ${l.parentName || ''} ${l.fatherName || ''} ${l.fatherPhone || l.mobile || l.parentPhone || ''}`
+                              .toLowerCase()
+                              .includes(lq)
+                          )
+                        : modalSelectableLeads;
+                      return (
+                        <>
+                          <button
+                            type="button"
+                            className="form-control"
+                            onClick={() => {
+                              setLeadDropdownOpen((v) => !v);
+                              setSchoolDropdownOpen(false);
+                            }}
+                            style={{
+                              width: '100%',
+                              maxWidth: '100%',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '8px',
+                              textAlign: 'left',
+                              background: '#FFFFFF',
+                              cursor: 'pointer',
+                              minHeight: '38px',
+                            }}
+                          >
+                            <span
+                              style={{
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                minWidth: 0,
+                                flex: 1,
+                                color: activeLeadObj ? '#0F172A' : '#475569',
+                                fontWeight: activeLeadObj ? 600 : 400,
+                              }}
+                            >
+                              {activeLeadObj
+                                ? `${activeLeadObj.studentName} (Parent: ${activeLeadObj.parentName || 'Parent'} - ${activeLeadObj.fatherPhone || activeLeadObj.mobile || activeLeadObj.parentPhone || ''})`
+                                : requiresConCallLead
+                                ? modalSelectableLeads.length > 0
+                                  ? '-- Select Con Call Parent / Lead --'
+                                  : '-- No Pending Con Call Parents --'
+                                : modalSelectableLeads.length > 0
+                                ? '-- Select New Student / Lead --'
+                                : '-- All Leads Already Scheduled Below --'}
+                            </span>
+                            <span style={{ fontSize: '11px', color: '#64748B', flexShrink: 0 }}>
+                              {leadDropdownOpen ? '▴' : '▾'}
+                            </span>
+                          </button>
+
+                          {leadDropdownOpen && (
+                            <div
+                              style={{
+                                marginTop: '6px',
+                                width: '100%',
+                                maxWidth: '100%',
+                                boxSizing: 'border-box',
+                                background: '#FFFFFF',
+                                border: '1.5px solid #93C5FD',
+                                borderRadius: '10px',
+                                boxShadow: '0 8px 22px rgba(15, 23, 42, 0.12)',
+                                overflow: 'hidden',
+                              }}
+                            >
+                              <div style={{ padding: '7px 8px', borderBottom: '1px solid #F1F5F9', background: '#F8FAFC' }}>
+                                <input
+                                  type="text"
+                                  className="form-control"
+                                  style={{ fontSize: '12px', padding: '5px 9px', width: '100%', boxSizing: 'border-box' }}
+                                  placeholder="Search student name, parent, or mobile..."
+                                  value={leadSearchQuery}
+                                  onChange={(e) => setLeadSearchQuery(e.target.value)}
+                                  autoFocus
+                                />
+                              </div>
+                              <div style={{ maxHeight: '190px', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                                {filteredLeads.length === 0 ? (
+                                  <div style={{ padding: '12px', fontSize: '12px', color: '#64748B', textAlign: 'center' }}>
+                                    No matching leads found.
+                                  </div>
+                                ) : (
+                                  filteredLeads.map((l) => {
+                                    const active = l.id === newLeadId;
+                                    return (
+                                      <button
+                                        key={l.id}
+                                        type="button"
+                                        onClick={() => {
+                                          setNewLeadId(l.id);
+                                          if (requiresConCallLead) {
+                                            const ccTour = tours.find((t) => t.tourType === 'CONFERENCE_CALL' && t.leadId === l.id);
+                                            setNewSchoolId(ccTour?.schoolId || '');
+                                          } else {
+                                            setNewSchoolId('');
+                                          }
+                                          setLeadDropdownOpen(false);
+                                          setLeadSearchQuery('');
+                                        }}
+                                        style={{
+                                          width: '100%',
+                                          textAlign: 'left',
+                                          padding: '8px 11px',
+                                          border: 'none',
+                                          borderBottom: '1px solid #F1F5F9',
+                                          background: active ? '#EFF6FF' : '#FFFFFF',
+                                          cursor: 'pointer',
+                                          display: 'flex',
+                                          flexDirection: 'column',
+                                          gap: '2px',
+                                        }}
+                                      >
+                                        <span style={{ fontSize: '12.5px', fontWeight: active ? 800 : 700, color: active ? '#1D4ED8' : '#0F172A' }}>
+                                          {l.studentName}
+                                        </span>
+                                        <span style={{ fontSize: '11px', color: '#64748B' }}>
+                                          Parent: {l.parentName || l.fatherName || 'Parent'} • {l.fatherPhone || l.mobile || l.parentPhone || 'N/A'}
+                                        </span>
+                                      </button>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                     {requiresConCallLead && (
                       <div style={{ marginTop: '4px', fontSize: '11px', color: modalSelectableLeads.length > 0 ? '#0F766E' : '#B45309', fontWeight: 600, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
                         <span>
@@ -2477,18 +2712,12 @@ export function VirtualTourManager({
                       </div>
                     </div>
 
-                    {/* Scheduled Date & Time * */}
+                    {/* Scheduled Date & Time (AM / PM) * */}
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 800, color: '#0F172A', fontSize: '12.5px' }}>
-                        <CrmIcon name="calendar" size={14} color="#2563EB" /> Scheduled Date &amp; Time *
+                        <CrmIcon name="calendar" size={14} color="#2563EB" /> Scheduled Date &amp; Time (AM / PM) *
                       </label>
-                      <input
-                        type="datetime-local"
-                        className="form-control"
-                        required
-                        value={newScheduledAt}
-                        onChange={(e) => setNewScheduledAt(e.target.value)}
-                      />
+                      <DateTimeAmPmInput value={newScheduledAt} onChange={setNewScheduledAt} />
                     </div>
                   </>
                 ) : (
@@ -2622,14 +2851,8 @@ export function VirtualTourManager({
                     )}
 
                     <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Scheduled Date &amp; Time *</label>
-                      <input
-                        type="datetime-local"
-                        className="form-control"
-                        required
-                        value={newScheduledAt}
-                        onChange={(e) => setNewScheduledAt(e.target.value)}
-                      />
+                      <label className="form-label">Scheduled Date &amp; Time (AM / PM) *</label>
+                      <DateTimeAmPmInput value={newScheduledAt} onChange={setNewScheduledAt} />
                     </div>
                   </>
                 )}
