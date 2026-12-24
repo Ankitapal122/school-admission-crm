@@ -141,6 +141,33 @@ export function VirtualTourManager({
   const [ccAltDropdownOpen, setCcAltDropdownOpen] = useState(false);
   const [savingConCallFeedback, setSavingConCallFeedback] = useState(false);
 
+  // Inline Edit Scheduled Date & Time on Card
+  const [editingTimeTourId, setEditingTimeTourId] = useState<string | null>(null);
+  const [editingTimeValue, setEditingTimeValue] = useState<string>('');
+  const [savingEditedTime, setSavingEditedTime] = useState(false);
+
+  const handleSaveEditedScheduledTime = async (tour: TourItem) => {
+    if (!editingTimeValue) {
+      onShowToast('Please pick a valid date & time.', 'warning');
+      return;
+    }
+    setSavingEditedTime(true);
+    try {
+      await apiCall(`/applications/tours/${tour.id}/reschedule-time`, 'PATCH', {
+        scheduledAt: new Date(editingTimeValue).toISOString(),
+      });
+      onShowToast('Scheduled Date & Time updated successfully!', 'success');
+      setEditingTimeTourId(null);
+      setEditingTimeValue('');
+      fetchTours();
+      onRefresh();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to update scheduled time.', 'danger');
+    } finally {
+      setSavingEditedTime(false);
+    }
+  };
+
   // Inline Visit Mode & Date inside the same Con Call Card (NO duplicate boxes!)
   const [inlineVisitModeMap, setInlineVisitModeMap] = useState<Record<string, InlineVisitMode>>({});
   const [inlineVisitDateMap, setInlineVisitDateMap] = useState<Record<string, string>>({});
@@ -480,6 +507,26 @@ export function VirtualTourManager({
         'warning',
       );
       return;
+    }
+    if (newTourType !== 'RESCHEDULED') {
+      const selectedScObj = schools.find((s) => s.id === newSchoolId);
+      const selectedScNameLower = String(selectedScObj?.name || '').trim().toLowerCase();
+      const existingDup = tours.find((t) => {
+        if (t.leadId !== newLeadId || t.tourType !== newTourType) return false;
+        if (String(t.status || '').toUpperCase() === 'CANCELLED') return false;
+        if (newSchoolId && t.schoolId) return t.schoolId === newSchoolId;
+        if (selectedScNameLower && (t.schoolName || t.school?.name)) {
+          return String(t.schoolName || t.school?.name).trim().toLowerCase() === selectedScNameLower;
+        }
+        return !newSchoolId;
+      });
+      if (existingDup) {
+        onShowToast(
+          `Already scheduled for this student & school! Use the "Edit" button on the existing card to change the date & time.`,
+          'warning',
+        );
+        return;
+      }
     }
     setScheduling(true);
     try {
@@ -1299,17 +1346,75 @@ export function VirtualTourManager({
                     fontSize: '12px',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', marginBottom: '4px', flexWrap: 'wrap' }}>
                     <span style={{ color: '#64748B' }}>Scheduled For:</span>
-                    <strong style={{ color: '#0F172A' }}>
-                      {new Date(tour.scheduledAt).toLocaleString('en-IN', {
-                        day: 'numeric',
-                        month: 'short',
-                        year: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </strong>
+                    {editingTimeTourId === tour.id ? (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', width: '100%', marginTop: '4px' }}>
+                        <input
+                          type="datetime-local"
+                          className="form-control form-control-sm"
+                          style={{ flex: '1 1 150px', fontSize: '11.5px', padding: '4px 7px' }}
+                          value={editingTimeValue}
+                          onChange={(e) => setEditingTimeValue(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          disabled={savingEditedTime}
+                          onClick={() => handleSaveEditedScheduledTime(tour)}
+                          className="btn btn-sm btn-primary"
+                          style={{ fontSize: '11px', padding: '4px 9px', fontWeight: 700 }}
+                        >
+                          {savingEditedTime ? '...' : 'Save'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingTimeTourId(null)}
+                          className="btn btn-sm btn-outline"
+                          style={{ fontSize: '11px', padding: '4px 8px' }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        <strong style={{ color: '#0F172A' }}>
+                          {new Date(tour.scheduledAt).toLocaleString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </strong>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingTimeTourId(tour.id);
+                            const dt = new Date(tour.scheduledAt);
+                            const localIso = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000)
+                              .toISOString()
+                              .slice(0, 16);
+                            setEditingTimeValue(localIso);
+                          }}
+                          title="Edit Scheduled Date & Time"
+                          style={{
+                            border: '1px solid #BFDBFE',
+                            background: '#EFF6FF',
+                            color: '#1D4ED8',
+                            borderRadius: '5px',
+                            padding: '1px 7px',
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px',
+                          }}
+                        >
+                          <CrmIcon name="edit" size={10} color="#1D4ED8" /> Edit
+                        </button>
+                      </div>
+                    )}
                   </div>
                   {isZoom && tour.zoomMeetingUrl ? (
                     <div

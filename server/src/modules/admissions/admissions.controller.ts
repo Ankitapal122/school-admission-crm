@@ -220,6 +220,16 @@ export class AdmissionsController {
     return this.admissionsService.saveInlineVisit(tourId, body, req.user);
   }
 
+  @Patch('tours/:id/reschedule-time')
+  @Roles('super_admin', 'manager', 'jr_counsellor', 'SUPER_ADMIN', 'SENIOR_MANAGER', 'COUNSELLOR')
+  updateTourScheduledTime(
+    @Param('id') tourId: string,
+    @Body() body: any,
+    @Req() req: any,
+  ) {
+    return this.admissionsService.updateTourScheduledTime(tourId, body, req.user);
+  }
+
   @Delete('tours/:id')
   @Roles('super_admin', 'SUPER_ADMIN')
   deleteTour(@Param('id') tourId: string, @Req() req: any) {

@@ -1941,6 +1941,29 @@ export class AdmissionsService {
       schoolName = s?.name || null;
     }
 
+    // Prevent duplicate Con Call / Visit cards for the same Lead + same School + same Type
+    if (tourType !== 'RESCHEDULED') {
+      const duplicate = await this.prisma.schoolTour.findFirst({
+        where: {
+          leadId: lead.id,
+          tourType,
+          status: { notIn: ['CANCELLED', 'cancelled'] },
+          ...(schoolId
+            ? { schoolId }
+            : schoolName
+            ? { schoolName: { equals: schoolName, mode: 'insensitive' } }
+            : {}),
+        },
+        select: { id: true, scheduledAt: true },
+      });
+      if (duplicate) {
+        const label = isConCall ? 'Con Call' : tourType === 'ONLINE_ZOOM' ? 'Online Visit' : 'Campus Visit';
+        throw new BadRequestException(
+          `Duplicate blocked: A ${label} for ${lead.studentName} (${schoolName || 'this school'}) already exists. Please use the Edit button on the existing card to change the scheduled date & time.`,
+        );
+      }
+    }
+
     const initialFeedback = isConCall
       ? `CONCALL_JSON:${JSON.stringify({
           conCallMode,
@@ -2557,6 +2580,56 @@ export class AdmissionsService {
       .catch(() => null);
 
     return { success: true, tour: updated, visit: nextVisit };
+  }
+
+  async updateTourScheduledTime(tourId: string, body: any, actor: any) {
+    const tour = await this.prisma.schoolTour.findUnique({
+      where: { id: tourId },
+      include: { lead: true, school: true },
+    });
+    if (!tour) throw new NotFoundException('Tour / Con Call not found');
+    if (!body?.scheduledAt) throw new BadRequestException('scheduledAt is required');
+
+    const nextDate = new Date(body.scheduledAt);
+    if (Number.isNaN(nextDate.getTime())) {
+      throw new BadRequestException('Invalid scheduledAt date');
+    }
+
+    let nextFeedback = tour.postTourFeedback;
+    if (tour.tourType === 'CONFERENCE_CALL' && nextFeedback && String(nextFeedback).startsWith('CONCALL_JSON:')) {
+      try {
+        const meta = JSON.parse(String(nextFeedback).slice('CONCALL_JSON:'.length)) || {};
+        meta.reminder1hSent = false;
+        meta.reminder2mSent = false;
+        nextFeedback = `CONCALL_JSON:${JSON.stringify(meta)}`;
+      } catch {}
+    }
+
+    const updated = await this.prisma.schoolTour.update({
+      where: { id: tourId },
+      data: {
+        scheduledAt: nextDate,
+        reminder10mSent: false,
+        managerAlert5mSent: false,
+        postTourFeedback: nextFeedback,
+      },
+      include: { lead: true, school: true },
+    });
+
+    const schoolName = tour.schoolName || tour.school?.name || 'School';
+    await this.prisma.leadRemark
+      .create({
+        data: {
+          leadId: tour.leadId,
+          userId: actor?.id || null,
+          userName: actor?.fullName || 'Manager',
+          userRole: actor?.role || 'MANAGER',
+          content: `${tour.tourType === 'CONFERENCE_CALL' ? 'Con Call' : 'Visit'} scheduled time updated for ${schoolName} to ${nextDate.toLocaleString('en-IN')}.`,
+        },
+      })
+      .catch(() => null);
+
+    return { success: true, tour: updated };
   }
 
   // =========================================================================
