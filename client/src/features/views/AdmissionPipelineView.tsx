@@ -1,0 +1,1794 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { apiCall } from '../../lib/api';
+import { parseConCallPayload } from '../../lib/conCallUtils';
+import CrmIcon from '../../components/CrmIcon';
+import StudentRecordView from './StudentRecordView';
+
+export type PipelineSection = 'conference-call' | 'campus-visiting' | 'admission' | 'student-record';
+
+interface Props {
+  section: PipelineSection;
+  leads: any[];
+  admissions: any[];
+  schools: any[];
+  onNavigateTab: (tab: string) => void;
+  onRefresh: () => void;
+  onShowToast: (msg: string, type?: 'success' | 'danger' | 'warning') => void;
+}
+
+const toIstDateKey = (dt: Date | string | null | undefined): string => {
+  if (!dt) return '';
+  const d = new Date(dt);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }); // YYYY-MM-DD in IST
+};
+
+const isSameIstDay = (dt: Date | string | null | undefined, ref: Date = new Date()): boolean => {
+  const k = toIstDateKey(dt);
+  return Boolean(k) && k === toIstDateKey(ref);
+};
+
+const getYesterdayRef = (): Date => new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+const formatIstDateTime = (dt: Date | string | null | undefined): string => {
+  if (!dt) return 'Not Scheduled';
+  const d = new Date(dt);
+  if (Number.isNaN(d.getTime())) return 'Not Scheduled';
+  const datePart = d.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  const timePart = d.toLocaleTimeString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+  return `${datePart}, ${timePart}`;
+};
+
+const cleanPhone = (raw?: string | null) => String(raw || '').replace(/\D/g, '').slice(-10);
+
+const formatPhoneDisplay = (raw?: string | null) => {
+  const digits = cleanPhone(raw);
+  if (digits.length !== 10) return raw || '-';
+  return `+91 ${digits.slice(0, 5)} ${digits.slice(5)}`;
+};
+
+const formatCompactLocation = (raw?: string | null): { primary: string; extraCount: number; full: string } => {
+  const full = String(raw || '').trim();
+  if (!full) return { primary: '', extraCount: 0, full: '' };
+  const parts = full
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length <= 1) {
+    return { primary: full, extraCount: 0, full };
+  }
+  // If last segment contains a state in parentheses like "Vaishali (Bihar)", show the state cleanly
+  const stateMatch = full.match(/\(([^()]{2,30})\)\s*$/);
+  const primary = stateMatch ? stateMatch[1].trim() : parts[0];
+  return { primary, extraCount: parts.length - 1, full };
+};
+
+const chipStyle: React.CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '4px',
+  fontSize: '11px',
+  fontWeight: 600,
+  color: '#475569',
+  background: '#F8FAFC',
+  border: '1px solid #E2E8F0',
+  borderRadius: '6px',
+  padding: '2px 7px',
+  lineHeight: 1.35,
+  whiteSpace: 'nowrap',
+};
+
+const thStyle: React.CSSProperties = {
+  padding: '12px 14px',
+  textAlign: 'left',
+  fontSize: '11px',
+  fontWeight: 700,
+  letterSpacing: '0.04em',
+  textTransform: 'uppercase',
+  color: '#64748B',
+  background: '#F8FAFC',
+  borderTop: '1px solid #E2E8F0',
+  borderBottom: '1px solid #E2E8F0',
+  whiteSpace: 'nowrap',
+};
+
+const tdStyle: React.CSSProperties = {
+  padding: '14px 14px',
+  verticalAlign: 'middle',
+  borderBottom: '1px solid #F1F5F9',
+  fontSize: '13px',
+  color: '#0F172A',
+};
+
+export const AdmissionPipelineView: React.FC<Props> = ({
+  section,
+  leads,
+  admissions,
+  schools,
+  onNavigateTab,
+  onRefresh,
+  onShowToast,
+}) => {
+  const [tours, setTours] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [timeFilter, setTimeFilter] = useState<'today' | 'yesterday' | 'all'>('all');
+  const [selectedDate, setSelectedDate] = useState('');
+  const [visitModeFilter, setVisitModeFilter] = useState<'all' | 'offline' | 'online'>('all');
+  const [recordFilter, setRecordFilter] = useState<'all' | 'concall' | 'visiting' | 'admitted'>('all');
+  const [selectedStudentRecordId, setSelectedStudentRecordId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+
+  const fetchTours = async () => {
+    setLoading(true);
+    try {
+      const res = await apiCall('/applications/tours/upcoming', 'GET', null, { skipCache: true });
+      const list = Array.isArray(res) ? res : res?.data || res?.tours || [];
+      setTours(list);
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to load pipeline records.', 'danger');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchTours();
+    setPage(1);
+    setSelectedStudentRecordId(null);
+  }, [section]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, timeFilter, selectedDate, visitModeFilter, rowsPerPage]);
+
+  const leadMap = useMemo(() => {
+    const m = new Map<string, any>();
+    for (const l of leads || []) {
+      if (l?.id) m.set(l.id, l);
+    }
+    return m;
+  }, [leads]);
+
+  const schoolMap = useMemo(() => {
+    const m = new Map<string, any>();
+    for (const s of schools || []) {
+      if (s?.id) m.set(s.id, s);
+    }
+    return m;
+  }, [schools]);
+
+  // 1. CONFERENCE CALL RECORDS
+  const conCallRows = useMemo(() => {
+    const rows: any[] = [];
+    const seenLeadIds = new Set<string>();
+    const now = new Date();
+    const yesterday = getYesterdayRef();
+
+    for (const t of tours) {
+      if (t.tourType !== 'CONFERENCE_CALL') continue;
+      if (String(t.status || '').toUpperCase() === 'CANCELLED') continue;
+      const lead = { ...(leadMap.get(t.leadId) || {}), ...(t.lead || {}) };
+      const school = { ...(schoolMap.get(t.schoolId) || {}), ...(t.school || {}) };
+      const meta = parseConCallPayload(t.postTourFeedback);
+      if (t.leadId) seenLeadIds.add(t.leadId);
+      const schedDate = t.scheduledAt ? new Date(t.scheduledAt) : null;
+      const isToday = isSameIstDay(schedDate, now);
+      const isYesterday = isSameIstDay(schedDate, yesterday);
+
+      rows.push({
+        id: t.id,
+        leadId: t.leadId,
+        leadNumber: lead.leadNumber || lead.leadCode || '-',
+        version: lead.cycleCount ? `v${lead.cycleCount}` : 'v2',
+        studentName: lead.studentName || 'Student',
+        classGrade: lead.applyingForGrade || lead.classGrade || '',
+        board: lead.board || lead.preferredBoard || '',
+        city: lead.city || lead.preferredLocation || lead.state || '',
+        parentName: lead.fatherName || lead.parentName || 'Parent',
+        parentPhone: lead.parentPhone || lead.whatsappNumber || '',
+        schoolName: t.schoolName || school.name || '',
+        scheduledAt: t.scheduledAt,
+        dateKey: toIstDateKey(t.scheduledAt),
+        isToday,
+        isYesterday,
+        status: t.status || 'SCHEDULED',
+        hasFeedback: Boolean(meta.outcome || meta.parentFeedback || meta.schoolFeedback),
+        parentFeedback: meta.parentFeedback || '',
+        schoolFeedback: meta.schoolFeedback || '',
+        outcome: meta.outcome || '',
+      });
+    }
+
+    for (const l of leads || []) {
+      if (String(l.status || '').toLowerCase() !== 'conference_call') continue;
+      if (seenLeadIds.has(l.id)) continue;
+      const refDt = l.updatedAt || l.createdAt || null;
+      rows.push({
+        id: `lead-cc-${l.id}`,
+        leadId: l.id,
+        leadNumber: l.leadNumber || l.leadCode || '-',
+        version: l.cycleCount ? `v${l.cycleCount}` : 'v2',
+        studentName: l.studentName || 'Student',
+        classGrade: l.applyingForGrade || l.classGrade || '',
+        board: l.board || l.preferredBoard || '',
+        city: l.city || l.preferredLocation || l.state || '',
+        parentName: l.fatherName || l.parentName || 'Parent',
+        parentPhone: l.parentPhone || l.whatsappNumber || '',
+        schoolName: l.preferredSchool || l.shortlistedSchools?.[0]?.school?.name || '',
+        scheduledAt: null,
+        dateKey: toIstDateKey(refDt),
+        isToday: isSameIstDay(refDt, now),
+        isYesterday: isSameIstDay(refDt, yesterday),
+        status: 'PENDING_SCHEDULE',
+        hasFeedback: false,
+        parentFeedback: '',
+        schoolFeedback: '',
+        outcome: '',
+      });
+    }
+
+    return rows.sort((a, b) => {
+      if (a.isToday !== b.isToday) return a.isToday ? -1 : 1;
+      const ta = a.scheduledAt ? new Date(a.scheduledAt).getTime() : 0;
+      const tb = b.scheduledAt ? new Date(b.scheduledAt).getTime() : 0;
+      return tb - ta;
+    });
+  }, [tours, leads, leadMap, schoolMap]);
+
+  // 2. CAMPUS VISITING RECORDS
+  const visitingRows = useMemo(() => {
+    const rows: any[] = [];
+    const now = new Date();
+    const yesterday = getYesterdayRef();
+
+    for (const t of tours) {
+      if (String(t.status || '').toUpperCase() === 'CANCELLED') continue;
+      const lead = { ...(leadMap.get(t.leadId) || {}), ...(t.lead || {}) };
+      const school = { ...(schoolMap.get(t.schoolId) || {}), ...(t.school || {}) };
+
+      if (t.tourType === 'CONFERENCE_CALL') {
+        const meta = parseConCallPayload(t.postTourFeedback);
+        const v = meta.visit;
+        if (v && (v.scheduledAt || v.status || v.parentRating)) {
+          const isOffline = v.mode === 'OFFLINE_CAMPUS';
+          const schedDate = v.scheduledAt ? new Date(v.scheduledAt) : null;
+          rows.push({
+            id: `inline-${t.id}`,
+            leadId: t.leadId,
+            leadNumber: lead.leadNumber || lead.leadCode || '-',
+            version: lead.cycleCount ? `v${lead.cycleCount}` : 'v2',
+            studentName: lead.studentName || 'Student',
+            classGrade: lead.applyingForGrade || lead.classGrade || '',
+            board: lead.board || lead.preferredBoard || '',
+            city: lead.city || lead.preferredLocation || lead.state || '',
+            parentName: lead.fatherName || lead.parentName || 'Parent',
+            parentPhone: lead.parentPhone || lead.whatsappNumber || '',
+            schoolName: t.schoolName || school.name || '',
+            mode: isOffline ? 'OFFLINE' : 'ONLINE',
+            modeLabel: isOffline ? 'Offline Campus Visit' : 'Online Visit (Zoom)',
+            scheduledAt: v.scheduledAt || null,
+            dateKey: toIstDateKey(v.scheduledAt || v.updatedAt),
+            isToday: isSameIstDay(schedDate, now),
+            isYesterday: isSameIstDay(schedDate, yesterday),
+            status: v.status || 'SCHEDULED',
+            parentNote: v.parentNote || v.parentRating || '',
+          });
+        }
+        continue;
+      }
+
+      if (['ONLINE_ZOOM', 'VISIT_PHYSICAL', 'OFFLINE_CAMPUS', 'RESCHEDULED'].includes(t.tourType)) {
+        const isOffline =
+          t.tourType === 'VISIT_PHYSICAL' ||
+          t.tourType === 'OFFLINE_CAMPUS' ||
+          String(t.postTourFeedback || '').toLowerCase().includes('offline');
+        const schedDate = t.scheduledAt ? new Date(t.scheduledAt) : null;
+        rows.push({
+          id: t.id,
+          leadId: t.leadId,
+          leadNumber: lead.leadNumber || lead.leadCode || '-',
+          version: lead.cycleCount ? `v${lead.cycleCount}` : 'v2',
+          studentName: lead.studentName || 'Student',
+          classGrade: lead.applyingForGrade || lead.classGrade || '',
+          board: lead.board || lead.preferredBoard || '',
+          city: lead.city || lead.preferredLocation || lead.state || '',
+          parentName: lead.fatherName || lead.parentName || 'Parent',
+          parentPhone: lead.parentPhone || lead.whatsappNumber || '',
+          schoolName: t.schoolName || school.name || '',
+          mode: isOffline ? 'OFFLINE' : 'ONLINE',
+          modeLabel:
+            t.tourType === 'RESCHEDULED'
+              ? isOffline
+                ? 'Rescheduled Offline'
+                : 'Rescheduled Online'
+              : isOffline
+              ? 'Offline Campus Visit'
+              : 'Online Visit (Zoom)',
+          scheduledAt: t.scheduledAt,
+          dateKey: toIstDateKey(t.scheduledAt),
+          isToday: isSameIstDay(schedDate, now),
+          isYesterday: isSameIstDay(schedDate, yesterday),
+          status: t.status || 'SCHEDULED',
+          parentNote:
+            typeof t.postTourFeedback === 'string' && !t.postTourFeedback.startsWith('CONCALL_JSON:')
+              ? t.postTourFeedback
+              : '',
+        });
+      }
+    }
+
+    for (const l of leads || []) {
+      if (String(l.status || '').toLowerCase() !== 'visit_registration') continue;
+      if (rows.some((r) => r.leadId === l.id)) continue;
+      const refDt = l.updatedAt || l.createdAt || null;
+      rows.push({
+        id: `lead-visit-${l.id}`,
+        leadId: l.id,
+        leadNumber: l.leadNumber || l.leadCode || '-',
+        version: l.cycleCount ? `v${l.cycleCount}` : 'v2',
+        studentName: l.studentName || 'Student',
+        classGrade: l.applyingForGrade || l.classGrade || '',
+        board: l.board || l.preferredBoard || '',
+        city: l.city || l.preferredLocation || l.state || '',
+        parentName: l.fatherName || l.parentName || 'Parent',
+        parentPhone: l.parentPhone || l.whatsappNumber || '',
+        schoolName: l.preferredSchool || l.shortlistedSchools?.[0]?.school?.name || '',
+        mode: 'OFFLINE',
+        modeLabel: 'Campus Visit Interested',
+        scheduledAt: null,
+        dateKey: toIstDateKey(refDt),
+        isToday: isSameIstDay(refDt, now),
+        isYesterday: isSameIstDay(refDt, yesterday),
+        status: 'INTERESTED',
+        parentNote: '',
+      });
+    }
+
+    return rows.sort((a, b) => {
+      if (a.isToday !== b.isToday) return a.isToday ? -1 : 1;
+      const ta = a.scheduledAt ? new Date(a.scheduledAt).getTime() : 0;
+      const tb = b.scheduledAt ? new Date(b.scheduledAt).getTime() : 0;
+      return tb - ta;
+    });
+  }, [tours, leads, leadMap, schoolMap]);
+
+  // 3. ADMISSION READY / CONFIRMED RECORDS
+  const admissionRows = useMemo(() => {
+    const rows: any[] = [];
+    const seenLeadIds = new Set<string>();
+    const now = new Date();
+    const yesterday = getYesterdayRef();
+
+    for (const adm of admissions || []) {
+      const lead = { ...(leadMap.get(adm.leadId) || {}), ...(adm.lead || {}) };
+      const school = { ...(schoolMap.get(adm.schoolId) || {}), ...(adm.school || {}) };
+      if (adm.leadId) seenLeadIds.add(adm.leadId);
+      const totalFee = Number(adm.totalFee || adm.agreedFee || 0);
+      const paidFee = Number(adm.paidAmount || adm.paidFee || 0);
+      const refDt = adm.updatedAt || adm.createdAt || null;
+      rows.push({
+        id: adm.id,
+        leadId: adm.leadId,
+        leadNumber: adm.applicationNumber || lead.leadNumber || '-',
+        version: lead.cycleCount ? `v${lead.cycleCount}` : 'v2',
+        studentName: adm.studentName || lead.studentName || 'Student',
+        classGrade: adm.grade || lead.applyingForGrade || lead.classGrade || '',
+        board: lead.board || lead.preferredBoard || '',
+        city: lead.city || lead.preferredLocation || lead.state || '',
+        parentName: lead.fatherName || lead.parentName || adm.parentName || 'Parent',
+        parentPhone: lead.parentPhone || lead.whatsappNumber || adm.parentPhone || '',
+        schoolName: adm.schoolName || school.name || '',
+        stageLabel: String(adm.status || 'ADMISSION_CONFIRMED').replace(/_/g, ' '),
+        source: 'ADMISSION_RECORD',
+        totalFee,
+        paidFee,
+        balanceFee: Math.max(0, totalFee - paidFee),
+        scheduledAt: refDt,
+        dateKey: toIstDateKey(refDt),
+        isToday: isSameIstDay(refDt, now),
+        isYesterday: isSameIstDay(refDt, yesterday),
+      });
+    }
+
+    for (const t of tours) {
+      if (t.tourType !== 'CONFERENCE_CALL') continue;
+      const meta = parseConCallPayload(t.postTourFeedback);
+      const confirmed =
+        meta.visit?.finalDecision === 'ADMISSION_CONFIRMED' ||
+        String(meta.outcome || '').toUpperCase().includes('ADMISSION');
+      if (!confirmed) continue;
+      if (t.leadId && seenLeadIds.has(t.leadId)) continue;
+      if (t.leadId) seenLeadIds.add(t.leadId);
+      const lead = { ...(leadMap.get(t.leadId) || {}), ...(t.lead || {}) };
+      const school = { ...(schoolMap.get(t.schoolId) || {}), ...(t.school || {}) };
+      const refDt = meta.visit?.updatedAt || t.updatedAt || t.scheduledAt || null;
+      rows.push({
+        id: `visit-adm-${t.id}`,
+        leadId: t.leadId,
+        leadNumber: lead.leadNumber || lead.leadCode || '-',
+        version: lead.cycleCount ? `v${lead.cycleCount}` : 'v2',
+        studentName: lead.studentName || 'Student',
+        classGrade: lead.applyingForGrade || lead.classGrade || '',
+        board: lead.board || lead.preferredBoard || '',
+        city: lead.city || lead.preferredLocation || lead.state || '',
+        parentName: lead.fatherName || lead.parentName || 'Parent',
+        parentPhone: lead.parentPhone || lead.whatsappNumber || '',
+        schoolName: t.schoolName || school.name || '',
+        stageLabel: 'Admission Confirmed',
+        source: 'VISIT_CONFIRMED',
+        totalFee: 0,
+        paidFee: 0,
+        balanceFee: 0,
+        scheduledAt: refDt,
+        dateKey: toIstDateKey(refDt),
+        isToday: isSameIstDay(refDt, now),
+        isYesterday: isSameIstDay(refDt, yesterday),
+      });
+    }
+
+    for (const l of leads || []) {
+      const st = String(l.status || '').toLowerCase();
+      if (st !== 'selected' && st !== 'admission_done') continue;
+      if (seenLeadIds.has(l.id)) continue;
+      seenLeadIds.add(l.id);
+      const refDt = l.updatedAt || l.createdAt || null;
+      rows.push({
+        id: `lead-adm-${l.id}`,
+        leadId: l.id,
+        leadNumber: l.leadNumber || l.leadCode || '-',
+        version: l.cycleCount ? `v${l.cycleCount}` : 'v2',
+        studentName: l.studentName || 'Student',
+        classGrade: l.applyingForGrade || l.classGrade || '',
+        board: l.board || l.preferredBoard || '',
+        city: l.city || l.preferredLocation || l.state || '',
+        parentName: l.fatherName || l.parentName || 'Parent',
+        parentPhone: l.parentPhone || l.whatsappNumber || '',
+        schoolName: l.preferredSchool || l.shortlistedSchools?.[0]?.school?.name || '',
+        stageLabel: st === 'admission_done' ? 'Admission Done' : 'Selected — Ready',
+        source: 'LEAD_STAGE',
+        totalFee: 0,
+        paidFee: 0,
+        balanceFee: 0,
+        scheduledAt: refDt,
+        dateKey: toIstDateKey(refDt),
+        isToday: isSameIstDay(refDt, now),
+        isYesterday: isSameIstDay(refDt, yesterday),
+      });
+    }
+
+    return rows.sort((a, b) => {
+      const ta = a.scheduledAt ? new Date(a.scheduledAt).getTime() : 0;
+      const tb = b.scheduledAt ? new Date(b.scheduledAt).getTime() : 0;
+      return tb - ta;
+    });
+  }, [admissions, tours, leads, leadMap, schoolMap]);
+
+  // 4. COMPLETE PER-STUDENT JOURNEY RECORDS (Con Calls, Online Visits, Offline Visits, Admissions & Fee Dates)
+  const studentRecordCards = useMemo(() => {
+    const byLead = new Map<string, any>();
+
+    const ensureEntry = (leadId: string, fallbackLead: any = {}) => {
+      const lead = { ...(leadMap.get(leadId) || {}), ...(fallbackLead || {}) };
+      if (!byLead.has(leadId)) {
+        byLead.set(leadId, {
+          leadId,
+          leadNumber: lead.leadNumber || lead.leadCode || '-',
+          studentName: lead.studentName || 'Student',
+          parentName: lead.fatherName || lead.parentName || 'Parent',
+          parentPhone: lead.parentPhone || lead.whatsappNumber || '',
+          email: lead.parentEmail || lead.email || '-',
+          classGrade: lead.applyingForGrade || lead.classGrade || '-',
+          board: lead.board || lead.preferredBoard || '-',
+          budget:
+            lead.annualBudget ||
+            lead.budget_range ||
+            lead.budgetRange ||
+            lead.budget ||
+            '-',
+          city: lead.preferredLocation || lead.city || lead.state || '-',
+          state:
+            lead.preferredState ||
+            lead.state ||
+            (lead.remarksJson as any)?.state ||
+            (() => {
+              const m = String(lead.preferredLocation || lead.city || '').match(/\(([^()]{2,30})\)/);
+              return m ? m[1].trim() : '-';
+            })(),
+          registeredOn: lead.createdAt || null,
+          status: lead.status || 'new',
+          conCalls: [] as any[],
+          onlineVisits: [] as any[],
+          offlineVisits: [] as any[],
+          admissions: [] as any[],
+          feePayments: [] as any[],
+          lastActivityTs: lead.updatedAt ? new Date(lead.updatedAt).getTime() : 0,
+        });
+      }
+      return byLead.get(leadId);
+    };
+
+    // Seed all leads that have tours, admissions, or pipeline status
+    for (const t of tours || []) {
+      if (!t.leadId) continue;
+      if (String(t.status || '').toUpperCase() === 'CANCELLED') continue;
+      const entry = ensureEntry(t.leadId, t.lead);
+      const school = { ...(schoolMap.get(t.schoolId) || {}), ...(t.school || {}) };
+      const schoolName = t.schoolName || school.name || 'Partner School';
+      const ts = t.scheduledAt ? new Date(t.scheduledAt).getTime() : 0;
+      if (ts > entry.lastActivityTs) entry.lastActivityTs = ts;
+
+      if (t.tourType === 'CONFERENCE_CALL') {
+        const meta = parseConCallPayload(t.postTourFeedback);
+        entry.conCalls.push({
+          id: t.id,
+          schoolName,
+          scheduledAt: t.scheduledAt,
+          status: t.status || 'SCHEDULED',
+          outcome: meta.outcome || '',
+          parentFeedback: meta.parentFeedback || '',
+          schoolFeedback: meta.schoolFeedback || '',
+          alternativeSchoolName: meta.alternativeSchoolName || '',
+        });
+
+        // Also capture inline Online / Offline Visit inside Con Call card
+        const v = meta.visit;
+        if (v && (v.scheduledAt || v.status || v.parentRating)) {
+          const visitItem = {
+            id: `inline-${t.id}`,
+            schoolName,
+            scheduledAt: v.scheduledAt || v.updatedAt || t.scheduledAt,
+            status: v.status || 'SCHEDULED',
+            parentRating: v.parentRating || '',
+            parentNote: v.parentNote || '',
+            schoolResponse: v.schoolResponse || '',
+            schoolNote: v.schoolNote || '',
+            finalDecision: v.finalDecision || '',
+            alternativeSchoolName: v.alternativeSchoolName || '',
+          };
+          if (v.mode === 'OFFLINE_CAMPUS') entry.offlineVisits.push(visitItem);
+          else entry.onlineVisits.push(visitItem);
+
+          if (v.finalDecision === 'ADMISSION_CONFIRMED') {
+            entry.admissions.push({
+              id: `visit-adm-${t.id}`,
+              schoolName,
+              admissionDate: v.updatedAt || v.scheduledAt || t.updatedAt,
+              status: 'Admission Confirmed (Visit Feedback)',
+              totalFee: 0,
+              paidFee: 0,
+            });
+          }
+        }
+      } else if (['ONLINE_ZOOM', 'VISIT_PHYSICAL', 'OFFLINE_CAMPUS', 'RESCHEDULED'].includes(t.tourType)) {
+        const isOffline =
+          t.tourType === 'VISIT_PHYSICAL' ||
+          t.tourType === 'OFFLINE_CAMPUS' ||
+          String(t.postTourFeedback || '').toLowerCase().includes('offline');
+        const noteText =
+          typeof t.postTourFeedback === 'string' && !t.postTourFeedback.startsWith('CONCALL_JSON:')
+            ? t.postTourFeedback
+            : '';
+        const visitItem = {
+          id: t.id,
+          schoolName,
+          scheduledAt: t.scheduledAt,
+          status: t.tourType === 'RESCHEDULED' ? `Rescheduled (${t.status || 'SCHEDULED'})` : t.status || 'SCHEDULED',
+          parentRating: '',
+          parentNote: noteText,
+          schoolResponse: '',
+          schoolNote: '',
+          finalDecision: '',
+          alternativeSchoolName: '',
+        };
+        if (isOffline) entry.offlineVisits.push(visitItem);
+        else entry.onlineVisits.push(visitItem);
+      }
+    }
+
+    // Admissions & Fee Installment payment dates
+    for (const adm of admissions || []) {
+      const lid = adm.leadId || `adm-only-${adm.id}`;
+      const entry = ensureEntry(lid, adm.lead || { studentName: adm.studentName, parentName: adm.parentName, parentPhone: adm.parentPhone });
+      const school = { ...(schoolMap.get(adm.schoolId) || {}), ...(adm.school || {}) };
+      const schoolName = adm.schoolName || school.name || 'Partner School';
+      const admDate = adm.admissionDate || adm.createdAt || adm.updatedAt;
+      const ts = admDate ? new Date(admDate).getTime() : 0;
+      if (ts > entry.lastActivityTs) entry.lastActivityTs = ts;
+
+      const totalFee = Number(adm.totalFee || adm.agreedFee || 0);
+      const paidFee = Number(adm.paidAmount || adm.paidFee || 0);
+
+      entry.admissions.push({
+        id: adm.id,
+        applicationNumber: adm.applicationNumber || '',
+        schoolName,
+        admissionDate: admDate,
+        status: String(adm.status || 'ADMISSION_CONFIRMED').replace(/_/g, ' '),
+        totalFee,
+        paidFee,
+        balanceFee: Math.max(0, totalFee - paidFee),
+      });
+
+      const installments = Array.isArray(adm.installments) ? adm.installments : [];
+      for (const ins of installments) {
+        if (String(ins.status || '').toUpperCase() === 'PAID' || Number(ins.paidAmount || 0) > 0 || ins.paidAt) {
+          entry.feePayments.push({
+            id: ins.id || `${adm.id}-${ins.title}`,
+            schoolName,
+            title: ins.title || 'Fee Installment',
+            amount: Number(ins.paidAmount || ins.amount || 0),
+            paidDate: ins.paidAt || ins.updatedAt || adm.updatedAt,
+            mode: ins.paymentMode || ins.mode || '',
+            status: ins.status || 'PAID',
+          });
+        }
+      }
+      if (installments.length === 0 && paidFee > 0) {
+        entry.feePayments.push({
+          id: `paid-${adm.id}`,
+          schoolName,
+          title: 'Admission Fee Paid',
+          amount: paidFee,
+          paidDate: adm.updatedAt || adm.createdAt,
+          mode: adm.paymentMode || '',
+          status: 'PAID',
+        });
+      }
+    }
+
+    // Include all leads in studentRecordCards so Student Record matches Admission Seeker count & shows everyone cleanly
+    for (const l of leads || []) {
+      ensureEntry(l.id, l);
+    }
+
+    const list = Array.from(byLead.values());
+    for (const item of list) {
+      item.conCalls.sort((a: any, b: any) => new Date(a.scheduledAt || 0).getTime() - new Date(b.scheduledAt || 0).getTime());
+      item.onlineVisits.sort((a: any, b: any) => new Date(a.scheduledAt || 0).getTime() - new Date(b.scheduledAt || 0).getTime());
+      item.offlineVisits.sort((a: any, b: any) => new Date(a.scheduledAt || 0).getTime() - new Date(b.scheduledAt || 0).getTime());
+      item.admissions.sort((a: any, b: any) => new Date(a.admissionDate || 0).getTime() - new Date(b.admissionDate || 0).getTime());
+      item.feePayments.sort((a: any, b: any) => new Date(a.paidDate || 0).getTime() - new Date(b.paidDate || 0).getTime());
+    }
+    return list.sort((a, b) => b.lastActivityTs - a.lastActivityTs);
+  }, [tours, admissions, leads, leadMap, schoolMap]);
+
+  const filteredStudentRecords = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return studentRecordCards.filter((r) => {
+      if (recordFilter === 'concall' && r.conCalls.length === 0) return false;
+      if (recordFilter === 'visiting' && r.onlineVisits.length === 0 && r.offlineVisits.length === 0) return false;
+      if (recordFilter === 'admitted' && r.admissions.length === 0 && r.feePayments.length === 0) return false;
+      if (!query) return true;
+      const schoolsStr = [
+        ...r.conCalls.map((c: any) => c.schoolName),
+        ...r.onlineVisits.map((v: any) => v.schoolName),
+        ...r.offlineVisits.map((v: any) => v.schoolName),
+        ...r.admissions.map((a: any) => a.schoolName),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return (
+        String(r.studentName).toLowerCase().includes(query) ||
+        String(r.parentName).toLowerCase().includes(query) ||
+        String(r.parentPhone).toLowerCase().includes(query) ||
+        String(r.leadNumber).toLowerCase().includes(query) ||
+        schoolsStr.includes(query)
+      );
+    });
+  }, [studentRecordCards, recordFilter, search]);
+
+  const q = search.trim().toLowerCase();
+
+  const activeRows = useMemo(() => {
+    const base =
+      section === 'conference-call'
+        ? conCallRows
+        : section === 'campus-visiting'
+        ? visitingRows
+        : admissionRows;
+
+    return base.filter((r) => {
+      if (selectedDate) {
+        if (r.dateKey !== selectedDate) return false;
+      } else {
+        if (timeFilter === 'today' && !r.isToday) return false;
+        if (timeFilter === 'yesterday' && !r.isYesterday) return false;
+      }
+      if (section === 'campus-visiting') {
+        if (visitModeFilter === 'offline' && r.mode !== 'OFFLINE') return false;
+        if (visitModeFilter === 'online' && r.mode !== 'ONLINE') return false;
+      }
+      if (!q) return true;
+      return (
+        String(r.studentName).toLowerCase().includes(q) ||
+        String(r.parentName).toLowerCase().includes(q) ||
+        String(r.parentPhone).toLowerCase().includes(q) ||
+        String(r.schoolName).toLowerCase().includes(q) ||
+        String(r.leadNumber).toLowerCase().includes(q)
+      );
+    });
+  }, [section, conCallRows, visitingRows, admissionRows, timeFilter, selectedDate, visitModeFilter, q]);
+
+  const totalPages = Math.max(1, Math.ceil(activeRows.length / rowsPerPage));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * rowsPerPage;
+  const pagedRows = activeRows.slice(startIdx, startIdx + rowsPerPage);
+
+  const todayConCallCount = conCallRows.filter((r) => r.isToday).length;
+  const yesterdayConCallCount = conCallRows.filter((r) => r.isYesterday).length;
+  const feedbackConCallCount = conCallRows.filter((r) => r.hasFeedback).length;
+  const todayVisitCount = visitingRows.filter((r) => r.isToday).length;
+  const yesterdayVisitCount = visitingRows.filter((r) => r.isYesterday).length;
+  const offlineVisitCount = visitingRows.filter((r) => r.mode === 'OFFLINE').length;
+  const onlineVisitCount = visitingRows.filter((r) => r.mode === 'ONLINE').length;
+  const todayAdmCount = admissionRows.filter((r) => r.isToday).length;
+  const yesterdayAdmCount = admissionRows.filter((r) => r.isYesterday).length;
+
+  const sectionMeta = {
+    'conference-call': {
+      crumb: 'Conference Call',
+      title: 'Admission Pipeline — Conference Call',
+      subtitle: "Track today's scheduled parent-school conference calls and follow-up discussions",
+      icon: 'phone' as const,
+      color: '#0D9488',
+    },
+    'campus-visiting': {
+      crumb: 'Campus Visiting',
+      title: 'Admission Pipeline — Campus Visiting',
+      subtitle: 'All parents who confirmed Campus Visiting (Offline Campus Visits & Online Zoom Tours)',
+      icon: 'building' as const,
+      color: '#2563EB',
+    },
+    admission: {
+      crumb: 'Admission',
+      title: 'Admission Pipeline — Admission',
+      subtitle: 'All parents & students who confirmed admission and are ready for fee enrollment',
+      icon: 'user-check' as const,
+      color: '#15803D',
+    },
+    'student-record': {
+      crumb: 'Student Record',
+      title: 'Admission Pipeline — Student Record',
+      subtitle: 'Complete per-student history: Conference Calls, Online & Offline School Visits, School Switches, Admission Date & Fee Payment Dates',
+      icon: 'file-text' as const,
+      color: '#1D4ED8',
+    },
+  }[section];
+
+  const kpiCards =
+    section === 'conference-call'
+      ? [
+          {
+            label: "Today's Con Calls",
+            value: todayConCallCount,
+            sub: todayConCallCount === 0 ? 'No calls scheduled today' : `${todayConCallCount} scheduled for today`,
+            icon: 'phone' as const,
+            bg: '#F0FDFA',
+            border: '#CCFBF1',
+            titleColor: '#0F766E',
+            valColor: '#134E4A',
+          },
+          {
+            label: "Yesterday's Con Calls",
+            value: yesterdayConCallCount,
+            sub: yesterdayConCallCount === 0 ? 'No calls yesterday' : 'Completed / scheduled yesterday',
+            icon: 'calendar' as const,
+            bg: '#EFF6FF',
+            border: '#DBEAFE',
+            titleColor: '#1D4ED8',
+            valColor: '#1E3A8A',
+          },
+          {
+            label: 'Feedback Recorded',
+            value: feedbackConCallCount,
+            sub: `${Math.max(0, conCallRows.length - feedbackConCallCount)} pending reviews`,
+            icon: 'message-square' as const,
+            bg: '#F0FDF4',
+            border: '#DCFCE7',
+            titleColor: '#15803D',
+            valColor: '#14532D',
+          },
+          {
+            label: 'Total Con Calls',
+            value: conCallRows.length,
+            sub: 'Active leads in this stage',
+            icon: 'bar-chart' as const,
+            bg: '#F8FAFC',
+            border: '#E2E8F0',
+            titleColor: '#334155',
+            valColor: '#0F172A',
+          },
+        ]
+      : section === 'campus-visiting'
+      ? [
+          {
+            label: "Today's Visits",
+            value: todayVisitCount,
+            sub: todayVisitCount === 0 ? 'No visits scheduled today' : `${todayVisitCount} scheduled for today`,
+            icon: 'calendar' as const,
+            bg: '#EFF6FF',
+            border: '#DBEAFE',
+            titleColor: '#1D4ED8',
+            valColor: '#1E3A8A',
+          },
+          {
+            label: 'Offline Campus Visits',
+            value: offlineVisitCount,
+            sub: 'Physical school campus visits',
+            icon: 'building' as const,
+            bg: '#FFFBEB',
+            border: '#FEF3C7',
+            titleColor: '#B45309',
+            valColor: '#78350F',
+          },
+          {
+            label: 'Online Zoom Visits',
+            value: onlineVisitCount,
+            sub: 'Virtual online school tours',
+            icon: 'video' as const,
+            bg: '#EEF2FF',
+            border: '#E0E7FF',
+            titleColor: '#4338CA',
+            valColor: '#312E81',
+          },
+          {
+            label: 'Total Visiting Parents',
+            value: visitingRows.length,
+            sub: 'Active leads in this stage',
+            icon: 'bar-chart' as const,
+            bg: '#F8FAFC',
+            border: '#E2E8F0',
+            titleColor: '#334155',
+            valColor: '#0F172A',
+          },
+        ]
+      : [
+          {
+            label: 'Total Ready / Admitted',
+            value: admissionRows.length,
+            sub: 'Parents confirmed for admission',
+            icon: 'user-check' as const,
+            bg: '#F0FDF4',
+            border: '#DCFCE7',
+            titleColor: '#15803D',
+            valColor: '#14532D',
+          },
+          {
+            label: 'Active Enrollments',
+            value: admissionRows.filter((r) => r.source === 'ADMISSION_RECORD').length,
+            sub: 'With admission application ID',
+            icon: 'graduation-cap' as const,
+            bg: '#EFF6FF',
+            border: '#DBEAFE',
+            titleColor: '#1D4ED8',
+            valColor: '#1E3A8A',
+          },
+          {
+            label: 'Ready for Fee Entry',
+            value: admissionRows.filter((r) => r.source !== 'ADMISSION_RECORD').length,
+            sub: 'Awaiting 1st installment entry',
+            icon: 'rupee' as const,
+            bg: '#FFFBEB',
+            border: '#FEF3C7',
+            titleColor: '#B45309',
+            valColor: '#78350F',
+          },
+          {
+            label: 'Fees Recorded',
+            value: admissionRows.filter((r) => r.paidFee > 0).length,
+            sub: 'Partial or full fee paid',
+            icon: 'check-circle' as const,
+            bg: '#F8FAFC',
+            border: '#E2E8F0',
+            titleColor: '#334155',
+            valColor: '#0F172A',
+          },
+        ];
+
+  if (section === 'student-record') {
+    return (
+      <StudentRecordView
+        records={filteredStudentRecords}
+        loading={loading}
+        search={search}
+        onSearchChange={setSearch}
+        recordFilter={recordFilter}
+        onFilterChange={setRecordFilter}
+        selectedId={selectedStudentRecordId}
+        onSelectId={setSelectedStudentRecordId}
+        onNavigateTab={onNavigateTab}
+        onRefresh={() => {
+          fetchTours();
+          onRefresh();
+          onShowToast('Student records refreshed!', 'success');
+        }}
+      />
+    );
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+      {/* Top Pipeline Switcher (Exact Image 2 pill bar) */}
+      <div
+        className="admissions-subtabs-bar"
+        style={{
+          marginBottom: 0,
+          background: '#FFFFFF',
+          border: '1px solid #E2E8F0',
+          borderRadius: '10px',
+          padding: '4px',
+          width: 'fit-content',
+          maxWidth: '100%',
+        }}
+      >
+        <button
+          type="button"
+          className={`btn btn-sm ${section === 'conference-call' ? 'btn-primary' : ''}`}
+          style={
+            section === 'conference-call'
+              ? { borderRadius: '7px', fontWeight: 700 }
+              : {
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#475569',
+                  fontWeight: 600,
+                  borderRadius: '7px',
+                }
+          }
+          onClick={() => onNavigateTab('pipeline:conference-call')}
+        >
+          <CrmIcon name="phone" size={14} color={section === 'conference-call' ? '#FFFFFF' : '#475569'} />
+          <span>Conference Call ({conCallRows.length})</span>
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${section === 'campus-visiting' ? 'btn-primary' : ''}`}
+          style={
+            section === 'campus-visiting'
+              ? { borderRadius: '7px', fontWeight: 700 }
+              : {
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#475569',
+                  fontWeight: 600,
+                  borderRadius: '7px',
+                }
+          }
+          onClick={() => onNavigateTab('pipeline:campus-visiting')}
+        >
+          <CrmIcon name="building" size={14} color={section === 'campus-visiting' ? '#FFFFFF' : '#475569'} />
+          <span>Campus Visiting ({visitingRows.length})</span>
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${section === 'admission' ? 'btn-primary' : ''}`}
+          style={
+            section === 'admission'
+              ? { borderRadius: '7px', fontWeight: 700 }
+              : {
+                  background: 'transparent',
+                  border: 'none',
+                  color: '#475569',
+                  fontWeight: 600,
+                  borderRadius: '7px',
+                }
+          }
+          onClick={() => onNavigateTab('pipeline:admission')}
+        >
+          <CrmIcon name="user-check" size={14} color={section === 'admission' ? '#FFFFFF' : '#475569'} />
+          <span>Admission ({admissionRows.length})</span>
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          style={{
+            background: 'transparent',
+            border: 'none',
+            color: '#475569',
+            fontWeight: 600,
+            borderRadius: '7px',
+          }}
+          onClick={() => onNavigateTab('pipeline:student-record')}
+        >
+          <CrmIcon name="file-text" size={14} color="#475569" />
+          <span>Student Record ({studentRecordCards.length})</span>
+        </button>
+      </div>
+
+      {/* Main White Card */}
+      <div
+        className="card"
+        style={{
+          padding: 0,
+          overflow: 'hidden',
+          borderRadius: '14px',
+          border: '1px solid #E2E8F0',
+          boxShadow: '0 2px 10px rgba(15, 23, 42, 0.04)',
+        }}
+      >
+        {/* Top Section (Breadcrumb, Title, KPI Cards, Filter Bar) */}
+        <div style={{ padding: '20px 22px 16px' }}>
+          {/* Breadcrumb */}
+          <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '6px', fontWeight: 500 }}>
+            Admission Pipeline <span style={{ margin: '0 5px', color: '#94A3B8' }}>/</span>
+            <span style={{ color: '#0F172A', fontWeight: 700 }}>{sectionMeta.crumb}</span>
+          </div>
+
+          {/* Header Row */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'flex-start',
+              flexWrap: 'wrap',
+              gap: '12px',
+              marginBottom: '18px',
+            }}
+          >
+            <div>
+              <h2
+                style={{
+                  margin: 0,
+                  fontSize: '19px',
+                  fontWeight: 800,
+                  color: '#0F172A',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                }}
+              >
+                <CrmIcon name={sectionMeta.icon} size={20} color={sectionMeta.color} />
+                {sectionMeta.title}
+              </h2>
+              <p style={{ margin: '4px 0 0 0', fontSize: '12.5px', color: '#64748B' }}>
+                {sectionMeta.subtitle}
+              </p>
+            </div>
+
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                onClick={() => {
+                  fetchTours();
+                  onRefresh();
+                  onShowToast('Admission Pipeline refreshed!', 'success');
+                }}
+              >
+                <CrmIcon name="refresh" size={14} /> Refresh
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() =>
+                  onNavigateTab(section === 'admission' ? 'fee-installments' : 'school-visits')
+                }
+              >
+                <CrmIcon name={section === 'admission' ? 'rupee' : 'calendar'} size={14} />
+                {section === 'admission' ? 'Open Fee & Installments' : 'Schedule / Manage Visits'}
+              </button>
+            </div>
+          </div>
+
+          {/* 4 KPI Cards */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+              gap: '12px',
+              marginBottom: '18px',
+            }}
+          >
+            {kpiCards.map((k) => (
+              <div
+                key={k.label}
+                style={{
+                  background: k.bg,
+                  border: `1px solid ${k.border}`,
+                  borderRadius: '12px',
+                  padding: '14px 16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: k.titleColor }}>{k.label}</span>
+                  <CrmIcon name={k.icon} size={16} color={k.titleColor} />
+                </div>
+                <div style={{ fontSize: '26px', fontWeight: 800, color: k.valColor, margin: '8px 0 4px', lineHeight: 1 }}>
+                  {k.value}
+                </div>
+                <div style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 500 }}>{k.sub}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Segmented Filter Bar + Search */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '10px',
+            }}
+          >
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  background: '#F1F5F9',
+                  padding: '4px',
+                  borderRadius: '10px',
+                  border: '1px solid #E2E8F0',
+                }}
+              >
+                {(
+                  [
+                    {
+                      id: 'today',
+                      label: `Today (${
+                        section === 'conference-call'
+                          ? todayConCallCount
+                          : section === 'campus-visiting'
+                          ? todayVisitCount
+                          : todayAdmCount
+                      })`,
+                    },
+                    {
+                      id: 'yesterday',
+                      label: `Yesterday (${
+                        section === 'conference-call'
+                          ? yesterdayConCallCount
+                          : section === 'campus-visiting'
+                          ? yesterdayVisitCount
+                          : yesterdayAdmCount
+                      })`,
+                    },
+                    {
+                      id: 'all',
+                      label: `All History (${
+                        section === 'conference-call'
+                          ? conCallRows.length
+                          : section === 'campus-visiting'
+                          ? visitingRows.length
+                          : admissionRows.length
+                      })`,
+                    },
+                  ] as const
+                ).map((f) => {
+                  const active = !selectedDate && timeFilter === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedDate('');
+                        setTimeFilter(f.id);
+                      }}
+                      style={{
+                        border: 'none',
+                        borderRadius: '7px',
+                        padding: '6px 12px',
+                        fontSize: '12px',
+                        fontWeight: active ? 700 : 600,
+                        cursor: 'pointer',
+                        background: active ? '#2563EB' : 'transparent',
+                        color: active ? '#FFFFFF' : '#475569',
+                        boxShadow: active ? '0 1px 3px rgba(37,99,235,0.25)' : 'none',
+                      }}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Filter by specific Date */}
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                <input
+                  type="date"
+                  className="form-control"
+                  title="Filter records by specific date"
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                  style={{ height: '36px', fontSize: '12px', width: '145px', padding: '4px 8px' }}
+                />
+                {selectedDate && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    style={{ height: '36px', padding: '0 8px', fontSize: '12px' }}
+                    onClick={() => setSelectedDate('')}
+                    title="Clear date filter"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+
+              {section === 'campus-visiting' && (
+                <div
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    background: '#F1F5F9',
+                    padding: '4px',
+                    borderRadius: '10px',
+                    border: '1px solid #E2E8F0',
+                  }}
+                >
+                  {(
+                    [
+                      { id: 'all', label: 'All Modes' },
+                      { id: 'offline', label: `Offline (${offlineVisitCount})` },
+                      { id: 'online', label: `Online (${onlineVisitCount})` },
+                    ] as const
+                  ).map((m) => {
+                    const active = visitModeFilter === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setVisitModeFilter(m.id)}
+                        style={{
+                          border: 'none',
+                          borderRadius: '7px',
+                          padding: '6px 11px',
+                          fontSize: '12px',
+                          fontWeight: active ? 700 : 600,
+                          cursor: 'pointer',
+                          background: active ? '#FFFFFF' : 'transparent',
+                          color: active ? '#0F172A' : '#475569',
+                          boxShadow: active ? '0 1px 3px rgba(15,23,42,0.08)' : 'none',
+                        }}
+                      >
+                        {m.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Search Input with Icon + Filter Button */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', maxWidth: '100%' }}>
+              <div style={{ position: 'relative', width: '280px', maxWidth: '100%' }}>
+                <span
+                  style={{
+                    position: 'absolute',
+                    left: '11px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    display: 'inline-flex',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <CrmIcon name="search" size={14} color="#94A3B8" />
+                </span>
+                <input
+                  type="text"
+                  className="form-control"
+                  style={{ width: '100%', paddingLeft: '32px', fontSize: '12.5px', height: '36px' }}
+                  placeholder="Search student, parent, school, phone..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+              <button
+                type="button"
+                title="Reset filters"
+                onClick={() => {
+                  setSearch('');
+                  setSelectedDate('');
+                  setTimeFilter('all');
+                  setVisitModeFilter('all');
+                }}
+                style={{
+                  width: '36px',
+                  height: '36px',
+                  borderRadius: '8px',
+                  border: '1px solid #E2E8F0',
+                  background: '#FFFFFF',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                <CrmIcon name="filter" size={15} color="#475569" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Table Body */}
+        {loading ? (
+          <div style={{ textAlign: 'center', padding: '40px', color: '#64748B', fontSize: '13px' }}>
+            Loading pipeline records...
+          </div>
+        ) : pagedRows.length === 0 ? (
+          <div style={{ padding: '24px 22px 28px' }}>
+            <div
+              style={{
+                textAlign: 'center',
+                padding: '32px',
+                background: '#F8FAFC',
+                borderRadius: '10px',
+                border: '1px dashed #CBD5E1',
+                color: '#64748B',
+                fontSize: '13px',
+              }}
+            >
+              No records found for this filter.
+            </div>
+          </div>
+        ) : (
+          <div className="table-responsive" style={{ width: '100%', overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '880px' }}>
+              <thead>
+                <tr>
+                  <th style={thStyle}>Lead ID</th>
+                  <th style={thStyle}>Student &amp; Class</th>
+                  <th style={thStyle}>Parent Contact</th>
+                  <th style={thStyle}>Assigned School</th>
+                  <th style={thStyle}>
+                    {section === 'conference-call'
+                      ? 'Con Call Date & Time'
+                      : section === 'campus-visiting'
+                      ? 'Visit Mode & Time'
+                      : 'Fee Summary'}
+                  </th>
+                  <th style={thStyle}>
+                    {section === 'conference-call' ? 'Status / Feedback' : 'Status'}
+                  </th>
+                  <th style={{ ...thStyle, textAlign: 'right', paddingRight: '20px' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pagedRows.map((row) => {
+                  const phone = cleanPhone(row.parentPhone);
+                  return (
+                    <tr key={row.id} style={{ background: '#FFFFFF' }}>
+                      {/* Lead ID */}
+                      <td style={tdStyle}>
+                        <div style={{ fontWeight: 700, color: '#0F172A', fontSize: '13px' }}>{row.leadNumber}</div>
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            marginTop: '4px',
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                            color: '#64748B',
+                            background: '#F1F5F9',
+                            padding: '1px 7px',
+                            borderRadius: '999px',
+                          }}
+                        >
+                          {row.version}
+                        </span>
+                      </td>
+
+                      {/* Student & Class */}
+                      <td style={{ ...tdStyle, maxWidth: '240px' }}>
+                        <div style={{ fontWeight: 700, color: '#0F172A', marginBottom: '3px' }}>{row.studentName}</div>
+                        {(row.classGrade || row.board) && (
+                          <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '5px', lineHeight: 1.35 }}>
+                            {[row.classGrade, row.board].filter(Boolean).join(' • ')}
+                          </div>
+                        )}
+                        {(() => {
+                          const loc = formatCompactLocation(row.city);
+                          if (!loc.primary) return null;
+                          return (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }} title={loc.full}>
+                              <span style={chipStyle}>
+                                <CrmIcon name="map-pin" size={11} color="#64748B" />
+                                {loc.primary}
+                              </span>
+                              {loc.extraCount > 0 && (
+                                <span style={chipStyle}>+{loc.extraCount} cities</span>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </td>
+
+                      {/* Parent Contact */}
+                      <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
+                        <div style={{ fontWeight: 700, color: '#0F172A', marginBottom: '4px' }}>{row.parentName}</div>
+                        <div
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            fontSize: '12px',
+                            color: '#64748B',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          <CrmIcon name="phone" size={12} color="#94A3B8" />
+                          <span>{formatPhoneDisplay(row.parentPhone)}</span>
+                        </div>
+                      </td>
+
+                      {/* Assigned School */}
+                      <td style={tdStyle}>
+                        {row.schoolName ? (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, color: '#1D4ED8' }}>
+                            <CrmIcon name="building" size={14} color="#2563EB" />
+                            <span>{row.schoolName}</span>
+                          </div>
+                        ) : (
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => onNavigateTab('school-visits')}
+                              style={{
+                                border: '1px dashed #CBD5E1',
+                                background: '#FFFFFF',
+                                color: '#334155',
+                                fontSize: '11.5px',
+                                fontWeight: 600,
+                                padding: '4px 10px',
+                                borderRadius: '7px',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              + Assign School
+                            </button>
+                            <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '4px' }}>To Be Assigned</div>
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Date & Time OR Fee Summary */}
+                      <td style={tdStyle}>
+                        {section === 'admission' ? (
+                          row.totalFee > 0 ? (
+                            <div>
+                              <div style={{ fontWeight: 700, color: '#15803D', fontSize: '12.5px' }}>
+                                Paid: ₹{row.paidFee.toLocaleString('en-IN')}
+                              </div>
+                              <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
+                                Total: ₹{row.totalFee.toLocaleString('en-IN')}
+                              </div>
+                            </div>
+                          ) : (
+                            <span style={{ fontSize: '12px', color: '#B45309', fontWeight: 600 }}>
+                              Pending Fee Entry
+                            </span>
+                          )
+                        ) : (
+                          <div>
+                            {section === 'campus-visiting' && (
+                              <span
+                                style={{
+                                  display: 'inline-block',
+                                  marginBottom: '5px',
+                                  fontSize: '10.5px',
+                                  fontWeight: 700,
+                                  padding: '2px 8px',
+                                  borderRadius: '999px',
+                                  background: row.mode === 'OFFLINE' ? '#FEF3C7' : '#DBEAFE',
+                                  color: row.mode === 'OFFLINE' ? '#92400E' : '#1E40AF',
+                                }}
+                              >
+                                {row.modeLabel}
+                              </span>
+                            )}
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                fontWeight: 700,
+                                color: '#0F172A',
+                                fontSize: '12.5px',
+                              }}
+                            >
+                              <CrmIcon name="calendar" size={13} color={row.scheduledAt ? '#2563EB' : '#D97706'} />
+                              <span>{formatIstDateTime(row.scheduledAt)}</span>
+                            </div>
+                            {row.isToday ? (
+                              <span
+                                style={{
+                                  display: 'inline-block',
+                                  marginTop: '4px',
+                                  fontSize: '10px',
+                                  fontWeight: 800,
+                                  background: '#DCFCE7',
+                                  color: '#166534',
+                                  padding: '2px 7px',
+                                  borderRadius: '999px',
+                                }}
+                              >
+                                TODAY
+                              </span>
+                            ) : !row.scheduledAt ? (
+                              <button
+                                type="button"
+                                onClick={() => onNavigateTab('school-visits')}
+                                style={{
+                                  marginTop: '4px',
+                                  border: 'none',
+                                  background: 'transparent',
+                                  color: '#64748B',
+                                  fontSize: '11.5px',
+                                  fontWeight: 600,
+                                  padding: 0,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                + Schedule {section === 'conference-call' ? 'Call' : 'Visit'}
+                              </button>
+                            ) : null}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Status / Feedback */}
+                      <td style={{ ...tdStyle, maxWidth: '210px' }}>
+                        {section === 'conference-call' ? (
+                          row.hasFeedback ? (
+                            <div>
+                              <span
+                                style={{
+                                  display: 'inline-block',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  background: '#DCFCE7',
+                                  color: '#166534',
+                                  padding: '4px 10px',
+                                  borderRadius: '7px',
+                                }}
+                              >
+                                Feedback Saved
+                              </span>
+                              {row.parentFeedback && (
+                                <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '4px' }}>
+                                  {row.parentFeedback}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                fontSize: '11.5px',
+                                fontWeight: 700,
+                                background: '#FEF3C7',
+                                color: '#92400E',
+                                padding: '5px 10px',
+                                borderRadius: '7px',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {row.scheduledAt ? 'Scheduled' : 'Schedule Pending'}
+                            </span>
+                          )
+                        ) : section === 'campus-visiting' ? (
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              fontSize: '11.5px',
+                              fontWeight: 700,
+                              background:
+                                String(row.status).toUpperCase() === 'COMPLETED' ? '#DCFCE7' : '#FEF3C7',
+                              color:
+                                String(row.status).toUpperCase() === 'COMPLETED' ? '#166534' : '#92400E',
+                              padding: '5px 10px',
+                              borderRadius: '7px',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {String(row.status || 'SCHEDULED').replace(/_/g, ' ')}
+                          </span>
+                        ) : (
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              fontSize: '11.5px',
+                              fontWeight: 700,
+                              background: '#DCFCE7',
+                              color: '#166534',
+                              padding: '5px 10px',
+                              borderRadius: '7px',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {row.stageLabel}
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Actions */}
+                      <td style={{ ...tdStyle, textAlign: 'right', paddingRight: '20px' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          {phone && (
+                            <a
+                              href={`tel:+91${phone}`}
+                              title="Call Parent"
+                              style={{
+                                width: '32px',
+                                height: '32px',
+                                borderRadius: '8px',
+                                border: '1px solid #E2E8F0',
+                                background: '#FFFFFF',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: '#475569',
+                              }}
+                            >
+                              <CrmIcon name="phone" size={14} color="#475569" />
+                            </a>
+                          )}
+                          {phone && (
+                            <a
+                              href={`https://wa.me/91${phone}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="WhatsApp Parent"
+                              style={{
+                                width: '32px',
+                                height: '32px',
+                                borderRadius: '8px',
+                                border: '1px solid #BBF7D0',
+                                background: '#F0FDF4',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <CrmIcon name="message-square" size={14} color="#16A34A" />
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            style={{
+                              height: '32px',
+                              padding: '0 12px',
+                              fontWeight: 700,
+                              fontSize: '12px',
+                              borderRadius: '8px',
+                              whiteSpace: 'nowrap',
+                            }}
+                            onClick={() =>
+                              onNavigateTab(section === 'admission' ? 'fee-installments' : 'school-visits')
+                            }
+                          >
+                            {section === 'admission' ? 'Record Fees' : 'Open Visit'}
+                          </button>
+                          <button
+                            type="button"
+                            title="Open Lead / Pipeline Details"
+                            onClick={() => onNavigateTab('leads')}
+                            style={{
+                              width: '32px',
+                              height: '32px',
+                              borderRadius: '8px',
+                              border: '1px solid #E2E8F0',
+                              background: '#FFFFFF',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              color: '#475569',
+                              cursor: 'pointer',
+                              fontWeight: 800,
+                              fontSize: '14px',
+                              lineHeight: 1,
+                            }}
+                          >
+                            •••
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Pagination Footer */}
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '10px',
+            padding: '14px 20px',
+            borderTop: '1px solid #F1F5F9',
+            background: '#FFFFFF',
+            fontSize: '12.5px',
+            color: '#64748B',
+          }}
+        >
+          <div>
+            Showing{' '}
+            <strong style={{ color: '#0F172A' }}>
+              {activeRows.length === 0 ? 0 : startIdx + 1}–{Math.min(startIdx + rowsPerPage, activeRows.length)}
+            </strong>{' '}
+            of <strong style={{ color: '#0F172A' }}>{activeRows.length}</strong> results
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                style={{ padding: '4px 10px', fontSize: '12px' }}
+              >
+                ‹ Prev
+              </button>
+              <span
+                style={{
+                  minWidth: '28px',
+                  height: '28px',
+                  borderRadius: '7px',
+                  background: '#EFF6FF',
+                  color: '#1D4ED8',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: '12px',
+                }}
+              >
+                {safePage}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                style={{ padding: '4px 10px', fontSize: '12px' }}
+              >
+                Next ›
+              </button>
+            </div>
+
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+              <span>Rows per page:</span>
+              <select
+                className="form-control"
+                style={{ width: '64px', height: '30px', padding: '2px 8px', fontSize: '12px' }}
+                value={rowsPerPage}
+                onChange={(e) => setRowsPerPage(Number(e.target.value))}
+              >
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default AdmissionPipelineView;

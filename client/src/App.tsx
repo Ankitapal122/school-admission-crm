@@ -31,6 +31,7 @@ import { UserProfileView } from './features/profile/UserProfileView';
 import PwaInstallPrompt from './components/PwaInstallPrompt';
 import AddNewDetailView, { AddNewDetailSection } from './features/views/AddNewDetailView';
 import StudentDetailView from './features/views/StudentDetailView';
+import AdmissionPipelineView, { PipelineSection } from './features/views/AdmissionPipelineView';
 import { ParentCommunicationRecordsView } from './features/views/ParentCommunicationRecordsView';
 import TodaysCallView from './features/views/TodaysCallView';
 
@@ -176,15 +177,19 @@ export default function App() {
   const needsLeads =
     isLeadModalOpen ||
     currentTab.startsWith('student-detail') ||
+    currentTab.startsWith('pipeline:') ||
     ['dashboard', 'leads', 'lead-verification', 'admissions', 'school-visits', 'fee-installments', 'followups', 'notifications'].includes(currentTab);
   const needsSchools =
     isLeadModalOpen ||
     currentTab.startsWith('student-detail') ||
+    currentTab.startsWith('pipeline:') ||
     ['schools', 'schools-partner', 'schools-all', 'leads', 'lead-verification', 'admissions', 'school-visits', 'fee-installments', 'commissions'].includes(currentTab);
   const needsCommissions = ['dashboard', 'commissions'].includes(currentTab);
   const needsFollowUps = ['followups', 'notifications'].includes(currentTab);
   const needsTeams = ['dashboard', 'teams', 'users', 'managers', 'counsellors', 'employee-monitoring', 'roles-permissions'].includes(currentTab);
-  const needsAdmissions = ['admissions', 'school-visits', 'fee-installments'].includes(currentTab);
+  const needsAdmissions =
+    currentTab.startsWith('pipeline:') ||
+    ['admissions', 'school-visits', 'fee-installments'].includes(currentTab);
   const needsUsers = ['users', 'managers', 'counsellors', 'teams', 'leads', 'lead-verification', 'commissions', 'employee-monitoring', 'roles-permissions'].includes(currentTab);
 
   // TanStack Query hooks for live PostgreSQL data (lazy-loaded per tab with instant keepPreviousData transitions)
@@ -458,6 +463,20 @@ export default function App() {
                 users={users}
                 allUsers={users}
                 teams={teams}
+                onRefresh={refreshAll}
+                onShowToast={showToast}
+              />
+            )}
+
+            {currentTab.startsWith('pipeline:') && (
+              <AdmissionPipelineView
+                section={
+                  (currentTab.split(':')[1] as PipelineSection) || 'conference-call'
+                }
+                leads={leads}
+                admissions={admissions}
+                schools={schools}
+                onNavigateTab={setCurrentTab}
                 onRefresh={refreshAll}
                 onShowToast={showToast}
               />

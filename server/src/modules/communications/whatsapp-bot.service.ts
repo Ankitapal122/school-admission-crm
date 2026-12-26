@@ -636,6 +636,58 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     return target;
   }
 
+  private async notifyAssignedManagerOnly(
+    lead: any,
+    payload: {
+      type: string;
+      title: string;
+      message: string;
+      relatedEntityId?: string;
+      relatedEntityType?: string;
+      link?: string;
+    },
+  ) {
+    try {
+      if (!this.notifications || !lead) return;
+      let managerId: string | null = lead.assignedManagerId || null;
+
+      // Fallback: look up manager from the assigned counsellor's team if assignedManagerId is missing
+      if (!managerId && lead.assignedCounsellorId) {
+        const counsellor = await this.prisma.user
+          .findUnique({
+            where: { id: lead.assignedCounsellorId },
+            select: { teamId: true, role: true },
+          })
+          .catch(() => null);
+        if (counsellor?.role && ['manager', 'SENIOR_MANAGER'].includes(String(counsellor.role))) {
+          managerId = lead.assignedCounsellorId;
+        } else if (counsellor?.teamId) {
+          const team = await this.prisma.team
+            .findUnique({
+              where: { id: counsellor.teamId },
+              select: { managerId: true },
+            })
+            .catch(() => null);
+          if (team?.managerId) managerId = team.managerId;
+        }
+      }
+
+      if (!managerId) return;
+
+      await this.notifications
+        .notifyUser({
+          userId: managerId,
+          type: payload.type,
+          title: payload.title,
+          message: payload.message,
+          relatedEntityId: payload.relatedEntityId,
+          relatedEntityType: payload.relatedEntityType,
+          link: payload.link,
+        })
+        .catch(() => {});
+    } catch {}
+  }
+
   private async notifyManagersAndAdmins(
     lead: any,
     payload: {
@@ -3224,11 +3276,41 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             }
           }
 
-          // 1) Manager Dashboard 1-Hour Alert (ALWAYS fires even if WhatsApp is offline)
-          if (diffMinExact <= 60 && diffMinExact > 0 && !tour.managerAlert5mSent) {
+          if (this.tourReminderSentKeys.size > 3000) this.tourReminderSentKeys.clear();
+
+          // 1) Manager Dashboard Alert:
+          //    - For Conference Calls: 5 minutes before, ONLY to the particular Manager assigned to this lead
+          //    - For Online/Offline Visits: 1 hour before (assigned manager first, or managers/admins)
+          const keyMgr5m = `${tour.id}:${schedTs}:mgr5m`;
+          if (isConCall) {
+            if (
+              diffMinExact <= 5.5 &&
+              diffMinExact > 0 &&
+              !tour.managerAlert5mSent &&
+              !this.tourReminderSentKeys.has(keyMgr5m)
+            ) {
+              this.tourReminderSentKeys.add(keyMgr5m);
+              try {
+                await this.notifyAssignedManagerOnly(tour.lead, {
+                  type: 'concall_5m_alert',
+                  title: `5-Min Con Call Alert: ${studentDisplay} & ${schoolName} (${timeLabel})`,
+                  message: `Your Conference Call between Parent ${parentDisplay} (${studentDisplay}) and ${schoolName} starts in ${Math.max(1, diffMin)} min at ${timeLabel}.`,
+                  relatedEntityId: tour.id,
+                  relatedEntityType: 'tour',
+                  link: `/tours`,
+                });
+                await this.prisma.schoolTour.update({
+                  where: { id: tour.id },
+                  data: { managerAlert5mSent: true },
+                });
+              } catch (err: any) {
+                this.logger.warn(`Failed sending 5-min Con Call manager alert: ${err.message}`);
+              }
+            }
+          } else if (diffMinExact <= 60 && diffMinExact > 0 && !tour.managerAlert5mSent) {
             try {
-              await this.notifyManagersAndAdmins(tour.lead, {
-                type: isConCall ? 'concall_1h_alert' : 'zoom_tour_1h_alert',
+              await this.notifyAssignedManagerOnly(tour.lead, {
+                type: 'zoom_tour_1h_alert',
                 title: `1-Hour Reminder: ${modeLabel} (${timeLabel})`,
                 message: `Parent ${parentDisplay} (${studentDisplay}) has a ${modeLabel} with ${schoolName} at ${timeLabel} (in ${Math.max(1, diffMin)} mins).`,
                 relatedEntityId: tour.id,
@@ -3243,8 +3325,6 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
               this.logger.warn(`Failed sending 1-hour manager reminder: ${err.message}`);
             }
           }
-
-          if (this.tourReminderSentKeys.size > 3000) this.tourReminderSentKeys.clear();
 
           // 2A) 1-Hour Before Automatic WhatsApp Reminder (Parent + School)
           const key1h = `${tour.id}:${schedTs}:1h`;

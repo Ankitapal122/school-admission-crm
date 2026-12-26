@@ -4,6 +4,7 @@ import { apiCall } from '../../lib/api';
 import { useAuthStore } from '../../stores/authStore';
 import { hasRole } from '../../lib/roles';
 import { PostTourDecisionModal } from './PostTourDecisionModal';
+import ScheduleTourDropdownAndModal from './ScheduleFlowModal';
 import {
   ConCallMode,
   ConCallOutcome,
@@ -1043,18 +1044,14 @@ export function VirtualTourManager({
           <button className="btn btn-sm btn-outline" onClick={fetchTours} disabled={loading}>
             <CrmIcon name="refresh-cw" size={14} /> Refresh
           </button>
-          <button
-            className="btn btn-sm btn-primary"
-            onClick={() => {
-              setNewLeadId('');
-              setNewSchoolId('');
-              setNewTourType('CONFERENCE_CALL');
-              setShowConCallView(false);
-              setShowScheduleModal(true);
-            }}
-          >
-            <CrmIcon name="calendar" size={14} /> Schedule New Tour / Visit
-          </button>
+          <ScheduleTourDropdownAndModal
+            leads={leads}
+            schools={schools}
+            tours={tours}
+            onRefresh={onRefresh}
+            onToursRefresh={fetchTours}
+            onShowToast={onShowToast}
+          />
         </div>
       </div>
 

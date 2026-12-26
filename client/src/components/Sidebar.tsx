@@ -83,6 +83,14 @@ export default function Sidebar({
     currentTab === 'whatsapp' ||
     currentTab === 'parent-communication'
   );
+  const [pipelineOpen, setPipelineOpen] = React.useState<boolean>(() =>
+    currentTab.startsWith('pipeline:')
+  );
+  React.useEffect(() => {
+    if (currentTab.startsWith('pipeline:')) {
+      setPipelineOpen(true);
+    }
+  }, [currentTab]);
   const [schoolMgmtOpen, setSchoolMgmtOpen] = React.useState<boolean>(() =>
     currentTab === 'schools' || currentTab === 'schools-partner' || currentTab === 'schools-all'
   );
@@ -554,6 +562,98 @@ export default function Sidebar({
               </div>
             )}
             <a
+              className={`nav-item ${currentTab.startsWith('pipeline:') ? 'active' : ''}`}
+              onClick={() => setPipelineOpen((prev) => !prev)}
+              style={{ justifyContent: 'space-between' }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                <span className="nav-icon"><CrmIcon name="filter" size={17} /></span>
+                <span>Admission Pipeline</span>
+              </span>
+              <span
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  opacity: 0.85,
+                  transition: 'transform 0.2s ease',
+                  transform: pipelineOpen ? 'rotate(90deg)' : 'rotate(0deg)',
+                  display: 'inline-block',
+                }}
+              >
+                ›
+              </span>
+            </a>
+            {pipelineOpen && !collapsed && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                  paddingLeft: '14px',
+                  marginBottom: '6px',
+                  borderLeft: '2px solid rgba(147, 197, 253, 0.28)',
+                  marginLeft: '16px',
+                }}
+              >
+                <a
+                  className={`nav-item ${currentTab === 'pipeline:conference-call' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('pipeline:conference-call')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 12px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'pipeline:conference-call' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span className="nav-icon"><CrmIcon name="phone" size={14} /></span>
+                  <span>Conference Call</span>
+                </a>
+                <a
+                  className={`nav-item ${currentTab === 'pipeline:campus-visiting' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('pipeline:campus-visiting')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 12px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'pipeline:campus-visiting' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span className="nav-icon"><CrmIcon name="building" size={14} /></span>
+                  <span>Campus Visiting</span>
+                </a>
+                <a
+                  className={`nav-item ${currentTab === 'pipeline:admission' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('pipeline:admission')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 12px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'pipeline:admission' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span className="nav-icon"><CrmIcon name="user-check" size={14} /></span>
+                  <span>Admission</span>
+                </a>
+                <a
+                  className={`nav-item ${currentTab === 'pipeline:student-record' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('pipeline:student-record')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 12px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'pipeline:student-record' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span className="nav-icon"><CrmIcon name="file-text" size={14} /></span>
+                  <span>Student Record</span>
+                </a>
+              </div>
+            )}
+            <a
               className={`nav-item ${currentTab === 'schools' || currentTab === 'schools-partner' || currentTab === 'schools-all' ? 'active' : ''}`}
               onClick={() => setSchoolMgmtOpen((prev) => !prev)}
               style={{ justifyContent: 'space-between' }}
@@ -875,6 +975,98 @@ export default function Sidebar({
                   }}
                 >
                   <span>Parent Communication</span>
+                </a>
+              </div>
+            )}
+            <a
+              className={`nav-item ${currentTab.startsWith('pipeline:') ? 'active' : ''}`}
+              onClick={() => setPipelineOpen((prev) => !prev)}
+              style={{ justifyContent: 'space-between' }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                <span className="nav-icon"><CrmIcon name="filter" size={17} /></span>
+                <span>Admission Pipeline</span>
+              </span>
+              <span
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  opacity: 0.85,
+                  transition: 'transform 0.2s ease',
+                  transform: pipelineOpen ? 'rotate(90deg)' : 'rotate(0deg)',
+                  display: 'inline-block',
+                }}
+              >
+                ›
+              </span>
+            </a>
+            {pipelineOpen && !collapsed && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '2px',
+                  paddingLeft: '14px',
+                  marginBottom: '6px',
+                  borderLeft: '2px solid rgba(147, 197, 253, 0.28)',
+                  marginLeft: '16px',
+                }}
+              >
+                <a
+                  className={`nav-item ${currentTab === 'pipeline:conference-call' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('pipeline:conference-call')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 12px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'pipeline:conference-call' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span className="nav-icon"><CrmIcon name="phone" size={14} /></span>
+                  <span>Conference Call</span>
+                </a>
+                <a
+                  className={`nav-item ${currentTab === 'pipeline:campus-visiting' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('pipeline:campus-visiting')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 12px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'pipeline:campus-visiting' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span className="nav-icon"><CrmIcon name="building" size={14} /></span>
+                  <span>Campus Visiting</span>
+                </a>
+                <a
+                  className={`nav-item ${currentTab === 'pipeline:admission' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('pipeline:admission')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 12px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'pipeline:admission' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span className="nav-icon"><CrmIcon name="user-check" size={14} /></span>
+                  <span>Admission</span>
+                </a>
+                <a
+                  className={`nav-item ${currentTab === 'pipeline:student-record' ? 'active' : ''}`}
+                  onClick={() => handleNavClick('pipeline:student-record')}
+                  style={{
+                    fontSize: '12.5px',
+                    padding: '7px 12px',
+                    minHeight: '32px',
+                    opacity: currentTab === 'pipeline:student-record' ? 1 : 0.88,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <span className="nav-icon"><CrmIcon name="file-text" size={14} /></span>
+                  <span>Student Record</span>
                 </a>
               </div>
             )}
