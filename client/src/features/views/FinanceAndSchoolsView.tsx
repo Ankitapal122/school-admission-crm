@@ -96,14 +96,30 @@ export function CommissionsView({
   const [addBusy, setAddBusy] = useState(false);
   const [selectedStaffFilter, setSelectedStaffFilter] = useState<string>('ALL');
 
-  const counsellorsList = (users || []).filter((u: any) => {
+  const activeUsers = (users || []).filter((u: any) => {
+    if (!u) return false;
+    if (u.isActive === false || u.deletedAt) return false;
+    const st = String(u.status || 'active').toLowerCase();
+    return st !== 'inactive' && st !== 'deleted' && st !== 'suspended';
+  });
+  const counsellorsList = activeUsers.filter((u: any) => {
     const r = String(u?.role || '').toLowerCase();
     return r.includes('counsellor') && !r.includes('manager') && !r.includes('admin');
   });
-  const managersList = (users || []).filter((u: any) => {
+  const managersList = activeUsers.filter((u: any) => {
     const r = String(u?.role || '').toLowerCase();
     return r.includes('manager') && !r.includes('admin');
   });
+
+  const activeStaffNames = useMemo(() => {
+    const mgrNames = new Set(
+      managersList.map((m: any) => String(m.fullName || m.name || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const couNames = new Set(
+      counsellorsList.map((c: any) => String(c.fullName || c.name || '').trim().toLowerCase()).filter(Boolean)
+    );
+    return { mgrNames, couNames, hasDirectory: mgrNames.size > 0 || couNames.size > 0 };
+  }, [managersList, counsellorsList]);
 
   const handleOpenAddModal = (_initialRole: 'counsellor' | 'manager' = 'counsellor') => {
     const firstCou = counsellorsList[0];
@@ -263,11 +279,21 @@ export function CommissionsView({
         };
       });
 
-      setLedgerItems(formatted);
+      const filteredFormatted = activeStaffNames.hasDirectory
+        ? formatted.filter((it) => {
+            const cLower = (it.counsellorName || '').trim().toLowerCase();
+            const mLower = (it.managerName || '').trim().toLowerCase();
+            const hasActiveCou = cLower && activeStaffNames.couNames.has(cLower);
+            const hasActiveMgr = mLower && activeStaffNames.mgrNames.has(mLower);
+            return Boolean(hasActiveCou || hasActiveMgr);
+          })
+        : formatted;
+
+      setLedgerItems(filteredFormatted);
     } else {
       setLedgerItems([]);
     }
-  }, [commissions]);
+  }, [commissions, activeStaffNames]);
 
   // Dynamic KPI Metrics (matching wireframe defaults or calculated values)
   const totalAccrued = ledgerItems.reduce((acc, it) => acc + (it.status !== 'reversed' ? it.companyAmount : 0), 0);
@@ -311,26 +337,24 @@ export function CommissionsView({
       });
     }
 
-    // 2. Accumulate actual admissions & earned commission from ledger entries
+    // 2. Accumulate actual admissions & earned commission ONLY onto active registered staff cards
     ledgerItems.forEach((it) => {
       if (it.status === 'reversed') return;
       if (it.srAmount > 0 && !isCounsellorView) {
-        const mName = (it.managerName || 'Manager').trim();
-        if (!isManagerView || !activeUserName || mName.toLowerCase().includes(activeUserName) || activeUserName.includes(mName.toLowerCase())) {
-          const key = `mgr:${mName.toLowerCase()}`;
-          if (!map.has(key)) map.set(key, { name: mName, role: 'Manager', totalEarned: 0, admissions: 0 });
-          const entry = map.get(key)!;
+        const mName = (it.managerName || '').trim();
+        const key = `mgr:${mName.toLowerCase()}`;
+        const entry = map.get(key);
+        if (entry) {
           entry.totalEarned += it.srAmount;
           entry.admissions += 1;
           totalManagerPayouts += it.srAmount;
         }
       }
       if (it.jrAmount > 0 && !isManagerView) {
-        const cName = (it.counsellorName || 'Counsellor').trim();
-        if (!isCounsellorView || !activeUserName || cName.toLowerCase().includes(activeUserName) || activeUserName.includes(cName.toLowerCase())) {
-          const key = `cou:${cName.toLowerCase()}`;
-          if (!map.has(key)) map.set(key, { name: cName, role: 'Counsellor', totalEarned: 0, admissions: 0 });
-          const entry = map.get(key)!;
+        const cName = (it.counsellorName || '').trim();
+        const key = `cou:${cName.toLowerCase()}`;
+        const entry = map.get(key);
+        if (entry) {
           entry.totalEarned += it.jrAmount;
           entry.admissions += 1;
           totalCounsellorPayouts += it.jrAmount;
