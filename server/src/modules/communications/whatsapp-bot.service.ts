@@ -22,9 +22,32 @@ import * as path from 'path';
 import * as fs from 'fs';
 import pino from 'pino';
 
+interface UserWaSession {
+  userId: string;
+  authDir: string;
+  sock: WASocket | null;
+  isConnected: boolean;
+  qrCodeDataUrl: string | null;
+  activeNumber: string | null;
+  isInitializing: boolean;
+  socketReadyForPairing: boolean;
+  qrAttempts: number;
+  consecutiveConnectErrors: number;
+  socketSeq: number;
+  qrWaiters: Array<() => void>;
+  reconnectTimeout: NodeJS.Timeout | null;
+  isPairingInProgress: boolean;
+  isPairingMode: boolean;
+  pairingTimer: NodeJS.Timeout | null;
+  lastPairingCodeByPhone: Map<string, { code: string; timestamp: number; socketSeq: number }>;
+}
+
 @Injectable()
 export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WhatsappBotService.name);
+  // Per-User Isolated WhatsApp Sessions (Admin, each Manager, each Counsellor connects their OWN WhatsApp!)
+  private userSessions = new Map<string, UserWaSession>();
+  private activeUserSocketByJid = new Map<string, WASocket>();
   private sock: WASocket | null = null;
   private isConnected = false;
   private qrCodeDataUrl: string | null = null;
@@ -86,8 +109,65 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     }
   >();
 
-  public isBotConnected(): boolean {
+  public isBotConnected(userId?: string): boolean {
+    if (userId) {
+      const s = this.userSessions.get(this.normalizeUserId(userId));
+      return Boolean(s && s.isConnected && s.sock);
+    }
+    for (const s of this.userSessions.values()) {
+      if (s.isConnected && s.sock) return true;
+    }
     return Boolean(this.isConnected && this.sock);
+  }
+
+  private normalizeUserId(userId?: string | null): string {
+    const raw = String(userId || '').trim();
+    if (!raw) return 'anonymous';
+    return raw.replace(/[^a-zA-Z0-9_-]/g, '_');
+  }
+
+  private getOrCreateSession(userId: string): UserWaSession {
+    const key = this.normalizeUserId(userId);
+    let sess = this.userSessions.get(key);
+    if (!sess) {
+      sess = {
+        userId: key,
+        authDir: path.join(this.authDir, 'users', key),
+        sock: null,
+        isConnected: false,
+        qrCodeDataUrl: null,
+        activeNumber: null,
+        isInitializing: false,
+        socketReadyForPairing: false,
+        qrAttempts: 0,
+        consecutiveConnectErrors: 0,
+        socketSeq: 0,
+        qrWaiters: [],
+        reconnectTimeout: null,
+        isPairingInProgress: false,
+        isPairingMode: false,
+        pairingTimer: null,
+        lastPairingCodeByPhone: new Map(),
+      };
+      this.userSessions.set(key, sess);
+    }
+    return sess;
+  }
+
+  private getPreferredSocketForLead(lead?: any): WASocket | null {
+    const candidateIds = [
+      lead?.assignedManagerId,
+      lead?.assignedCounsellorId,
+      lead?.createdById,
+    ].filter(Boolean);
+    for (const cid of candidateIds) {
+      const s = this.userSessions.get(this.normalizeUserId(cid));
+      if (s?.isConnected && s.sock) return s.sock;
+    }
+    for (const s of this.userSessions.values()) {
+      if (s.isConnected && s.sock) return s.sock;
+    }
+    return this.isConnected && this.sock ? this.sock : null;
   }
 
   constructor(
@@ -101,18 +181,38 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     if (!fs.existsSync(this.authDir)) {
       fs.mkdirSync(this.authDir, { recursive: true });
     }
-    // Pre-warm latest WhatsApp Web protocol version in background so opening QR scanner is instant & avoids 405
-    this.getLatestWaVersion().catch(() => {});
-    // Only auto-start Baileys on boot if a linked session already exists (saves RAM & prevents 502 OOM on 512MB tier)
-    const hasSavedSession = fs.existsSync(path.join(this.authDir, 'creds.json'));
-    if (hasSavedSession) {
-      this.logger.log('Saved WhatsApp session found — auto-connecting Baileys socket...');
-      this.initSocket().catch((err) => {
-        this.logger.error(`Initial WhatsApp socket setup error: ${err.message}`);
-      });
-    } else {
-      this.logger.log('No saved WhatsApp session — Baileys will initialize on-demand when a user opens WhatsApp Bot.');
+    const usersRoot = path.join(this.authDir, 'users');
+    if (!fs.existsSync(usersRoot)) {
+      fs.mkdirSync(usersRoot, { recursive: true });
     }
+    // Pre-warm latest WhatsApp Web protocol version in background
+    this.getLatestWaVersion().catch(() => {});
+
+    // Auto-reconnect ONLY saved per-user sessions (Admin, Managers, Counsellors stay 100% isolated!)
+    try {
+      const dirs = fs.readdirSync(usersRoot, { withFileTypes: true }).filter((d) => d.isDirectory());
+      let restored = 0;
+      for (const dir of dirs) {
+        const credsPath = path.join(usersRoot, dir.name, 'creds.json');
+        if (fs.existsSync(credsPath)) {
+          try {
+            const raw = JSON.parse(fs.readFileSync(credsPath, 'utf8'));
+            if (raw?.registered) {
+              restored++;
+              this.initSocketForUser(dir.name).catch((err) => {
+                this.logger.warn(`Auto-reconnect failed for user ${dir.name}: ${err.message}`);
+              });
+            }
+          } catch {}
+        }
+      }
+      this.logger.log(
+        restored > 0
+          ? `Restoring ${restored} isolated per-user WhatsApp session(s)...`
+          : 'No saved per-user WhatsApp sessions — sessions will initialize on-demand per user.',
+      );
+    } catch {}
+
     this.startReminderPoller();
   }
 
@@ -124,6 +224,454 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       clearInterval(this.reminderInterval);
     }
     this.destroySocket();
+    for (const sess of this.userSessions.values()) {
+      if (sess.reconnectTimeout) clearTimeout(sess.reconnectTimeout);
+      this.destroyUserSocket(sess, true);
+    }
+  }
+
+  private destroyUserSocket(sess: UserWaSession, resetPairingMode = true) {
+    sess.socketReadyForPairing = false;
+    if (resetPairingMode) {
+      sess.isPairingMode = false;
+      if (sess.pairingTimer) {
+        clearTimeout(sess.pairingTimer);
+        sess.pairingTimer = null;
+      }
+    }
+    if (sess.sock) {
+      try {
+        sess.sock.ev.removeAllListeners('connection.update');
+        sess.sock.ev.removeAllListeners('creds.update');
+        sess.sock.ev.removeAllListeners('messages.upsert');
+      } catch {}
+      try {
+        sess.sock.end(undefined);
+      } catch {}
+      sess.sock = null;
+    }
+  }
+
+  private clearUserAuthData(sess: UserWaSession) {
+    try {
+      if (fs.existsSync(sess.authDir)) {
+        fs.rmSync(sess.authDir, { recursive: true, force: true });
+      }
+    } catch {}
+  }
+
+  private clearUnregisteredUserAuthIfStale(sess: UserWaSession) {
+    try {
+      const credsFile = path.join(sess.authDir, 'creds.json');
+      if (fs.existsSync(credsFile)) {
+        const raw = JSON.parse(fs.readFileSync(credsFile, 'utf8'));
+        if (!raw?.registered) {
+          this.clearUserAuthData(sess);
+        }
+      }
+    } catch {
+      this.clearUserAuthData(sess);
+    }
+  }
+
+  private notifyUserQrWaiters(sess: UserWaSession) {
+    if (sess.qrWaiters.length === 0) return;
+    const waiters = sess.qrWaiters.splice(0, sess.qrWaiters.length);
+    for (const resolve of waiters) {
+      try {
+        resolve();
+      } catch {}
+    }
+  }
+
+  private waitForUserQrOrConnect(sess: UserWaSession, timeoutMs: number): Promise<void> {
+    if (sess.isConnected || sess.qrCodeDataUrl) return Promise.resolve();
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(done, Math.min(timeoutMs, 7000));
+      sess.qrWaiters.push(done);
+    });
+  }
+
+  private scheduleUserReconnect(sess: UserWaSession, delayMs: number) {
+    if (sess.reconnectTimeout) clearTimeout(sess.reconnectTimeout);
+    sess.reconnectTimeout = setTimeout(() => {
+      sess.reconnectTimeout = null;
+      this.initSocketForUser(sess.userId).catch((err) => {
+        this.logger.warn(`User ${sess.userId} reconnect error: ${err.message}`);
+      });
+    }, delayMs);
+  }
+
+  async initSocketForUser(userId: string) {
+    const sess = this.getOrCreateSession(userId);
+    if (sess.isInitializing) return;
+    sess.isInitializing = true;
+
+    try {
+      this.destroyUserSocket(sess, false);
+      if (!fs.existsSync(sess.authDir)) {
+        fs.mkdirSync(sess.authDir, { recursive: true });
+      }
+
+      const [{ state, saveCreds }, waVersion] = await Promise.all([
+        useMultiFileAuthState(sess.authDir),
+        this.getLatestWaVersion(),
+      ]);
+
+      sess.socketSeq += 1;
+      const mySocketSeq = sess.socketSeq;
+      sess.sock = makeWASocket({
+        ...(waVersion ? { version: waVersion } : {}),
+        auth: state,
+        logger: pino({ level: 'silent' }),
+        printQRInTerminal: false,
+        browser: Browsers.ubuntu('Chrome'),
+        connectTimeoutMs: 30000,
+        keepAliveIntervalMs: 25000,
+        syncFullHistory: false,
+        markOnlineOnConnect: false,
+        generateHighQualityLinkPreview: false,
+      });
+
+      sess.sock.ev.on('creds.update', async () => {
+        try {
+          await saveCreds();
+        } catch {}
+      });
+
+      sess.sock.ev.on('connection.update', async (update) => {
+        if (mySocketSeq !== sess.socketSeq) return;
+        const { connection, lastDisconnect, qr } = update;
+
+        if (connection === 'connecting' || qr) {
+          sess.socketReadyForPairing = true;
+        }
+
+        if (qr) {
+          if (!sess.isPairingMode) {
+            sess.qrAttempts += 1;
+            if (sess.qrAttempts > this.MAX_QR_ATTEMPTS) {
+              sess.qrCodeDataUrl = null;
+              this.destroyUserSocket(sess, true);
+              return;
+            }
+          }
+          try {
+            sess.qrCodeDataUrl = await QRCode.toDataURL(qr, {
+              margin: 1,
+              width: 260,
+              color: { dark: '#0F172A', light: '#FFFFFF' },
+            });
+            sess.consecutiveConnectErrors = 0;
+            this.notifyUserQrWaiters(sess);
+          } catch {}
+        }
+
+        if (connection === 'close') {
+          sess.isConnected = false;
+          const statusCode =
+            (lastDisconnect?.error as any)?.output?.statusCode ||
+            (lastDisconnect?.error as any)?.statusCode ||
+            (lastDisconnect?.error as any)?.code;
+          const isRestart =
+            statusCode === DisconnectReason.restartRequired ||
+            statusCode === 515 ||
+            statusCode === 428;
+          const hasCreds = fs.existsSync(path.join(sess.authDir, 'creds.json'));
+          const isLoggedOut = statusCode === DisconnectReason.loggedOut || statusCode === 401;
+          if (statusCode === 405) this.cachedWaVersion = null;
+          if (!isRestart) {
+            sess.consecutiveConnectErrors += 1;
+            sess.lastPairingCodeByPhone.clear();
+          }
+          const shouldReconnect =
+            !isLoggedOut &&
+            (hasCreds ||
+              (sess.consecutiveConnectErrors <= 4 &&
+                (sess.isPairingMode || isRestart || sess.qrAttempts < this.MAX_QR_ATTEMPTS)));
+
+          if (isLoggedOut) {
+            this.destroyUserSocket(sess, true);
+            this.clearUserAuthData(sess);
+            sess.qrCodeDataUrl = null;
+            sess.activeNumber = null;
+            await this.prisma.systemSetting
+              .delete({ where: { key: `counsellor_whatsapp_${sess.userId}` } })
+              .catch(() => null);
+          } else if (isRestart || sess.isPairingMode) {
+            this.scheduleUserReconnect(sess, 150);
+          } else if (shouldReconnect) {
+            const backoffMs =
+              sess.consecutiveConnectErrors <= 2 ? 2000 : sess.consecutiveConnectErrors <= 5 ? 6000 : 15000;
+            this.scheduleUserReconnect(sess, backoffMs);
+          } else {
+            this.destroyUserSocket(sess, true);
+            sess.qrCodeDataUrl = null;
+          }
+        } else if (connection === 'open') {
+          sess.isConnected = true;
+          sess.isPairingMode = false;
+          if (sess.pairingTimer) {
+            clearTimeout(sess.pairingTimer);
+            sess.pairingTimer = null;
+          }
+          sess.qrAttempts = 0;
+          sess.consecutiveConnectErrors = 0;
+          sess.qrCodeDataUrl = null;
+          const rawId = sess.sock?.user?.id || '';
+          sess.activeNumber =
+            rawId.split(':')[0]?.replace(/\D/g, '') || rawId.split('@')[0]?.replace(/\D/g, '') || null;
+          this.notifyUserQrWaiters(sess);
+          this.logger.log(`User ${sess.userId} WhatsApp connected! Number: +${sess.activeNumber}`);
+          if (sess.activeNumber) {
+            await this.saveCounsellorWhatsapp(sess.userId, {
+              phone: sess.activeNumber.slice(-10),
+              method: 'QR_SCAN',
+            }).catch(() => null);
+          }
+        }
+      });
+
+      sess.sock.ev.on('messages.upsert', async (m) => {
+        try {
+          if (m.type !== 'notify') return;
+          const nowMs = Date.now();
+          if (this.processedMessageIds.size > 2000) {
+            for (const [k, ts] of this.processedMessageIds.entries()) {
+              if (nowMs - ts > 30 * 60 * 1000) this.processedMessageIds.delete(k);
+            }
+          }
+          for (const msg of m.messages) {
+            const remoteJid = msg.key.remoteJid;
+            if (
+              !remoteJid ||
+              remoteJid === 'status@broadcast' ||
+              remoteJid.endsWith('@g.us') ||
+              remoteJid.endsWith('@newsletter') ||
+              remoteJid.endsWith('@broadcast') ||
+              (!remoteJid.endsWith('@s.whatsapp.net') && !remoteJid.endsWith('@lid'))
+            ) {
+              continue;
+            }
+            const msgId = msg.key.id;
+            if (msgId) {
+              if (this.processedMessageIds.has(msgId)) continue;
+              this.processedMessageIds.set(msgId, nowMs);
+            }
+            const messageContent =
+              (msg.message as any)?.ephemeralMessage?.message ||
+              (msg.message as any)?.viewOnceMessage?.message ||
+              msg.message;
+            const text =
+              messageContent?.conversation ||
+              messageContent?.extendedTextMessage?.text ||
+              messageContent?.imageMessage?.caption ||
+              '';
+            if (!text.trim()) continue;
+
+            const altJid = String((msg.key as any)?.remoteJidAlt || (msg.key as any)?.senderPn || '');
+            if (remoteJid.endsWith('@lid') && altJid && altJid.includes('@s.whatsapp.net')) {
+              const altDigits = altJid.split('@')[0].replace(/\D/g, '').slice(-10);
+              if (altDigits.length === 10) this.lidToPhoneMap.set(remoteJid, altDigits);
+            }
+            const rawTs: any = (msg as any).messageTimestamp;
+            const msgTsSec =
+              rawTs && typeof rawTs === 'object' && typeof rawTs.low === 'number'
+                ? Number(rawTs.low)
+                : Number(rawTs || 0);
+            const ageSec = msgTsSec > 0 ? nowMs / 1000 - msgTsSec : 0;
+
+            if (msg.key.fromMe) {
+              if (msgId && this.recentlySentBotMsgIds.has(msgId)) continue;
+              if (ageSec <= 86400) {
+                await this.recordManualPhoneOutbound(remoteJid, text.trim(), msg.pushName || undefined);
+                const existingState = this.conversationStateByJid.get(remoteJid);
+                this.conversationStateByJid.set(remoteJid, {
+                  ...(existingState || { updatedAt: Date.now() }),
+                  stage: 'MANAGER_HANDOVER',
+                  updatedAt: Date.now(),
+                });
+              }
+              continue;
+            }
+            if (ageSec > 300) {
+              if (ageSec <= 86400) {
+                await this.recordManualPhoneInbound(remoteJid, text.trim(), msg.pushName || undefined);
+              }
+              continue;
+            }
+            if (sess.sock) this.activeUserSocketByJid.set(remoteJid, sess.sock);
+            const prevChain = this.jidProcessingQueue.get(remoteJid) || Promise.resolve();
+            const nextChain: Promise<void> = prevChain
+              .then(async () => {
+                await this.handleIncomingParentMessage(remoteJid, text.trim(), false, msg.pushName || undefined);
+              })
+              .catch(() => {});
+            this.jidProcessingQueue.set(remoteJid, nextChain);
+            await nextChain;
+          }
+        } catch {}
+      });
+    } catch (err: any) {
+      this.logger.warn(`Failed initializing WhatsApp for user ${sess.userId}: ${err.message}`);
+    } finally {
+      sess.isInitializing = false;
+    }
+  }
+
+  getStatusForUser(userId: string, autoInit = false) {
+    const sess = this.getOrCreateSession(userId);
+    if (autoInit && !sess.isConnected && !sess.sock && !sess.isInitializing) {
+      sess.qrAttempts = 0;
+      this.initSocketForUser(sess.userId).catch(() => {});
+    }
+    return {
+      userId: sess.userId,
+      isConnected: sess.isConnected,
+      activeNumber: sess.activeNumber,
+      phone: sess.activeNumber ? sess.activeNumber.slice(-10) : null,
+      displayNumber: sess.activeNumber ? `+${sess.activeNumber}` : null,
+      qrCodeDataUrl: sess.qrCodeDataUrl,
+      method: 'PERSONAL_SESSION',
+      status: sess.isConnected
+        ? 'CONNECTED'
+        : sess.qrCodeDataUrl
+          ? 'SCAN_QR_REQUIRED'
+          : sess.isInitializing || sess.sock
+            ? 'INITIALIZING'
+            : 'IDLE',
+    };
+  }
+
+  async getStatusFastForUser(userId: string, autoInit = false, waitMs = 0, forceRefresh = false) {
+    const sess = this.getOrCreateSession(userId);
+    if (forceRefresh && !sess.isConnected) {
+      this.destroyUserSocket(sess, true);
+      this.clearUnregisteredUserAuthIfStale(sess);
+      sess.lastPairingCodeByPhone.clear();
+      sess.qrAttempts = 0;
+      sess.consecutiveConnectErrors = 0;
+      sess.qrCodeDataUrl = null;
+      sess.isInitializing = false;
+      this.initSocketForUser(sess.userId).catch(() => {});
+    } else if (autoInit && !sess.isConnected && !sess.sock && !sess.isInitializing) {
+      this.clearUnregisteredUserAuthIfStale(sess);
+      sess.qrAttempts = 0;
+      sess.consecutiveConnectErrors = 0;
+      this.initSocketForUser(sess.userId).catch(() => {});
+    }
+
+    if (waitMs > 0 && !sess.isConnected && !sess.qrCodeDataUrl) {
+      await this.waitForUserQrOrConnect(sess, waitMs);
+    }
+
+    return this.getStatusForUser(sess.userId, false);
+  }
+
+  async disconnectForUser(userId: string) {
+    const sess = this.getOrCreateSession(userId);
+    sess.isConnected = false;
+    sess.activeNumber = null;
+    sess.qrCodeDataUrl = null;
+    sess.qrAttempts = 0;
+    if (sess.sock) {
+      try {
+        await sess.sock.logout();
+      } catch {}
+      this.destroyUserSocket(sess, true);
+    }
+    this.clearUserAuthData(sess);
+    await this.prisma.systemSetting
+      .delete({ where: { key: `counsellor_whatsapp_${sess.userId}` } })
+      .catch(() => null);
+    return { success: true, message: 'Your WhatsApp session has been disconnected.' };
+  }
+
+  async sendMessageForUser(userId: string, toPhone: string, text: string) {
+    const sess = this.getOrCreateSession(userId);
+    if (!sess.sock || !sess.isConnected) {
+      throw new BadRequestException(
+        'Your WhatsApp is not connected. Please scan QR Code or link your own Phone Number first.',
+      );
+    }
+    const cleanPhone = String(toPhone || '').replace(/\D/g, '').slice(-10);
+    const remoteJid = `91${cleanPhone}@s.whatsapp.net`;
+    const sent = await sess.sock.sendMessage(remoteJid, { text });
+    if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
+    return { success: true, recipient: cleanPhone };
+  }
+
+  async requestPairingCodeForUser(userId: string, phoneNumber: string, countryCode = '91'): Promise<string> {
+    const sess = this.getOrCreateSession(userId);
+    const cleanCountry = String(countryCode || '91').replace(/\D/g, '') || '91';
+    const cleanPhone = String(phoneNumber || '').replace(/\D/g, '');
+    if (cleanPhone.length < 7) {
+      throw new BadRequestException('Please enter a valid phone number.');
+    }
+    const international =
+      cleanPhone.length > 10 && cleanPhone.startsWith(cleanCountry)
+        ? cleanPhone
+        : `${cleanCountry}${cleanPhone.slice(-10)}`;
+
+    const formatCode = (raw: string) => {
+      const cleaned = String(raw || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+      return cleaned.length === 8 ? `${cleaned.slice(0, 4)}-${cleaned.slice(4)}` : cleaned;
+    };
+
+    const cached = sess.lastPairingCodeByPhone.get(international);
+    if (cached && cached.socketSeq === sess.socketSeq && Date.now() - cached.timestamp < 55000 && sess.sock && !sess.isConnected) {
+      return cached.code;
+    }
+
+    sess.isPairingInProgress = true;
+    try {
+      if (sess.isConnected) {
+        await this.disconnectForUser(sess.userId);
+        await new Promise((r) => setTimeout(r, 700));
+      }
+      this.destroyUserSocket(sess, false);
+      this.clearUserAuthData(sess);
+      sess.lastPairingCodeByPhone.clear();
+      sess.qrCodeDataUrl = null;
+      sess.qrAttempts = 0;
+      sess.consecutiveConnectErrors = 0;
+      sess.isPairingMode = true;
+      sess.isInitializing = false;
+
+      await this.initSocketForUser(sess.userId);
+      for (let i = 0; i < 20; i++) {
+        if (sess.sock && (sess.socketReadyForPairing || (sess.sock as any)?.ws?.isOpen)) break;
+        await new Promise((r) => setTimeout(r, 350));
+      }
+      await new Promise((r) => setTimeout(r, 600));
+      if (!sess.sock) throw new BadRequestException('WhatsApp socket failed to initialize. Please retry.');
+
+      const rawCode = await sess.sock.requestPairingCode(international);
+      const formatted = formatCode(rawCode);
+      sess.lastPairingCodeByPhone.set(international, {
+        code: formatted,
+        timestamp: Date.now(),
+        socketSeq: sess.socketSeq,
+      });
+      if (sess.pairingTimer) clearTimeout(sess.pairingTimer);
+      sess.pairingTimer = setTimeout(() => {
+        sess.isPairingMode = false;
+        sess.pairingTimer = null;
+        if (!sess.isConnected) this.destroyUserSocket(sess, true);
+      }, 360_000);
+      return formatted;
+    } catch (err: any) {
+      throw new BadRequestException(err?.message || 'Failed to generate WhatsApp pairing code. Please try QR scan.');
+    } finally {
+      sess.isPairingInProgress = false;
+    }
   }
 
   private destroySocket(resetPairingMode = true) {
@@ -3105,26 +3653,27 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async sendAutomatedResponse(remoteJid: string, text: string) {
-    if (!this.sock || !this.isConnected) {
+    const activeSock = this.activeUserSocketByJid.get(remoteJid) || (this.isConnected ? this.sock : null);
+    if (!activeSock) {
       this.logger.warn('Cannot send automated response: WhatsApp socket not connected.');
       return;
     }
 
     try {
       // Never let typing indicator failure block the actual message delivery!
-      await this.sock.sendPresenceUpdate('composing', remoteJid).catch(() => {});
+      await activeSock.sendPresenceUpdate('composing', remoteJid).catch(() => {});
       await new Promise((resolve) => setTimeout(resolve, 1200));
 
       let sent: any = null;
       try {
-        sent = await this.sock.sendMessage(remoteJid, { text });
+        sent = await activeSock.sendMessage(remoteJid, { text });
       } catch (firstErr: any) {
         this.logger.warn(`Primary sendMessage failed for ${remoteJid} (${firstErr.message}); retrying with phone JID...`);
         const mappedPhone = this.lidToPhoneMap.get(remoteJid);
         const fallbackJid =
           mappedPhone && /^\d{10}$/.test(mappedPhone) ? `91${mappedPhone}@s.whatsapp.net` : remoteJid;
         await new Promise((resolve) => setTimeout(resolve, 600));
-        sent = await this.sock.sendMessage(fallbackJid, { text });
+        sent = await activeSock.sendMessage(fallbackJid, { text });
       }
 
       if (sent?.key?.id) {
@@ -3157,7 +3706,8 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       schoolMsg: string,
       tag: string,
     ): Promise<boolean> => {
-      if (!this.sock || !this.isConnected) return false;
+      const reminderSock = this.getPreferredSocketForLead(lead);
+      if (!reminderSock) return false;
       let resolvedSchoolPhone = schoolPhoneClean;
       if (resolvedSchoolPhone.length !== 10 && schoolName && schoolName !== 'Partner School') {
         const sc = await this.prisma.school
@@ -3174,7 +3724,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           (async () => {
             try {
               const pJid = `91${parentPhoneClean}@s.whatsapp.net`;
-              const sent = await this.sock!.sendMessage(pJid, { text: parentMsg });
+              const sent = await reminderSock.sendMessage(pJid, { text: parentMsg });
               if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
               await this.recordWhatsappChatLog(lead, parentPhoneClean, 'outbound', parentMsg);
               sentAny = true;
@@ -3190,7 +3740,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           (async () => {
             try {
               const sJid = `91${resolvedSchoolPhone}@s.whatsapp.net`;
-              const sent = await this.sock!.sendMessage(sJid, { text: schoolMsg });
+              const sent = await reminderSock.sendMessage(sJid, { text: schoolMsg });
               if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
               await this.recordWhatsappChatLog(lead, resolvedSchoolPhone, 'outbound', schoolMsg);
               sentAny = true;
@@ -3329,8 +3879,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           // 2A) 1-Hour Before Automatic WhatsApp Reminder (Parent + School)
           const key1h = `${tour.id}:${schedTs}:1h`;
           if (
-            this.sock &&
-            this.isConnected &&
+            this.isBotConnected() &&
             diffMinExact <= 60 &&
             diffMinExact > 6 &&
             !tour.reminder10mSent &&
@@ -3370,8 +3919,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           // 2B) 5-Minute Before Automatic WhatsApp Reminder (Parent + School)
           const key5m = `${tour.id}:${schedTs}:5m`;
           if (
-            this.sock &&
-            this.isConnected &&
+            this.isBotConnected() &&
             diffMinExact <= 5.5 &&
             diffMinExact > 2.5 &&
             !(ccMeta && ccMeta.reminder5mSent) &&
@@ -3410,8 +3958,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           // 2C) 2-Minute Before Final Automatic WhatsApp Reminder (Parent + School)
           const key2m = `${tour.id}:${schedTs}:2m`;
           if (
-            this.sock &&
-            this.isConnected &&
+            this.isBotConnected() &&
             diffMinExact <= 2.5 &&
             diffMinExact >= -0.5 &&
             !(ccMeta && ccMeta.reminder2mSent) &&
@@ -3449,7 +3996,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         }
 
         // 2D) INLINE ONLINE / OFFLINE VISITS saved inside Con Call cards (1h, 5m, 2m to Parent + School)
-        if (this.sock && this.isConnected) {
+        if (this.isBotConnected()) {
           const conCallWithVisits = await this.prisma.schoolTour.findMany({
             where: {
               tourType: 'CONFERENCE_CALL',
@@ -4052,32 +4599,12 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getCounsellorWhatsapp(userId: string) {
-    const settingKey = `counsellor_whatsapp_${userId}`;
-    const setting = await this.prisma.systemSetting.findUnique({ where: { key: settingKey } });
-    if (setting?.value && (setting.value as any).isConnected) {
-      return {
-        ...(setting.value as any),
-        qrCodeDataUrl: this.qrCodeDataUrl,
-      };
-    }
-
-    // Fallback to active global bot if counsellor has not set up a personal number
-    const globalStatus = this.getStatus();
-    return {
-      userId,
-      phone: globalStatus.activeNumber,
-      displayNumber: globalStatus.activeNumber ? `+91 ${globalStatus.activeNumber}` : null,
-      isConnected: globalStatus.isConnected,
-      method: 'GLOBAL_BOT',
-      verifiedAt: null,
-      qrCodeDataUrl: globalStatus.qrCodeDataUrl,
-    };
+    // STRICT PER-USER ISOLATION: Never fall back to another user's or global bot session!
+    return this.getStatusForUser(userId, false);
   }
 
   async disconnectCounsellorWhatsapp(userId: string) {
-    const settingKey = `counsellor_whatsapp_${userId}`;
-    await this.prisma.systemSetting.delete({ where: { key: settingKey } }).catch(() => null);
-    return { success: true, message: 'Counsellor WhatsApp number disconnected.' };
+    return this.disconnectForUser(userId);
   }
 
   async sendCounsellorMessage(
@@ -4098,15 +4625,30 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    // 1. Try sending via active Baileys socket
+    // 1. STRICT PER-USER SOCKET: Use ONLY this user's own connected WhatsApp session!
+    // (Only 'system' automated confirmations fall back to lead's assigned manager/counsellor socket)
     let sentViaSocket = false;
-    if (this.sock && this.isConnected) {
+    let targetSock: WASocket | null = null;
+    if (userId === 'system') {
+      const leadObj = leadId
+        ? await this.prisma.lead.findUnique({ where: { id: leadId } }).catch(() => null)
+        : null;
+      targetSock = this.getPreferredSocketForLead(leadObj);
+    } else {
+      const userSess = this.userSessions.get(this.normalizeUserId(userId));
+      if (userSess?.isConnected && userSess.sock) {
+        targetSock = userSess.sock;
+      }
+    }
+
+    if (targetSock) {
       try {
         const remoteJid = `91${cleanPhone}@s.whatsapp.net`;
-        await this.sock.sendMessage(remoteJid, { text });
+        const sent = await targetSock.sendMessage(remoteJid, { text });
+        if (sent?.key?.id) this.recentlySentBotMsgIds.add(sent.key.id);
         sentViaSocket = true;
       } catch (err: any) {
-        this.logger.warn(`Direct socket send failed: ${err.message}`);
+        this.logger.warn(`Direct user socket send failed for ${userId}: ${err.message}`);
       }
     }
 

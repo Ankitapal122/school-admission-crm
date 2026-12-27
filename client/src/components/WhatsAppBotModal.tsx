@@ -83,34 +83,16 @@ export default function WhatsAppBotModal({
       params.set('_t', String(Date.now()));
       const qs = `?${params.toString()}`;
 
-      // 1. Check counsellor DB status in background WITHOUT blocking QR display
-      if (!opts?.forceRefresh) {
-        apiCall('/whatsapp/bot/counsellor/status', 'GET', null, { skipCache: true })
-          .then((cRes) => {
-            const cData = cRes?.data || cRes;
-            if (cData?.isConnected) {
-              setBotStatus(cData);
-            }
-          })
-          .catch(() => {});
-      }
-
-      // 2. Fetch QR/socket status immediately & render QR the millisecond it arrives
+      // Fetch ONLY the currently logged-in user's isolated WhatsApp session status
       const botRes = await apiCall(`/whatsapp/bot/status${qs}`, 'GET', null, { skipCache: true });
       const data = botRes?.data || botRes;
       if (data) {
-        setBotStatus((prev: any) => {
-          // Never overwrite an already-connected personal session with disconnected global status
-          if (prev?.isConnected && prev?.method !== 'GLOBAL_BOT' && !data.isConnected && !opts?.forceRefresh) {
-            return prev;
-          }
-          return data;
-        });
+        setBotStatus(data);
         if (data.isConnected && !prevConnectedRef.current) {
           prevConnectedRef.current = true;
           if (onShowToast) {
             onShowToast(
-              `WhatsApp connected successfully${data.activeNumber ? ` (+${data.activeNumber})` : ''}!`,
+              `Your WhatsApp connected successfully${data.activeNumber ? ` (+${data.activeNumber})` : ''}!`,
               'success',
             );
           }

@@ -28,6 +28,7 @@ export class WhatsappBotController {
 
   @Get('status')
   async getBotStatus(
+    @Req() req: any,
     @Query('init') init?: string,
     @Query('wait') wait?: string,
     @Query('refresh') refresh?: string,
@@ -37,6 +38,7 @@ export class WhatsappBotController {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       res.setHeader('Pragma', 'no-cache');
     }
+    const userId = this.extractUserId(req);
     const shouldInit = init !== 'false';
     const shouldRefresh = refresh === 'true';
     const waitMs =
@@ -45,43 +47,66 @@ export class WhatsappBotController {
         : wait && !Number.isNaN(Number(wait))
           ? Math.min(7000, Math.max(0, Number(wait)))
           : 0;
-    const status = await this.botService.getStatusFast(shouldInit, waitMs, shouldRefresh);
+    const status = await this.botService.getStatusFastForUser(userId, shouldInit, waitMs, shouldRefresh);
     return apiEnvelope(status, 'WhatsApp bot status fetched', status);
   }
 
   @Post('refresh-qr')
-  async refreshQr(@Res({ passthrough: true }) res?: Response) {
+  async refreshQr(@Req() req: any, @Res({ passthrough: true }) res?: Response) {
     if (res) {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
-    const status = await this.botService.getStatusFast(true, 6500, true);
+    const userId = this.extractUserId(req);
+    const status = await this.botService.getStatusFastForUser(userId, true, 6500, true);
     return apiEnvelope(status, 'Fresh WhatsApp QR code generated', status);
   }
 
   @Post('disconnect')
-  async disconnectBot() {
-    const res = await this.botService.disconnect();
+  async disconnectBot(@Req() req: any) {
+    const userId = this.extractUserId(req);
+    const res = await this.botService.disconnectForUser(userId);
     return apiEnvelope(res, res.message, res);
   }
 
-  @Post('send')
-  async sendDirectBotMessage(@Body() body: any) {
-    const res = await this.botService.sendMessage(body.phone, body.message);
-    return apiEnvelope(res, 'Direct WhatsApp message sent', res);
+  @Post(['send', 'send-direct'])
+  async sendDirectBotMessage(@Body() body: any, @Req() req: any) {
+    const userId = this.extractUserId(req);
+    const res = await this.botService.sendCounsellorMessage(
+      userId,
+      body.phone || body.toPhone || body.phoneNumber || '',
+      body.message || body.text || '',
+      body.leadId,
+    );
+    return apiEnvelope(res, res.message || 'Direct WhatsApp message sent', res);
   }
 
   private extractUserId(req: any): string {
-    if (req.user?.id) return req.user.id;
-    if (req.user?.sub) return req.user.sub;
-    const auth = String(req.headers?.authorization || req.headers?.Authorization || '');
-    if (auth.startsWith('Bearer ')) {
+    if (req?.user?.id) return String(req.user.id);
+    if (req?.user?.sub) return String(req.user.sub);
+    const auth = String(req?.headers?.authorization || req?.headers?.Authorization || '');
+    const tryDecodeJwt = (token: string): string | null => {
       try {
-        const token = auth.slice(7).trim();
-        const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString());
-        if (payload?.sub || payload?.id) return payload.sub || payload.id;
+        const parts = token.split('.');
+        if (parts.length < 2) return null;
+        const payload = JSON.parse(Buffer.from(parts[1], 'base64').toString());
+        if (payload?.sub || payload?.id) return String(payload.sub || payload.id);
       } catch {}
+      return null;
+    };
+    if (auth.startsWith('Bearer ')) {
+      const uid = tryDecodeJwt(auth.slice(7).trim());
+      if (uid) return uid;
     }
-    return req.query?.userId || req.body?.userId || 'default_counsellor';
+    const cookies = req?.cookies || {};
+    for (const k of ['access_token', 'token', 'jwt', 'crm_token', 'auth_token']) {
+      if (cookies[k]) {
+        const uid = tryDecodeJwt(String(cookies[k]));
+        if (uid) return uid;
+      }
+    }
+    if (req?.query?.userId) return String(req.query.userId);
+    if (req?.body?.userId) return String(req.body.userId);
+    return 'anonymous_session';
   }
 
   // Multi-Device / Personal WhatsApp Endpoints for 500+ Managers, Counsellors & Admins
@@ -101,7 +126,8 @@ export class WhatsappBotController {
       throw new BadRequestException('Please enter a valid 10-digit phone number.');
     }
 
-    const pairingCode = await this.botService.requestPairingCode(cleanPhone, countryCode);
+    const userId = this.extractUserId(req);
+    const pairingCode = await this.botService.requestPairingCodeForUser(userId, cleanPhone, countryCode);
 
     const result = {
       phone: cleanPhone,

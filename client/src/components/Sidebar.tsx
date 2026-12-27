@@ -211,8 +211,15 @@ export default function Sidebar({
           <button
             type="button"
             onMouseEnter={() => {
-              // Pre-warm Baileys QR socket on hover so QR appears instantly when clicked
-              fetch('/api/whatsapp/bot/status?init=true', { credentials: 'include', cache: 'no-store' }).catch(() => {});
+              // Pre-warm ONLY the currently logged-in user's isolated Baileys QR socket on hover
+              const tk = localStorage.getItem('crm_token') || sessionStorage.getItem('crm_token') || '';
+              if (tk) {
+                fetch('/api/whatsapp/bot/status?init=true', {
+                  credentials: 'include',
+                  cache: 'no-store',
+                  headers: { Authorization: `Bearer ${tk}` },
+                }).catch(() => {});
+              }
             }}
             onClick={() => {
               if (onCloseMobile) onCloseMobile();
