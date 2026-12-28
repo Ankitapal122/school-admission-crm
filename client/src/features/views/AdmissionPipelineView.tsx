@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { apiCall } from '../../lib/api';
 import { parseConCallPayload } from '../../lib/conCallUtils';
 import CrmIcon from '../../components/CrmIcon';
@@ -127,8 +127,17 @@ export const AdmissionPipelineView: React.FC<Props> = ({
   const [visitModeFilter, setVisitModeFilter] = useState<'all' | 'offline' | 'online'>('all');
   const [recordFilter, setRecordFilter] = useState<'all' | 'concall' | 'visiting' | 'admitted'>('all');
   const [selectedStudentRecordId, setSelectedStudentRecordId] = useState<string | null>(null);
+  const pendingRecordIdRef = useRef<string | null>(null);
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
+
+  const openStudentRecordForRow = (leadId?: string | null) => {
+    pendingRecordIdRef.current = leadId || null;
+    setRecordFilter('all');
+    setSearch('');
+    setSelectedStudentRecordId(leadId || null);
+    onNavigateTab('pipeline:student-record');
+  };
 
   const fetchTours = async () => {
     setLoading(true);
@@ -146,7 +155,12 @@ export const AdmissionPipelineView: React.FC<Props> = ({
   useEffect(() => {
     fetchTours();
     setPage(1);
-    setSelectedStudentRecordId(null);
+    if (section === 'student-record' && pendingRecordIdRef.current) {
+      setSelectedStudentRecordId(pendingRecordIdRef.current);
+      pendingRecordIdRef.current = null;
+    } else {
+      setSelectedStudentRecordId(null);
+    }
   }, [section]);
 
   useEffect(() => {
@@ -1672,16 +1686,16 @@ export const AdmissionPipelineView: React.FC<Props> = ({
                               borderRadius: '8px',
                               whiteSpace: 'nowrap',
                             }}
-                            onClick={() =>
-                              onNavigateTab(section === 'admission' ? 'fee-installments' : 'school-visits')
-                            }
+                            onClick={() => openStudentRecordForRow(row.leadId)}
                           >
-                            {section === 'admission' ? 'Record Fees' : 'Open Visit'}
+                            {section === 'admission' ? 'Student Record' : 'Open Visit'}
                           </button>
                           <button
                             type="button"
-                            title="Open Lead / Pipeline Details"
-                            onClick={() => onNavigateTab('leads')}
+                            title={section === 'admission' ? 'Record Fees / Installments' : 'Open School Visits & Meetings'}
+                            onClick={() =>
+                              onNavigateTab(section === 'admission' ? 'fee-installments' : 'school-visits')
+                            }
                             style={{
                               width: '32px',
                               height: '32px',
