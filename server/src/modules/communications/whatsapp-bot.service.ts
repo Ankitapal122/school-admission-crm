@@ -4127,6 +4127,69 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         }
 
         // 3. MISSED MEETING / NO-SHOW AUTO FOLLOW-UP (15 to 90 mins AFTER scheduled time if still SCHEDULED)
+        // 4. EXACT-TIME LEAD CALLBACK / FOLLOW-UP NOTIFICATION (fires at the exact saved nextFollowUpDate & time)
+        try {
+          const fuFrom = new Date(now.getTime() - 2 * 60 * 1000);
+          const fuTo = new Date(now.getTime() + 60 * 1000);
+          const dueFollowUpLeads = await this.prisma.lead.findMany({
+            where: {
+              deletedAt: null,
+              nextFollowUpDate: { gte: fuFrom, lte: fuTo },
+              status: { notIn: ['admitted', 'merged', 'expired', 'suspended'] as any },
+            },
+            select: {
+              id: true,
+              leadNumber: true,
+              studentName: true,
+              parentName: true,
+              fatherName: true,
+              parentPhone: true,
+              whatsappNumber: true,
+              nextFollowUpDate: true,
+              assignedManagerId: true,
+              assignedCounsellorId: true,
+              createdById: true,
+            },
+          });
+
+          for (const fl of dueFollowUpLeads) {
+            if (!fl.nextFollowUpDate) continue;
+            const fuKey = `lead-fu:${fl.id}:${new Date(fl.nextFollowUpDate).toISOString()}`;
+            if (this.tourReminderSentKeys.has(fuKey)) continue;
+            this.tourReminderSentKeys.add(fuKey);
+            if (this.tourReminderSentKeys.size > 3000) this.tourReminderSentKeys.clear();
+
+            const targetUserId = fl.assignedManagerId || fl.assignedCounsellorId || fl.createdById;
+            if (!targetUserId || !this.notifications) continue;
+
+            const pName = fl.fatherName || fl.parentName || 'Parent';
+            const pPhone = String(fl.parentPhone || fl.whatsappNumber || '').replace(/\D/g, '').slice(-10);
+            const istLabel = new Date(fl.nextFollowUpDate).toLocaleString('en-IN', {
+              timeZone: 'Asia/Kolkata',
+              day: '2-digit',
+              month: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: true,
+            });
+
+            await this.notifications
+              .notifyUser({
+                userId: targetUserId,
+                type: 'followup_due',
+                title: `📞 Call Reminder: ${fl.studentName || 'Student'} (${fl.leadNumber || ''})`,
+                message: `Scheduled call time reached for ${fl.studentName || 'Student'} (Parent: ${pName}${pPhone ? `, +91 ${pPhone}` : ''}) — ${istLabel}.`,
+                relatedEntityId: fl.id,
+                relatedEntityType: 'lead',
+                link: `/leads/${fl.id}`,
+              })
+              .catch(() => {});
+            this.logger.log(`Sent exact-time callback notification for ${fl.leadNumber} to user ${targetUserId}`);
+          }
+        } catch (fuErr: any) {
+          this.logger.warn(`Lead follow-up reminder poll error: ${fuErr?.message}`);
+        }
+
         const missedFrom = new Date(now.getTime() - 90 * 60 * 1000);
         const missedTo = new Date(now.getTime() - 15 * 60 * 1000);
         const missedTours = await this.prisma.schoolTour.findMany({

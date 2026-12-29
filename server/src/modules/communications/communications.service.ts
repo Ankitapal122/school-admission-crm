@@ -956,9 +956,28 @@ export class CommunicationsService {
 
     const rawNextFollowUp =
       body.nextFollowUpDate || body.next_follow_up_at || body.nextFollowUpAt;
+    const outcomeLower = String(outcome || '').toLowerCase();
+    const isUnansweredOutcome =
+      outcomeLower === 'not_picked' ||
+      outcomeLower === 'no_answer' ||
+      outcomeLower === 'switched_off' ||
+      outcomeLower === 'busy' ||
+      outcomeLower === 'not_reachable' ||
+      outcomeLower === 'missed' ||
+      outcomeLower.includes('not_picked') ||
+      outcomeLower.includes('not picked') ||
+      outcomeLower.includes('no_answer') ||
+      outcomeLower.includes('switched_off') ||
+      outcomeLower.includes('busy');
+    const isFreshLeadStatus =
+      lead.status === 'new' || String(lead.status || '').toUpperCase() === 'NEW_LEAD';
+    // Keep unanswered / short (<30s) callback-saved calls in Fresh Lead (Today -> Yesterday -> Old Lead) until actually spoken!
+    const keepAsFreshLead =
+      isFreshLeadStatus && (isUnansweredOutcome || (durationSec < 30 && outcomeLower === 'callback_later'));
+
     const isFollowUpOutcome =
-      outcome === 'callback_later' ||
-      outcome === 'busy' ||
+      outcomeLower === 'callback_later' ||
+      outcomeLower === 'busy' ||
       Boolean(rawNextFollowUp);
     const shouldClearFollowUp = Boolean(body.clearFollowUp || body.clear_follow_up) && !isFollowUpOutcome;
     const parsedFollowUp = rawNextFollowUp ? new Date(rawNextFollowUp) : null;
@@ -995,11 +1014,13 @@ export class CommunicationsService {
           : shouldClearFollowUp
             ? { nextFollowUpDate: null }
             : {}),
-        ...(isFollowUpOutcome
-          ? { status: 'contacted' }
-          : (lead.status === 'new' || lead.status === 'NEW_LEAD') && durationSec >= 30
-            ? { status: isGenuine ? 'qualified' : 'contacted' }
-            : {}),
+        ...(keepAsFreshLead
+          ? {}
+          : isFollowUpOutcome
+            ? { status: 'contacted' }
+            : isFreshLeadStatus && durationSec >= 30
+              ? { status: isGenuine ? 'qualified' : 'contacted' }
+              : {}),
       },
     });
 
