@@ -3652,12 +3652,32 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async sendAutomatedResponse(remoteJid: string, text: string) {
-    const activeSock = this.activeUserSocketByJid.get(remoteJid) || (this.isConnected ? this.sock : null);
-    if (!activeSock) {
-      this.logger.warn('Cannot send automated response: WhatsApp socket not connected.');
-      return;
+  private async sendAutomatedResponse(remoteJid: string, text: string, userId?: string): Promise<boolean> {
+    let activeSock: WASocket | null = null;
+    if (userId) {
+      const userSess = this.userSessions.get(this.normalizeUserId(userId));
+      if (userSess?.isConnected && userSess.sock) {
+        activeSock = userSess.sock;
+      }
     }
+    if (!activeSock && !userId) {
+      activeSock = this.activeUserSocketByJid.get(remoteJid) || (this.isConnected ? this.sock : null);
+      if (!activeSock) {
+        for (const s of this.userSessions.values()) {
+          if (s.isConnected && s.sock) {
+            activeSock = s.sock;
+            break;
+          }
+        }
+      }
+    }
+    if (!activeSock) {
+      this.logger.warn(
+        `Cannot send automated response to ${remoteJid}: WhatsApp socket not connected${userId ? ` for user ${userId}` : ''}.`,
+      );
+      return false;
+    }
+    this.activeUserSocketByJid.set(remoteJid, activeSock);
 
     try {
       // Never let typing indicator failure block the actual message delivery!
@@ -3681,8 +3701,10 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
         this.recentlySentBotMsgIds.add(sent.key.id);
       }
       this.logger.log(`✅ Automated WhatsApp reply sent successfully to ${remoteJid}`);
+      return true;
     } catch (err: any) {
       this.logger.error(`Failed to send automated response: ${err.message}`);
+      return false;
     }
   }
 
@@ -4914,12 +4936,13 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     });
     if (!lead) throw new BadRequestException('Lead not found');
 
-    // If a counsellor userId is provided, verify their WhatsApp is connected to CRM before sending
-    if (!options?.dryRun && options?.submittedByUserId) {
-      const waConn = await this.getCounsellorWhatsapp(options.submittedByUserId).catch(() => null);
-      if (!waConn?.isConnected || !this.isBotConnected()) {
+    // If a counsellor/staff userId is provided, verify THEIR personal WhatsApp session is connected before sending
+    const submitterId = options?.submittedByUserId;
+    if (!options?.dryRun && submitterId) {
+      const waConn = await this.getCounsellorWhatsapp(submitterId).catch(() => null);
+      if (!waConn?.isConnected || !this.isBotConnected(submitterId)) {
         this.logger.log(
-          `Skipping Stage 1 WhatsApp confirmation for ${lead.leadNumber} — Counsellor WhatsApp not connected.`,
+          `Skipping Stage 1 WhatsApp confirmation for ${lead.leadNumber} — User ${submitterId} WhatsApp not connected.`,
         );
         return { sent: false, connected: false, reason: 'Counsellor WhatsApp not connected to CRM' };
       }
@@ -4971,25 +4994,28 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       updatedAt: Date.now(),
     });
 
-    const canSendLive = !options?.dryRun && this.isBotConnected();
+    const botConnectedForSender = submitterId ? this.isBotConnected(submitterId) : this.isBotConnected();
+    const canSendLive = !options?.dryRun && botConnectedForSender;
     if (canSendLive) {
-      await this.sendAutomatedResponse(remoteJid, welcomeMsg);
-      await this.recordWhatsappChatLog(lead, cleanPhone, 'outbound', welcomeMsg);
-      await this.prisma.leadRemark
-        .create({
-          data: {
-            leadId: lead.id,
-            userName: 'System WhatsApp',
-            userRole: 'BOT',
-            content: `🙏 Thank-you WhatsApp message sent to +91 ${cleanPhone} on lead submit (Manual follow-up mode).`,
-          },
-        })
-        .catch(() => {});
+      const delivered = await this.sendAutomatedResponse(remoteJid, welcomeMsg, submitterId);
+      if (delivered !== false) {
+        await this.recordWhatsappChatLog(lead, cleanPhone, 'outbound', welcomeMsg);
+        await this.prisma.leadRemark
+          .create({
+            data: {
+              leadId: lead.id,
+              userName: 'System WhatsApp',
+              userRole: 'BOT',
+              content: `🙏 Thank-you WhatsApp message sent to +91 ${cleanPhone} on lead submit (Manual follow-up mode).`,
+            },
+          })
+          .catch(() => {});
+      }
     }
 
     return {
       sent: canSendLive,
-      connected: this.isBotConnected(),
+      connected: botConnectedForSender,
       stage: 'MANAGER_HANDOVER',
       phone: cleanPhone,
       message: welcomeMsg,
