@@ -402,15 +402,43 @@ export function LeadsView({
     callFbOutcome.toLowerCase().includes('not spoken') ||
     Boolean(effectiveCallFbFollowUp);
 
+  const isWrongNumberOutcomeSelected = callFbOutcome.toLowerCase().includes('wrong number');
+  const isInterestedOutcomeSelected = callFbOutcome.toLowerCase().includes('interested') && !callFbOutcome.toLowerCase().includes('not interested');
+
   const handleSubmitCallFeedback = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!callFeedbackLead) return;
-    if (callFbDurationSec < 30 && !isFollowUpOutcomeSelected) {
+    if (callFbDurationSec < 30 && !isFollowUpOutcomeSelected && !isWrongNumberOutcomeSelected) {
       onShowToast(
-        `Call duration was only ${callFbDurationSec}s. Minimum 30 seconds talk time is required to fill feedback (or select "Not Spoken / Call Later" to schedule a reminder).`,
+        `Call duration was only ${callFbDurationSec}s. Minimum 30 seconds talk time is required for Connected outcomes (or select "Not Spoken / Call Later" or "Wrong Number").`,
         'warning',
       );
       return;
+    }
+    const statesJoinedCheck = callFbStates.join(', ');
+    const citiesJoinedCheck = callFbCities.join(', ');
+    const hasBudgetInput = Boolean(
+      (callFbBudgetSelect === '__MANUAL__' && (callFbBudgetMaxLakhs || callFbBudgetMinLakhs || callFbBudget)) ||
+      (callFbBudgetSelect && callFbBudgetSelect !== '__MANUAL__') ||
+      callFeedbackLead.budgetMax ||
+      callFeedbackLead.annualBudget,
+    );
+    const hasBoardInput = Boolean(String(callFbBoard || callFeedbackLead.preferredBoard || '').trim());
+    const hasLocationInput = Boolean(
+      String(citiesJoinedCheck || statesJoinedCheck || callFeedbackLead.preferredLocation || callFeedbackLead.city || '').trim(),
+    );
+    if (isInterestedOutcomeSelected) {
+      const missing: string[] = [];
+      if (!hasBudgetInput) missing.push('Budget');
+      if (!hasBoardInput) missing.push('Board');
+      if (!hasLocationInput) missing.push('Location');
+      if (missing.length > 0) {
+        onShowToast(
+          `For Interested leads, please confirm mandatory fields before saving: ${missing.join(', ')}.`,
+          'warning',
+        );
+        return;
+      }
     }
     setSavingCallFb(true);
     try {
@@ -4057,8 +4085,8 @@ export function LeadsView({
                     <option value="Not Interested" disabled={callFbDurationSec < 30}>
                       Not Interested {callFbDurationSec < 30 ? '(Requires 30s+ talk)' : ''}
                     </option>
-                    <option value="Wrong Number" disabled={callFbDurationSec < 30}>
-                      Wrong Number {callFbDurationSec < 30 ? '(Requires 30s+ talk)' : ''}
+                    <option value="Wrong Number">
+                      Wrong Number
                     </option>
                   </select>
                   <button

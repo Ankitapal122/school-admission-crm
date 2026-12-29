@@ -51,10 +51,26 @@ export function CommissionsView({
   const activeUserName = String(previewUser?.fullName || user?.fullName || '').trim().toLowerCase();
   const [ledgerItems, setLedgerItems] = useState<LedgerItem[]>(DEFAULT_LEDGER_ITEMS);
   const [commissionRates, setCommissionRates] = useState<{
+    calculationMode: 'flat' | 'percentage' | 'fee_slab';
     counsellorRate: number;
     managerRate: number;
+    counsellorPercent: number;
+    managerPercent: number;
+    slabFeeUnit: number;
+    counsellorSlabReward: number;
+    managerSlabReward: number;
     staffRates: Record<string, { role: 'counsellor' | 'manager'; name: string; rate: number }>;
-  }>({ counsellorRate: 5000, managerRate: 2000, staffRates: {} });
+  }>({
+    calculationMode: 'flat',
+    counsellorRate: 5000,
+    managerRate: 2000,
+    counsellorPercent: 2,
+    managerPercent: 1,
+    slabFeeUnit: 20000,
+    counsellorSlabReward: 1000,
+    managerSlabReward: 500,
+    staffRates: {},
+  });
 
   useEffect(() => {
     apiCall('/commissions/rates', 'GET', null, { skipCache: true })
@@ -62,8 +78,17 @@ export function CommissionsView({
         const r = res?.rates || res?.data || res;
         if (r && (r.counsellorRate !== undefined || r.managerRate !== undefined)) {
           setCommissionRates({
+            calculationMode:
+              r.calculationMode === 'percentage' || r.calculationMode === 'fee_slab'
+                ? r.calculationMode
+                : 'flat',
             counsellorRate: Number(r.counsellorRate ?? 5000),
             managerRate: Number(r.managerRate ?? 2000),
+            counsellorPercent: Number(r.counsellorPercent ?? 2),
+            managerPercent: Number(r.managerPercent ?? 1),
+            slabFeeUnit: Number(r.slabFeeUnit ?? 20000),
+            counsellorSlabReward: Number(r.counsellorSlabReward ?? 1000),
+            managerSlabReward: Number(r.managerSlabReward ?? 500),
             staffRates: r.staffRates || {},
           });
         }
@@ -212,15 +237,30 @@ export function CommissionsView({
     setAddBusy(true);
     try {
       const res = await apiCall('/commissions/rates', 'POST', {
+        calculationMode: commissionRates.calculationMode,
         splits: activeSplits,
         counsellorRate: splitTotals.counsellorTotal,
         managerRate: splitTotals.managerTotal,
+        counsellorPercent: commissionRates.counsellorPercent,
+        managerPercent: commissionRates.managerPercent,
+        slabFeeUnit: commissionRates.slabFeeUnit,
+        counsellorSlabReward: commissionRates.counsellorSlabReward,
+        managerSlabReward: commissionRates.managerSlabReward,
         notes: addNotes.trim() || undefined,
       });
       const updated = res?.rates || res?.data || {};
       setCommissionRates({
+        calculationMode:
+          updated.calculationMode === 'percentage' || updated.calculationMode === 'fee_slab'
+            ? updated.calculationMode
+            : commissionRates.calculationMode,
         counsellorRate: Number(updated.counsellorRate ?? splitTotals.counsellorTotal),
         managerRate: Number(updated.managerRate ?? splitTotals.managerTotal),
+        counsellorPercent: Number(updated.counsellorPercent ?? commissionRates.counsellorPercent),
+        managerPercent: Number(updated.managerPercent ?? commissionRates.managerPercent),
+        slabFeeUnit: Number(updated.slabFeeUnit ?? commissionRates.slabFeeUnit),
+        counsellorSlabReward: Number(updated.counsellorSlabReward ?? commissionRates.counsellorSlabReward),
+        managerSlabReward: Number(updated.managerSlabReward ?? commissionRates.managerSlabReward),
         staffRates: updated.staffRates || {},
       });
 
@@ -1984,6 +2024,120 @@ export function CommissionsView({
             </div>
 
             <form onSubmit={handleAddCommissionSubmit} style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {/* Commission Calculation Mode Selector (Flat / Percentage / Fee Slab) */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ fontSize: '12px', fontWeight: 800, color: '#0F172A' }}>
+                  Commission Calculation Rule
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px' }}>
+                  {(
+                    [
+                      { key: 'flat', label: 'Flat / Admission' },
+                      { key: 'percentage', label: 'Percentage (%)' },
+                      { key: 'fee_slab', label: 'Fee Slab (₹/Unit)' },
+                    ] as const
+                  ).map((m) => {
+                    const active = commissionRates.calculationMode === m.key;
+                    return (
+                      <button
+                        key={m.key}
+                        type="button"
+                        onClick={() => setCommissionRates((prev) => ({ ...prev, calculationMode: m.key }))}
+                        style={{
+                          padding: '7px 8px',
+                          borderRadius: '8px',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          border: active ? '1.5px solid #1E3A8A' : '1px solid #CBD5E1',
+                          background: active ? '#EFF6FF' : '#FFFFFF',
+                          color: active ? '#1E3A8A' : '#475569',
+                        }}
+                      >
+                        {m.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {commissionRates.calculationMode === 'percentage' && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', background: '#F8FAFC', padding: '10px', borderRadius: '9px', border: '1px solid #E2E8F0' }}>
+                    <div>
+                      <label style={{ fontSize: '11px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                        Counsellor % of Fee
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        max="50"
+                        className="form-control"
+                        value={commissionRates.counsellorPercent}
+                        onChange={(e) => setCommissionRates((p) => ({ ...p, counsellorPercent: Number(e.target.value || 0) }))}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '11px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                        Manager % of Fee
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        max="50"
+                        className="form-control"
+                        value={commissionRates.managerPercent}
+                        onChange={(e) => setCommissionRates((p) => ({ ...p, managerPercent: Number(e.target.value || 0) }))}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {commissionRates.calculationMode === 'fee_slab' && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '8px', background: '#F8FAFC', padding: '10px', borderRadius: '9px', border: '1px solid #E2E8F0' }}>
+                    <div>
+                      <label style={{ fontSize: '11px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                        Fee Unit (₹)
+                      </label>
+                      <input
+                        type="number"
+                        min="1000"
+                        step="1000"
+                        className="form-control"
+                        value={commissionRates.slabFeeUnit}
+                        onChange={(e) => setCommissionRates((p) => ({ ...p, slabFeeUnit: Number(e.target.value || 20000) }))}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '11px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                        Counsellor ₹ / Unit
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="100"
+                        className="form-control"
+                        value={commissionRates.counsellorSlabReward}
+                        onChange={(e) => setCommissionRates((p) => ({ ...p, counsellorSlabReward: Number(e.target.value || 0) }))}
+                      />
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '11px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                        Manager ₹ / Unit
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="100"
+                        className="form-control"
+                        value={commissionRates.managerSlabReward}
+                        onChange={(e) => setCommissionRates((p) => ({ ...p, managerSlabReward: Number(e.target.value || 0) }))}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Configure Commission per Beneficiary Role (Applies to ALL Schools' Admissions) */}
               <div>
                 <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#0F172A' }}>

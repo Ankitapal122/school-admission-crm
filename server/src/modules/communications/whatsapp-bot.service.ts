@@ -3879,22 +3879,39 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
                 this.logger.warn(`Failed sending 5-min Con Call manager alert: ${err.message}`);
               }
             }
-          } else if (diffMinExact <= 60 && diffMinExact > 0 && !tour.managerAlert5mSent) {
-            try {
-              await this.notifyAssignedManagerOnly(tour.lead, {
-                type: 'zoom_tour_1h_alert',
-                title: `1-Hour Reminder: ${modeLabel} (${timeLabel})`,
-                message: `Parent ${parentDisplay} (${studentDisplay}) has a ${modeLabel} with ${schoolName} at ${timeLabel} (in ${Math.max(1, diffMin)} mins).`,
-                relatedEntityId: tour.id,
-                relatedEntityType: 'tour',
-                link: `/tours`,
-              });
-              await this.prisma.schoolTour.update({
-                where: { id: tour.id },
-                data: { managerAlert5mSent: true },
-              });
-            } catch (err: any) {
-              this.logger.warn(`Failed sending 1-hour manager reminder: ${err.message}`);
+          } else {
+            if (diffMinExact <= 60 && diffMinExact > 6 && !tour.managerAlert5mSent) {
+              try {
+                await this.notifyAssignedManagerOnly(tour.lead, {
+                  type: 'zoom_tour_1h_alert',
+                  title: `1-Hour Reminder: ${modeLabel} (${timeLabel})`,
+                  message: `Parent ${parentDisplay} (${studentDisplay}) has a ${modeLabel} with ${schoolName} at ${timeLabel} (in ${Math.max(1, diffMin)} mins).`,
+                  relatedEntityId: tour.id,
+                  relatedEntityType: 'tour',
+                  link: `/tours`,
+                });
+                await this.prisma.schoolTour.update({
+                  where: { id: tour.id },
+                  data: { managerAlert5mSent: true },
+                });
+              } catch (err: any) {
+                this.logger.warn(`Failed sending 1-hour manager reminder: ${err.message}`);
+              }
+            }
+            if (diffMinExact <= 5.5 && diffMinExact > 0 && !this.tourReminderSentKeys.has(keyMgr5m)) {
+              this.tourReminderSentKeys.add(keyMgr5m);
+              try {
+                await this.notifyAssignedManagerOnly(tour.lead, {
+                  type: 'visit_5m_alert',
+                  title: `5-Min Visit Alert: ${studentDisplay} & ${schoolName} (${timeLabel})`,
+                  message: `${modeLabel} for ${studentDisplay} (Parent: ${parentDisplay}) with ${schoolName} starts in ${Math.max(1, diffMin)} min at ${timeLabel}.`,
+                  relatedEntityId: tour.id,
+                  relatedEntityType: 'tour',
+                  link: `/tours`,
+                });
+              } catch (err: any) {
+                this.logger.warn(`Failed sending 5-min visit manager alert: ${err.message}`);
+              }
             }
           }
 

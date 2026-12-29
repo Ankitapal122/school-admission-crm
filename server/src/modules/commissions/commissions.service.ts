@@ -14,6 +14,70 @@ import {
 } from '../../common/utils/crm.utils';
 import { NotificationsService } from '../notifications/notifications.service';
 
+export type CommissionCalcMode = 'flat' | 'percentage' | 'fee_slab';
+
+export interface CommissionRateConfig {
+  calculationMode: CommissionCalcMode;
+  counsellorRate: number;
+  managerRate: number;
+  counsellorPercent: number;
+  managerPercent: number;
+  slabFeeUnit: number;
+  counsellorSlabReward: number;
+  managerSlabReward: number;
+  staffRates: Record<string, { role: 'counsellor' | 'manager'; name: string; rate: number }>;
+}
+
+/**
+ * Pure configurable commission calculator supporting:
+ * - 'flat': Fixed amount per admission (with optional per-staff overrides)
+ * - 'percentage': Percentage of admission fee per role
+ * - 'fee_slab': Proportional reward per fee unit (e.g., Rs 1,000 per Rs 20,000 admission fee)
+ */
+export function calculateConfiguredCommission(
+  admissionFeeBase: number,
+  cfg: Partial<CommissionRateConfig>,
+  counsellorId?: string | null,
+  managerId?: string | null,
+): { jrAmount: number; srAmount: number; totalAmount: number; mode: CommissionCalcMode } {
+  const mode: CommissionCalcMode =
+    cfg.calculationMode === 'percentage' || cfg.calculationMode === 'fee_slab'
+      ? cfg.calculationMode
+      : 'flat';
+  const fee = Math.max(0, Number(admissionFeeBase || 0));
+  const staffRates = cfg.staffRates || {};
+
+  if (mode === 'percentage') {
+    const cPct = Math.max(0, Number(cfg.counsellorPercent ?? 2));
+    const mPct = Math.max(0, Number(cfg.managerPercent ?? 1));
+    const jrAmount = Math.round((fee * cPct) / 100);
+    const srAmount = Math.round((fee * mPct) / 100);
+    return { jrAmount, srAmount, totalAmount: jrAmount + srAmount, mode };
+  }
+
+  if (mode === 'fee_slab') {
+    const unit = Math.max(1, Number(cfg.slabFeeUnit ?? 20000));
+    const units = Math.floor(fee / unit);
+    const cReward = Math.max(0, Number(cfg.counsellorSlabReward ?? 1000));
+    const mReward = Math.max(0, Number(cfg.managerSlabReward ?? 500));
+    const jrAmount = units * cReward;
+    const srAmount = units * mReward;
+    return { jrAmount, srAmount, totalAmount: jrAmount + srAmount, mode };
+  }
+
+  const defaultCou = Math.max(0, Number(cfg.counsellorRate ?? 5000));
+  const defaultMgr = Math.max(0, Number(cfg.managerRate ?? 2000));
+  const jrAmount =
+    counsellorId && staffRates[counsellorId]?.rate !== undefined
+      ? Math.max(0, Number(staffRates[counsellorId].rate))
+      : defaultCou;
+  const srAmount =
+    managerId && staffRates[managerId]?.rate !== undefined
+      ? Math.max(0, Number(staffRates[managerId].rate))
+      : defaultMgr;
+  return { jrAmount, srAmount, totalAmount: jrAmount + srAmount, mode: 'flat' };
+}
+
 @Injectable()
 export class CommissionsService {
   constructor(
@@ -52,8 +116,16 @@ export class CommissionsService {
     });
     const val = (row?.value as any) || {};
     const config = {
+      calculationMode: (val.calculationMode === 'percentage' || val.calculationMode === 'fee_slab'
+        ? val.calculationMode
+        : 'flat') as CommissionCalcMode,
       counsellorRate: Number(val.counsellorRate ?? 5000),
       managerRate: Number(val.managerRate ?? 2000),
+      counsellorPercent: Number(val.counsellorPercent ?? 2),
+      managerPercent: Number(val.managerPercent ?? 1),
+      slabFeeUnit: Number(val.slabFeeUnit ?? 20000),
+      counsellorSlabReward: Number(val.counsellorSlabReward ?? 1000),
+      managerSlabReward: Number(val.managerSlabReward ?? 500),
       staffRates: (val.staffRates && typeof val.staffRates === 'object' ? val.staffRates : {}) as Record<
         string,
         { role: 'counsellor' | 'manager'; name: string; rate: number }
@@ -76,8 +148,17 @@ export class CommissionsService {
       where: { key: 'commission_per_admission_rates' },
     });
     const prev = (existingRow?.value as any) || {};
+    const calculationMode: CommissionCalcMode =
+      dto.calculationMode === 'percentage' || dto.calculationMode === 'fee_slab' || dto.calculationMode === 'flat'
+        ? dto.calculationMode
+        : prev.calculationMode || 'flat';
     let counsellorRate = Number(dto.counsellorRate ?? prev.counsellorRate ?? 5000);
     let managerRate = Number(dto.managerRate ?? prev.managerRate ?? 2000);
+    const counsellorPercent = Math.max(0, Number(dto.counsellorPercent ?? prev.counsellorPercent ?? 2));
+    const managerPercent = Math.max(0, Number(dto.managerPercent ?? prev.managerPercent ?? 1));
+    const slabFeeUnit = Math.max(1000, Number(dto.slabFeeUnit ?? prev.slabFeeUnit ?? 20000));
+    const counsellorSlabReward = Math.max(0, Number(dto.counsellorSlabReward ?? prev.counsellorSlabReward ?? 1000));
+    const managerSlabReward = Math.max(0, Number(dto.managerSlabReward ?? prev.managerSlabReward ?? 500));
     const staffRates: Record<string, { role: 'counsellor' | 'manager'; name: string; rate: number }> = {
       ...(prev.staffRates && typeof prev.staffRates === 'object' ? prev.staffRates : {}),
     };
@@ -98,8 +179,14 @@ export class CommissionsService {
     }
 
     const payload = {
+      calculationMode,
       counsellorRate,
       managerRate,
+      counsellorPercent,
+      managerPercent,
+      slabFeeUnit,
+      counsellorSlabReward,
+      managerSlabReward,
       staffRates,
       updatedAt: new Date().toISOString(),
       updatedBy: user?.fullName || 'Super Admin',
@@ -130,14 +217,17 @@ export class CommissionsService {
     for (const c of openRows) {
       const cId = c.admission?.counsellorId || c.beneficiaryId || '';
       const mId = c.admission?.managerId || '';
-      const newJr =
-        Number(c.jrAmount || 0) > 0 || c.jrName
-          ? (cId && staffRates[cId]?.role === 'counsellor' ? staffRates[cId].rate : counsellorRate)
-          : 0;
-      const newSr =
-        Number(c.srAmount || 0) > 0 || c.srName
-          ? (mId && staffRates[mId]?.role === 'manager' ? staffRates[mId].rate : managerRate)
-          : 0;
+      const admAny = c.admission as any;
+      const feeBase = Number(
+        admAny?.finalFee ||
+          admAny?.agreedFee ||
+          admAny?.annualFee ||
+          c.originalAmount ||
+          350000,
+      );
+      const calc = calculateConfiguredCommission(feeBase, payload, cId, mId);
+      const newJr = Number(c.jrAmount || 0) > 0 || c.jrName ? calc.jrAmount : 0;
+      const newSr = Number(c.srAmount || 0) > 0 || c.srName ? calc.srAmount : 0;
       const newTotal = newJr + newSr;
       if (newTotal > 0) {
         await this.prisma.commission
@@ -147,7 +237,6 @@ export class CommissionsService {
               jrAmount: newJr,
               srAmount: newSr,
               amount: newTotal,
-              originalAmount: newTotal,
             },
           })
           .catch(() => {});
@@ -170,11 +259,14 @@ export class CommissionsService {
       })
       .catch(() => {});
 
-    return apiEnvelope(
-      payload,
-      `Commission rates saved! Counsellor: ₹${counsellorRate.toLocaleString('en-IN')}/adm • Manager: ₹${managerRate.toLocaleString('en-IN')}/adm (applies to all schools)`,
-      { rates: payload },
-    );
+    const modeSummary =
+      calculationMode === 'percentage'
+        ? `Percentage Mode: Counsellor ${counsellorPercent}% • Manager ${managerPercent}% of Admission Fee`
+        : calculationMode === 'fee_slab'
+          ? `Fee-Slab Mode: Counsellor ₹${counsellorSlabReward.toLocaleString('en-IN')} • Manager ₹${managerSlabReward.toLocaleString('en-IN')} per ₹${slabFeeUnit.toLocaleString('en-IN')} fee`
+          : `Flat Mode: Counsellor ₹${counsellorRate.toLocaleString('en-IN')}/adm • Manager ₹${managerRate.toLocaleString('en-IN')}/adm`;
+
+    return apiEnvelope(payload, `Commission rules saved! ${modeSummary}`, { rates: payload });
   }
 
   formatCommission(c: any) {
@@ -303,14 +395,11 @@ export class CommissionsService {
       admission.school?.srCommission || rule?.managerShare || 7000,
     );
 
-    // Use Admin's configured flat per-admission commission rates (applies across ALL schools)
+    // Use Admin's configured commission rules (Flat, Percentage, or Fee-Slab e.g. Rs 1,000 per Rs 20,000)
     const rateRow = await db.systemSetting.findUnique({
       where: { key: 'commission_per_admission_rates' },
     });
     const rateCfg = (rateRow?.value as any) || {};
-    const staffRatesMap = rateCfg.staffRates || {};
-    const defaultCounsellorRate = Number(rateCfg.counsellorRate ?? 5000);
-    const defaultManagerRate = Number(rateCfg.managerRate ?? 2000);
 
     const srManager =
       admission.manager ||
@@ -318,16 +407,16 @@ export class CommissionsService {
       admission.counsellor?.team?.manager ||
       null;
 
-    const jrAmount =
-      admission.counsellorId && staffRatesMap[admission.counsellorId]?.rate !== undefined
-        ? Number(staffRatesMap[admission.counsellorId].rate)
-        : defaultCounsellorRate;
-    const srAmount =
-      srManager?.id && staffRatesMap[srManager.id]?.rate !== undefined
-        ? Number(staffRatesMap[srManager.id].rate)
-        : defaultManagerRate;
+    const calc = calculateConfiguredCommission(
+      agreedFeeBase,
+      rateCfg,
+      admission.counsellorId,
+      srManager?.id,
+    );
+    const jrAmount = calc.jrAmount;
+    const srAmount = calc.srAmount;
     const netProfit = 0;
-    const companyAmount = jrAmount + srAmount;
+    const companyAmount = calc.totalAmount;
 
     const jrName = admission.counsellor?.fullName || 'Jr. Counsellor';
     const srName = srManager?.fullName || 'Senior Manager';

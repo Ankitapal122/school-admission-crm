@@ -1935,10 +1935,71 @@ export class AdmissionsService {
 
     let schoolName = body.schoolName || null;
     let schoolId = body.schoolId || null;
+    let schoolRecord: any = null;
 
-    if (!schoolName && schoolId) {
-      const s = await this.prisma.school.findUnique({ where: { id: schoolId } });
-      schoolName = s?.name || null;
+    if (schoolId) {
+      schoolRecord = await this.prisma.school.findUnique({ where: { id: schoolId } });
+      if (!schoolName) schoolName = schoolRecord?.name || null;
+    } else if (schoolName) {
+      schoolRecord = await this.prisma.school
+        .findFirst({ where: { name: { equals: schoolName, mode: 'insensitive' } } })
+        .catch(() => null);
+      if (schoolRecord && !schoolId) schoolId = schoolRecord.id;
+    }
+
+    // Seat availability check for Online / Offline School Visits
+    let seatAvailability: { status: string; availableSeats: number | null } = {
+      status: 'AVAILABLE',
+      availableSeats: null,
+    };
+    if (
+      (tourType === 'ONLINE_ZOOM' || tourType === 'VISIT_PHYSICAL' || tourType === 'OFFLINE_CAMPUS') &&
+      schoolRecord
+    ) {
+      const det = (schoolRecord.details as any) || {};
+      const rawSeats = det.seatsAvailable ?? det.availableSeats ?? det.vacantSeats;
+      if (rawSeats !== undefined && rawSeats !== null && rawSeats !== '') {
+        const parsedSeats = Number(rawSeats);
+        if (Number.isFinite(parsedSeats)) {
+          seatAvailability = {
+            status: parsedSeats > 0 ? 'AVAILABLE' : 'FULL',
+            availableSeats: parsedSeats,
+          };
+          if (parsedSeats <= 0 && !body.overrideSeatCheck) {
+            throw new BadRequestException(
+              `Seat check failed: ${schoolName || schoolRecord.name} currently shows 0 available seats. Please select an alternative school or confirm seat availability first.`,
+            );
+          }
+        }
+      }
+    }
+
+    // Prevent double-booking / conflicting time slots (+/- 25 mins) for same Lead or same Manager
+    const conflictWindowMs = 25 * 60 * 1000;
+    const slotFrom = new Date(scheduledAt.getTime() - conflictWindowMs);
+    const slotTo = new Date(scheduledAt.getTime() + conflictWindowMs);
+    const managerIdForSlot = lead.assignedManagerId || actor?.id || null;
+    const conflictingTour = await this.prisma.schoolTour.findFirst({
+      where: {
+        status: 'SCHEDULED',
+        scheduledAt: { gte: slotFrom, lte: slotTo },
+        OR: [
+          { leadId: lead.id },
+          ...(managerIdForSlot ? [{ lead: { assignedManagerId: managerIdForSlot } }] : []),
+        ],
+      },
+      include: { lead: { select: { studentName: true } } },
+    });
+    if (conflictingTour) {
+      const conflictTimeStr = new Date(conflictingTour.scheduledAt).toLocaleTimeString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+      });
+      throw new ConflictException(
+        `Slot conflict detected: ${conflictingTour.lead?.studentName || 'Another student'} (${conflictingTour.schoolName || 'School'}) is already scheduled at ${conflictTimeStr} IST. Please pick a slot at least 30 minutes apart or reschedule.`,
+      );
     }
 
     // Prevent duplicate Con Call / Visit cards for the same Lead + same School + same Type
