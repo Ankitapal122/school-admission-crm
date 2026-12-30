@@ -3915,12 +3915,12 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             }
           }
 
-          // 2A) 1-Hour Before Automatic WhatsApp Reminder (Parent + School)
+          // 2A) 1-Hour Before Automatic WhatsApp Reminder (Parent + School) — Exact T-60 min window (never fires early)
           const key1h = `${tour.id}:${schedTs}:1h`;
           if (
             this.isBotConnected() &&
-            diffMinExact <= 60 &&
-            diffMinExact > 6 &&
+            diffMinExact <= 60.0 &&
+            diffMinExact >= 58.0 &&
             !tour.reminder10mSent &&
             !(ccMeta && ccMeta.reminder1hSent) &&
             !this.tourReminderSentKeys.has(key1h)
@@ -3978,12 +3978,12 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             }
           }
 
-          // 2B) 5-Minute Before Automatic WhatsApp Reminder (Parent + School)
+          // 2B) 5-Minute Before Automatic WhatsApp Reminder (Parent + School) — Exact T-5 min window (e.g. 09:10 for 09:15)
           const key5m = `${tour.id}:${schedTs}:5m`;
           if (
             this.isBotConnected() &&
-            diffMinExact <= 5.5 &&
-            diffMinExact > 2.5 &&
+            diffMinExact <= 5.0 &&
+            diffMinExact >= 3.5 &&
             !(ccMeta && ccMeta.reminder5mSent) &&
             !this.tourReminderSentKeys.has(key5m)
           ) {
@@ -4033,12 +4033,12 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             }
           }
 
-          // 2C) 2-Minute Before Final Automatic WhatsApp Reminder (Parent + School)
+          // 2C) 2-Minute Before Final Automatic WhatsApp Reminder (Parent + School) — Exact T-2 min window (e.g. 09:13 for 09:15)
           const key2m = `${tour.id}:${schedTs}:2m`;
           if (
             this.isBotConnected() &&
-            diffMinExact <= 2.5 &&
-            diffMinExact >= -0.5 &&
+            diffMinExact <= 2.0 &&
+            diffMinExact >= 0.5 &&
             !(ccMeta && ccMeta.reminder2mSent) &&
             !this.tourReminderSentKeys.has(key2m)
           ) {
@@ -4135,7 +4135,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
 
             let metaChanged = false;
             const k1h = `${cc.id}:inline:${vTs}:1h`;
-            if (diffMinExact <= 60 && diffMinExact > 6 && !visit.reminder1hSent && !this.tourReminderSentKeys.has(k1h)) {
+            if (diffMinExact <= 60.0 && diffMinExact >= 58.0 && !visit.reminder1hSent && !this.tourReminderSentKeys.has(k1h)) {
               const approxWindow = diffMin >= 45 ? '1 hour' : `${Math.max(1, diffMin)} minutes`;
               const sent = await sendDualReminder(
                 cc.lead,
@@ -4154,7 +4154,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             }
 
             const k5m = `${cc.id}:inline:${vTs}:5m`;
-            if (diffMinExact <= 5.5 && diffMinExact > 2.5 && !visit.reminder5mSent && !this.tourReminderSentKeys.has(k5m)) {
+            if (diffMinExact <= 5.0 && diffMinExact >= 3.5 && !visit.reminder5mSent && !this.tourReminderSentKeys.has(k5m)) {
               this.tourReminderSentKeys.add(k5m);
               const sent = await sendDualReminder(
                 cc.lead,
@@ -4172,7 +4172,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             }
 
             const k2m = `${cc.id}:inline:${vTs}:2m`;
-            if (diffMinExact <= 2.5 && diffMinExact >= -0.5 && !visit.reminder2mSent && !this.tourReminderSentKeys.has(k2m)) {
+            if (diffMinExact <= 2.0 && diffMinExact >= 0.5 && !visit.reminder2mSent && !this.tourReminderSentKeys.has(k2m)) {
               this.tourReminderSentKeys.add(k2m);
               const sent = await sendDualReminder(
                 cc.lead,
@@ -4329,7 +4329,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       } catch (e: any) {
         // Non-fatal
       }
-    }, 30000);
+    }, 15000);
   }
 
   private notifyQrWaiters() {
