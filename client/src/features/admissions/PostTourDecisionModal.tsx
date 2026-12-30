@@ -210,6 +210,18 @@ export function PostTourDecisionModal({
   const msAmt = (m: MilestoneRow) => Math.round((fee * (Number(m.pct) || 0)) / 100);
   const msPaid = (id: string) =>
     payments.filter((p) => p.msId === id).reduce((acc, p) => acc + p.amount, 0);
+
+  // Auto-fill AMOUNT (INR) whenever Payment Type milestone (e.g., Token 30%, Balance 70%, 1st/2nd/3rd installment) or fee changes
+  useEffect(() => {
+    const selectedMs = milestones.find((m) => m.id === pMsId);
+    if (!selectedMs) return;
+    const targetAmt = Math.round((fee * (Number(selectedMs.pct) || 0)) / 100);
+    const alreadyPaid = payments
+      .filter((p) => p.msId === selectedMs.id && !p.reversed)
+      .reduce((acc, p) => acc + p.amount, 0);
+    const remaining = Math.max(0, targetAmt - alreadyPaid);
+    setPAmt(remaining > 0 ? String(remaining) : '');
+  }, [pMsId, milestones, fee, payments]);
   const totalPaid = useMemo(
     () => payments.reduce((acc, p) => acc + p.amount, 0),
     [payments]

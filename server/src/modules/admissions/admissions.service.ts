@@ -2646,6 +2646,91 @@ export class AdmissionsService {
       });
     } catch {}
 
+    if (proceedAdmission && tour.lead) {
+      try {
+        const senderUserId =
+          actor?.id || tour.lead.assignedManagerId || tour.lead.assignedCounsellorId || '';
+        if (this.whatsappBot && senderUserId && this.whatsappBot.isBotConnected(senderUserId)) {
+          const parentName = tour.lead.fatherName || tour.lead.parentName || 'Parent';
+          const studentName = tour.lead.studentName || 'Student';
+          const rawGrade = String(tour.lead.applyingForGrade || (tour.lead as any).classGrade || 'School Admission').trim();
+          const classDisplay = /^class\s/i.test(rawGrade) ? rawGrade : `Class ${rawGrade}`;
+          const schoolName = tour.schoolName || tour.school?.name || 'Partner School';
+          const academicYear = String(body.academicYear || '2026-27').trim();
+          const totalFeeNum = Number(
+            body.totalFee || body.agreedFee || tour.school?.minFeeAnnual || tour.lead.budgetMax || 0,
+          );
+          const paidFromBody = Array.isArray(body.payments)
+            ? body.payments
+                .filter((p: any) => !p.reversed && Number(p.amount || 0) > 0)
+                .reduce((acc: number, p: any) => acc + Number(p.amount || 0), 0)
+            : Number(body.amountPaid || (body.paymentStatus === 'FULL_PAID' ? totalFeeNum : 0));
+          const balanceNum = Math.max(0, totalFeeNum - paidFromBody);
+          const parentPhoneClean = String(tour.lead.parentPhone || tour.lead.whatsappNumber || '')
+            .replace(/\D/g, '')
+            .slice(-10);
+
+          let schoolPhoneClean = String(
+            tour.school?.phone ||
+              (tour.school?.details as any)?.phone ||
+              (tour.school?.details as any)?.contact ||
+              '',
+          )
+            .replace(/\D/g, '')
+            .slice(-10);
+          if (schoolPhoneClean.length !== 10 && schoolName && schoolName !== 'Partner School') {
+            const scRec = await this.prisma.school
+              .findFirst({ where: { name: { equals: schoolName, mode: 'insensitive' } } })
+              .catch(() => null);
+            schoolPhoneClean = String(
+              scRec?.phone || (scRec?.details as any)?.phone || (scRec?.details as any)?.contact || '',
+            )
+              .replace(/\D/g, '')
+              .slice(-10);
+          }
+
+          const parentCongratsMsg =
+            `*BoardingEdu | Congratulations! Admission Confirmed*\n` +
+            `Dear ${parentName},\n` +
+            `Congratulations! Admission for *${studentName}* (${classDisplay}) at *${schoolName}* (Academic Year ${academicYear}) has been successfully confirmed.\n\n` +
+            `Agreed Annual Fee: ₹${Math.round(totalFeeNum).toLocaleString('en-IN')}\n` +
+            `Amount Paid: ₹${Math.round(paidFromBody).toLocaleString('en-IN')}\n` +
+            `Balance Due: ₹${Math.round(balanceNum).toLocaleString('en-IN')}\n\n` +
+            `Thank you for trusting BoardingEdu! Wishing ${studentName} a bright and successful future ahead.\n` +
+            `Warm Regards,\n*Team BoardingEdu*`;
+
+          const schoolConfirmMsg =
+            `*BoardingEdu | Admission Confirmed*\n` +
+            `Dear *${schoolName} Admissions Team*,\n` +
+            `We are pleased to confirm that we have completed the admission of student *${studentName}* (${classDisplay}) at your school for Academic Year *${academicYear}* through BoardingEdu.\n\n` +
+            `Parent Name: ${parentName}\n` +
+            `${parentPhoneClean.length === 10 ? `Parent Mobile: +91 ${parentPhoneClean}\n` : ''}` +
+            `Agreed Annual Fee: ₹${Math.round(totalFeeNum).toLocaleString('en-IN')}\n` +
+            `Amount Paid: ₹${Math.round(paidFromBody).toLocaleString('en-IN')}\n` +
+            `Balance Due: ₹${Math.round(balanceNum).toLocaleString('en-IN')}\n\n` +
+            `Kindly update your admission records accordingly.\n` +
+            `Warm Regards,\n*Team BoardingEdu*`;
+
+          const waJobs: Promise<any>[] = [];
+          if (parentPhoneClean.length === 10) {
+            waJobs.push(
+              this.whatsappBot
+                .sendCounsellorMessage(senderUserId, parentPhoneClean, parentCongratsMsg, tour.leadId)
+                .catch(() => null),
+            );
+          }
+          if (schoolPhoneClean.length === 10) {
+            waJobs.push(
+              this.whatsappBot
+                .sendCounsellorMessage(senderUserId, schoolPhoneClean, schoolConfirmMsg, tour.leadId)
+                .catch(() => null),
+            );
+          }
+          if (waJobs.length > 0) await Promise.allSettled(waJobs);
+        }
+      } catch {}
+    }
+
     return {
       success: true,
       tour: updatedTour,
