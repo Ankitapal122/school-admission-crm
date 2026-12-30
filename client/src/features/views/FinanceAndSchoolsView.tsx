@@ -1114,17 +1114,26 @@ export function CommissionsView({
               backgroundColor: '#FFFFFF',
               border: '1px solid #E2E8F0',
               borderLeft: '4.5px solid #3B82F6',
-              borderRadius: '10px',
-              padding: '16px 18px',
+              borderRadius: '12px',
+              padding: '15px 18px',
               boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '10px',
             }}
           >
-            <div style={{ fontSize: '24px', fontWeight: 900, color: '#0F172A' }}>
-              ₹{totalAccrued >= 100000 ? `${(totalAccrued / 100000).toFixed(2)}L` : totalAccrued.toLocaleString('en-IN')}
+            <div>
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#0F172A' }}>
+                ₹{totalAccrued >= 100000 ? `${(totalAccrued / 100000).toFixed(2)}L` : totalAccrued.toLocaleString('en-IN')}
+              </div>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginTop: '4px', letterSpacing: '0.5px' }}>
+                TOTAL ACCRUED
+              </div>
             </div>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginTop: '4px', letterSpacing: '0.5px' }}>
-              TOTAL ACCRUED
-            </div>
+            <span style={{ width: '40px', height: '40px', borderRadius: '999px', background: '#DBEAFE', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <CrmIcon name="bar-chart" size={19} color="#2563EB" />
+            </span>
           </div>
 
           {/* Card 2: Received */}
@@ -1133,17 +1142,26 @@ export function CommissionsView({
               backgroundColor: '#FFFFFF',
               border: '1px solid #E2E8F0',
               borderLeft: '4.5px solid #10B981',
-              borderRadius: '10px',
-              padding: '16px 18px',
+              borderRadius: '12px',
+              padding: '15px 18px',
               boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '10px',
             }}
           >
-            <div style={{ fontSize: '24px', fontWeight: 900, color: '#0F172A' }}>
-              ₹{receivedAmount >= 100000 ? `${(receivedAmount / 100000).toFixed(2)}L` : receivedAmount.toLocaleString('en-IN')}
+            <div>
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#0F172A' }}>
+                ₹{receivedAmount >= 100000 ? `${(receivedAmount / 100000).toFixed(2)}L` : receivedAmount.toLocaleString('en-IN')}
+              </div>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginTop: '4px', letterSpacing: '0.5px' }}>
+                RECEIVED
+              </div>
             </div>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginTop: '4px', letterSpacing: '0.5px' }}>
-              RECEIVED
-            </div>
+            <span style={{ width: '40px', height: '40px', borderRadius: '999px', background: '#DCFCE7', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <CrmIcon name="check" size={19} color="#16A34A" />
+            </span>
           </div>
 
           {/* Card 3: Pending */}
@@ -1152,17 +1170,26 @@ export function CommissionsView({
               backgroundColor: '#FFFFFF',
               border: '1px solid #E2E8F0',
               borderLeft: '4.5px solid #F59E0B',
-              borderRadius: '10px',
-              padding: '16px 18px',
+              borderRadius: '12px',
+              padding: '15px 18px',
               boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '10px',
             }}
           >
-            <div style={{ fontSize: '24px', fontWeight: 900, color: '#0F172A' }}>
-              ₹{pendingAmount >= 100000 ? `${(pendingAmount / 100000).toFixed(2)}L` : pendingAmount.toLocaleString('en-IN')}
+            <div>
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#0F172A' }}>
+                ₹{pendingAmount >= 100000 ? `${(pendingAmount / 100000).toFixed(2)}L` : pendingAmount.toLocaleString('en-IN')}
+              </div>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginTop: '4px', letterSpacing: '0.5px' }}>
+                PENDING
+              </div>
             </div>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginTop: '4px', letterSpacing: '0.5px' }}>
-              PENDING
-            </div>
+            <span style={{ width: '40px', height: '40px', borderRadius: '999px', background: '#FEF3C7', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <CrmIcon name="clock" size={19} color="#D97706" />
+            </span>
           </div>
 
           {/* Card 4: Reversed */}
@@ -1171,17 +1198,26 @@ export function CommissionsView({
               backgroundColor: '#FFFFFF',
               border: '1px solid #E2E8F0',
               borderLeft: '4.5px solid #EF4444',
-              borderRadius: '10px',
-              padding: '16px 18px',
+              borderRadius: '12px',
+              padding: '15px 18px',
               boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '10px',
             }}
           >
-            <div style={{ fontSize: '24px', fontWeight: 900, color: '#0F172A' }}>
-              ₹{reversedAmount >= 100000 ? `${(reversedAmount / 100000).toFixed(2)}L` : reversedAmount.toLocaleString('en-IN')}
+            <div>
+              <div style={{ fontSize: '24px', fontWeight: 900, color: '#0F172A' }}>
+                ₹{reversedAmount >= 100000 ? `${(reversedAmount / 100000).toFixed(2)}L` : reversedAmount.toLocaleString('en-IN')}
+              </div>
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginTop: '4px', letterSpacing: '0.5px' }}>
+                REVERSED
+              </div>
             </div>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', marginTop: '4px', letterSpacing: '0.5px' }}>
-              REVERSED
-            </div>
+            <span style={{ width: '40px', height: '40px', borderRadius: '999px', background: '#FEE2E2', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <CrmIcon name="rotate-ccw" size={19} color="#DC2626" />
+            </span>
           </div>
         </div>
 
@@ -1320,52 +1356,46 @@ export function CommissionsView({
 
         {/* MANAGER & COUNSELLOR TOTAL COMMISSION EARNINGS (CUMULATIVE TOTALS — Role-Scoped) */}
         <div style={{ marginBottom: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
-                {isAdmin
-                  ? 'MANAGER & COUNSELLOR TOTAL COMMISSION EARNINGS (CUMULATIVE TOTALS)'
-                  : isManagerView
-                    ? 'MY MANAGER COMMISSION EARNINGS (CUMULATIVE TOTAL)'
-                    : 'MY COUNSELLOR COMMISSION EARNINGS (CUMULATIVE TOTAL)'}
+          {isAdmin && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <div style={{ fontSize: '11.5px', fontWeight: 800, color: '#334155', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                  MANAGER &amp; COUNSELLOR TOTAL COMMISSION EARNINGS (CUMULATIVE TOTALS)
+                </div>
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    padding: '2px 9px',
+                    borderRadius: '999px',
+                    background: '#ECFDF5',
+                    color: '#047857',
+                    border: '1px solid #A7F3D0',
+                  }}
+                >
+                  Active Rates (All Schools): Counsellor ₹{commissionRates.counsellorRate.toLocaleString('en-IN')}/adm • Manager ₹{commissionRates.managerRate.toLocaleString('en-IN')}/adm
+                </span>
               </div>
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  padding: '2px 9px',
-                  borderRadius: '999px',
-                  background: '#ECFDF5',
-                  color: '#047857',
-                  border: '1px solid #A7F3D0',
-                }}
-              >
-                {isAdmin
-                  ? `Active Rates (All Schools): Counsellor ₹${commissionRates.counsellorRate.toLocaleString('en-IN')}/adm • Manager ₹${commissionRates.managerRate.toLocaleString('en-IN')}/adm`
-                  : isManagerView
-                    ? `Active Manager Rate: ₹${commissionRates.managerRate.toLocaleString('en-IN')} / Admission (All Schools)`
-                    : `Active Counsellor Rate: ₹${commissionRates.counsellorRate.toLocaleString('en-IN')} / Admission (All Schools)`}
-              </span>
+              {selectedStaffFilter !== 'ALL' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedStaffFilter('ALL')}
+                  style={{
+                    border: '1px solid #BFDBFE',
+                    background: '#EFF6FF',
+                    color: '#1D4ED8',
+                    borderRadius: '999px',
+                    padding: '3px 10px',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Filtering: {selectedStaffFilter} ×
+                </button>
+              )}
             </div>
-            {isAdmin && selectedStaffFilter !== 'ALL' && (
-              <button
-                type="button"
-                onClick={() => setSelectedStaffFilter('ALL')}
-                style={{
-                  border: '1px solid #BFDBFE',
-                  background: '#EFF6FF',
-                  color: '#1D4ED8',
-                  borderRadius: '999px',
-                  padding: '3px 10px',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                Filtering: {selectedStaffFilter} ×
-              </button>
-            )}
-          </div>
+          )}
 
           <div
             style={{
@@ -1432,13 +1462,13 @@ export function CommissionsView({
                       {(st.role === 'Manager' ? commissionRates.managerRate : commissionRates.counsellorRate).toLocaleString('en-IN')}/adm
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div style={{ flex: 1, height: '6px', borderRadius: '999px', background: '#E2E8F0', overflow: 'hidden' }}>
+                      <div style={{ flex: 1, height: '7px', borderRadius: '999px', background: '#E2E8F0', overflow: 'hidden' }}>
                         <div
                           style={{
                             width: `${pct}%`,
                             height: '100%',
                             borderRadius: '999px',
-                            background: st.role === 'Manager' ? '#2563EB' : '#0284C7',
+                            background: 'linear-gradient(90deg, #1D4ED8 0%, #0EA5E9 55%, #10B981 100%)',
                           }}
                         />
                       </div>
@@ -1463,9 +1493,11 @@ export function CommissionsView({
                 <th style={{ padding: '12px 14px', fontWeight: 800 }}>
                   {isAdmin ? 'TOTAL COMMISSION' : 'MY COMMISSION'}
                 </th>
-                <th style={{ padding: '12px 14px', fontWeight: 800 }}>
-                  {isAdmin ? 'STAFF TOTAL EARNED' : 'MY TOTAL EARNED'}
-                </th>
+                {isAdmin && (
+                  <th style={{ padding: '12px 14px', fontWeight: 800 }}>
+                    STAFF TOTAL EARNED
+                  </th>
+                )}
                 <th style={{ padding: '12px 14px', fontWeight: 800 }}>STATUS</th>
                 <th style={{ padding: '12px 14px', fontWeight: 800 }}>ACTION</th>
               </tr>
@@ -1537,23 +1569,23 @@ export function CommissionsView({
                     >
                       ₹{rowTotal.toLocaleString('en-IN')}
                     </td>
-                    <td style={{ padding: '12px 14px', fontSize: '11.5px', color: '#334155', whiteSpace: 'nowrap' }}>
-                      {!isCounsellorView && mgrCard && (
-                        <div>
-                          <strong style={{ color: '#0F172A' }}>{mgrCard.name}:</strong>{' '}
-                          <span style={{ color: '#059669', fontWeight: 700 }}>₹{mgrCard.totalEarned.toLocaleString('en-IN')}</span>
-                        </div>
-                      )}
-                      {!isManagerView && couCard && (
-                        <div>
-                          <strong style={{ color: '#0F172A' }}>{couCard.name}:</strong>{' '}
-                          <span style={{ color: '#2563EB', fontWeight: 700 }}>₹{couCard.totalEarned.toLocaleString('en-IN')}</span>
-                        </div>
-                      )}
-                      {((isCounsellorView && !couCard) || (isManagerView && !mgrCard) || (isAdmin && !mgrCard && !couCard)) && (
-                        <span style={{ color: '#94A3B8' }}>—</span>
-                      )}
-                    </td>
+                    {isAdmin && (
+                      <td style={{ padding: '12px 14px', fontSize: '11.5px', color: '#334155', whiteSpace: 'nowrap' }}>
+                        {mgrCard && (
+                          <div>
+                            <strong style={{ color: '#0F172A' }}>{mgrCard.name}:</strong>{' '}
+                            <span style={{ color: '#059669', fontWeight: 700 }}>₹{mgrCard.totalEarned.toLocaleString('en-IN')}</span>
+                          </div>
+                        )}
+                        {couCard && (
+                          <div>
+                            <strong style={{ color: '#0F172A' }}>{couCard.name}:</strong>{' '}
+                            <span style={{ color: '#2563EB', fontWeight: 700 }}>₹{couCard.totalEarned.toLocaleString('en-IN')}</span>
+                          </div>
+                        )}
+                        {!mgrCard && !couCard && <span style={{ color: '#94A3B8' }}>—</span>}
+                      </td>
+                    )}
                     <td style={{ padding: '12px 14px' }}>
                       {item.status === 'received' && (
                         <span style={{ backgroundColor: '#DCFCE7', color: '#166534', padding: '3px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 800 }}>
@@ -1665,6 +1697,36 @@ export function CommissionsView({
                 );
               })}
             </tbody>
+            {filteredLedger.length > 0 && (
+              <tfoot>
+                <tr style={{ backgroundColor: '#EFF6FF', borderTop: '2px solid #DBEAFE' }}>
+                  <td style={{ padding: '13px 14px', fontWeight: 800, color: '#0F172A', fontSize: '13px' }}>
+                    Total
+                  </td>
+                  <td style={{ padding: '13px 14px' }} />
+                  {!isManagerView && <td style={{ padding: '13px 14px' }} />}
+                  {!isCounsellorView && <td style={{ padding: '13px 14px' }} />}
+                  <td style={{ padding: '13px 14px', fontWeight: 900, color: '#0F172A', fontSize: '13.5px', whiteSpace: 'nowrap' }}>
+                    ₹{filteredLedger
+                      .filter((it) => it.status !== 'reversed')
+                      .reduce((sum, it) => {
+                        const val = isManagerView
+                          ? it.srAmount
+                          : isCounsellorView
+                            ? it.jrAmount
+                            : it.jrAmount + it.srAmount > 0
+                              ? it.jrAmount + it.srAmount
+                              : it.companyAmount;
+                        return sum + val;
+                      }, 0)
+                      .toLocaleString('en-IN')}
+                  </td>
+                  {isAdmin && <td style={{ padding: '13px 14px' }} />}
+                  <td style={{ padding: '13px 14px', fontWeight: 700, color: '#64748B', textAlign: 'center' }}>-</td>
+                  <td style={{ padding: '13px 14px' }} />
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       </div>

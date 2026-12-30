@@ -82,7 +82,7 @@ export default function Navbar({
     try {
       const [cntRes, notifRes, queueRes] = await Promise.all([
         apiCall('/notifications/unread-count').catch(() => ({ count: 0 })),
-        apiCall('/notifications?limit=12').catch(() => ({ notifications: [] })),
+        apiCall('/notifications?limit=30').catch(() => ({ notifications: [] })),
         apiCall('/pending-logging-queue').catch(() => ({ items: [] })),
       ]);
       const unread = cntRes?.count ?? cntRes?.unreadCount ?? cntRes?.data?.unreadCount ?? 0;
@@ -307,6 +307,13 @@ export default function Navbar({
       // ignore
     }
   };
+
+  // Auto-clear unread badge count when user opens the full Notifications page (messages stay preserved)
+  useEffect(() => {
+    if (isAuthenticated && currentTab === 'notifications' && unreadCount > 0) {
+      handleMarkAllRead();
+    }
+  }, [isAuthenticated, currentTab, unreadCount]);
 
   const handleNotificationClick = async (n: NotificationItem) => {
     if (!n.isRead) {
@@ -602,9 +609,13 @@ export default function Navbar({
         <div ref={notifRef} className="topbar-notif-container">
           <button
             className="topbar-btn topbar-notif-btn"
-            onClick={() => {
-              setNotifOpen((o) => !o);
-              loadTopbarCounts();
+            onClick={async () => {
+              const opening = !notifOpen;
+              setNotifOpen(opening);
+              await loadTopbarCounts();
+              if (opening && unreadCount > 0) {
+                handleMarkAllRead();
+              }
             }}
             aria-label="Notifications"
             title="Real-time CRM Notifications"
