@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { apiCall } from '../../lib/api';
+import { apiCall, downloadApiFile } from '../../lib/api';
 import CrmIcon from '../../components/CrmIcon';
 
 interface Props {
@@ -95,7 +95,12 @@ export const StudentRecordView: React.FC<Props> = ({
 }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [leadDetail, setLeadDetail] = useState<any | null>(null);
+  const [quickNoteOpen, setQuickNoteOpen] = useState(false);
+  const [quickNoteText, setQuickNoteText] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [liveFeeData, setLiveFeeData] = useState<{
+    admissionId: string;
     totalFee: number;
     totalPaid: number;
     balanceDue: number;
@@ -166,6 +171,7 @@ export const StudentRecordView: React.FC<Props> = ({
 
         if (active) {
           setLiveFeeData({
+            admissionId: primaryAdm.id || '',
             totalFee,
             totalPaid,
             balanceDue,
@@ -185,7 +191,7 @@ export const StudentRecordView: React.FC<Props> = ({
   }, [selectedRecord?.leadId]);
 
   // =========================================================================
-  // SCREEN 2: DETAIL VIEW (EXACT IMAGE 3 LAYOUT when clicking "View")
+  // SCREEN 2: EXECUTIVE 2-COLUMN DETAIL VIEW (MATCHING IMAGE 2 LAYOUT)
   // =========================================================================
   if (selectedRecord) {
     const cityInfo = formatCompactCity(selectedRecord.city);
@@ -194,18 +200,208 @@ export const StudentRecordView: React.FC<Props> = ({
       ...selectedRecord.offlineVisits.map((v: any) => ({ ...v, modeLabel: 'Offline Campus Visit' })),
     ].sort(
       (a, b) =>
-        new Date(a.scheduledAt || 0).getTime() - new Date(b.scheduledAt || 0).getTime(),
+        new Date(b.scheduledAt || 0).getTime() - new Date(a.scheduledAt || 0).getTime(),
     );
 
     const latestAdm = selectedRecord.admissions[selectedRecord.admissions.length - 1] || null;
-    const totalPaid = selectedRecord.feePayments.reduce(
+    const totalPaidFallback = selectedRecord.feePayments.reduce(
       (s: number, f: any) => s + Number(f.amount || 0),
       0,
     );
 
+    const callLogs = Array.isArray(leadDetail?.callLogs) ? leadDetail.callLogs : [];
+    const sortedCalls = [...callLogs].sort(
+      (a: any, b: any) =>
+        new Date(a.calledAt || a.createdAt || 0).getTime() -
+        new Date(b.calledAt || b.createdAt || 0).getTime(),
+    );
+    const firstCall = sortedCalls[0] || null;
+    const shortlists = Array.isArray(leadDetail?.shortlists) ? leadDetail.shortlists : [];
+    const remarks = Array.isArray(leadDetail?.remarks) ? leadDetail.remarks : [];
+
+    const effTotalFee = liveFeeData?.totalFee || Number(latestAdm?.totalFee || 0);
+    const effTotalPaid = liveFeeData ? liveFeeData.totalPaid : totalPaidFallback;
+    const effBalance = liveFeeData ? liveFeeData.balanceDue : Math.max(0, effTotalFee - effTotalPaid);
+    const instRows = liveFeeData?.installments || [];
+    const paidInstCount = instRows.filter(
+      (x: any) =>
+        String(x.status || '').toUpperCase() === 'PAID' ||
+        Number(x.paidAmount || 0) > 0 ||
+        Boolean(x.paidAt),
+    ).length;
+    const isFullPaidOneTime =
+      effTotalFee > 0 && effBalance === 0 && (instRows.length <= 1 || paidInstCount === 1);
+    const isFullPaidAll = effTotalFee > 0 && effBalance === 0;
+    const hasAdmitted = Boolean(latestAdm || liveFeeData?.admissionId);
+    const selectedSchoolName =
+      liveFeeData?.schoolName ||
+      latestAdm?.schoolName ||
+      allVisits[0]?.schoolName ||
+      selectedRecord.conCalls[0]?.schoolName ||
+      '-';
+
+    const cleanPhone = String(selectedRecord.parentPhone || '').replace(/\D/g, '').slice(-10);
+    const initials = String(selectedRecord.studentName || 'ST')
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w: string) => w[0]?.toUpperCase() || '')
+      .join('') || 'ST';
+
+    const assignedManagerName =
+      leadDetail?.assignedManager?.fullName ||
+      leadDetail?.assignedManagerName ||
+      'Senior Manager';
+
+    const timelineEvents: Array<{ ts: number; label: string; sub?: string }> = [];
+    if (selectedRecord.registeredOn) {
+      timelineEvents.push({
+        ts: new Date(selectedRecord.registeredOn).getTime(),
+        label: 'Lead Registered',
+        sub: selectedRecord.studentName,
+      });
+    }
+    sortedCalls.forEach((c: any) => {
+      const dt = c.calledAt || c.createdAt;
+      if (dt) {
+        timelineEvents.push({
+          ts: new Date(dt).getTime(),
+          label: `Call Logged (${String(c.outcome || 'Contacted').replace(/_/g, ' ')})`,
+          sub: c.notes || undefined,
+        });
+      }
+    });
+    shortlists.forEach((sl: any) => {
+      const dt = sl.createdAt || sl.updatedAt;
+      if (dt) {
+        timelineEvents.push({
+          ts: new Date(dt).getTime(),
+          label: `School Sent: ${sl.school?.name || sl.schoolName || 'Partner School'}`,
+        });
+      }
+    });
+    selectedRecord.conCalls.forEach((cc: any) => {
+      if (cc.scheduledAt) {
+        timelineEvents.push({
+          ts: new Date(cc.scheduledAt).getTime(),
+          label: `Conference Call — ${cc.schoolName}`,
+          sub: cc.parentFeedback || undefined,
+        });
+      }
+    });
+    allVisits.forEach((v: any) => {
+      if (v.scheduledAt) {
+        timelineEvents.push({
+          ts: new Date(v.scheduledAt).getTime(),
+          label: `${v.modeLabel} — ${v.schoolName}`,
+          sub: v.parentNote || undefined,
+        });
+      }
+    });
+    if (latestAdm?.admissionDate) {
+      timelineEvents.push({
+        ts: new Date(latestAdm.admissionDate).getTime(),
+        label: `Admission Confirmed — ${selectedSchoolName}`,
+      });
+    }
+    instRows.forEach((ins: any) => {
+      if (ins.paidAt) {
+        timelineEvents.push({
+          ts: new Date(ins.paidAt).getTime(),
+          label: `Fee Paid: ₹${Math.round(Number(ins.paidAmount || ins.amount || 0)).toLocaleString('en-IN')}`,
+          sub: ins.title || ins.label || undefined,
+        });
+      }
+    });
+    const sortedTimeline = timelineEvents
+      .filter((e) => Number.isFinite(e.ts) && e.ts > 0)
+      .sort((a, b) => b.ts - a.ts)
+      .slice(0, 10);
+
+    const firstConCall = selectedRecord.conCalls[0] || null;
+    const latestVisit = allVisits[0] || null;
+    const firstPaidInst = instRows.find((x: any) => x.paidAt || String(x.status || '').toUpperCase() === 'PAID');
+    const stepperSteps = [
+      {
+        title: 'Lead Registered',
+        date: selectedRecord.registeredOn ? formatIstDateTime(selectedRecord.registeredOn) : '',
+        statusLabel: 'Completed',
+        state: 'done' as const,
+      },
+      {
+        title: 'First Contact',
+        date: firstCall ? formatIstDateTime(firstCall.calledAt || firstCall.createdAt) : '',
+        statusLabel: firstCall ? 'Completed' : 'Pending',
+        state: firstCall ? ('done' as const) : ('pending' as const),
+      },
+      {
+        title: 'Conference Call',
+        date: firstConCall?.scheduledAt ? formatIstDateTime(firstConCall.scheduledAt) : '',
+        statusLabel: firstConCall ? 'Completed' : 'Pending',
+        state: firstConCall ? ('done' as const) : ('pending' as const),
+      },
+      {
+        title: 'Zoom / Campus Visits',
+        date: latestVisit?.scheduledAt ? formatIstDateTime(latestVisit.scheduledAt) : '',
+        statusLabel: latestVisit ? 'Completed' : 'Pending',
+        state: latestVisit ? ('done' as const) : ('pending' as const),
+      },
+      {
+        title: 'Admission Confirmed',
+        date: latestAdm?.admissionDate ? formatIstDateOnly(latestAdm.admissionDate) : '',
+        statusLabel: hasAdmitted ? 'Active / Success' : 'Pending',
+        state: hasAdmitted ? ('active' as const) : ('pending' as const),
+      },
+      {
+        title: 'Fee Payment',
+        date: firstPaidInst?.paidAt ? formatIstDateOnly(firstPaidInst.paidAt) : '',
+        statusLabel: isFullPaidAll
+          ? 'Full Paid'
+          : effTotalPaid > 0
+            ? 'Partial Paid'
+            : 'Pending',
+        state: isFullPaidAll ? ('done' as const) : effTotalPaid > 0 ? ('active' as const) : ('pending' as const),
+      },
+    ];
+
+    const handleSaveQuickNote = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!quickNoteText.trim()) return;
+      setSavingNote(true);
+      try {
+        await apiCall(`/leads/${selectedRecord.leadId}/remarks`, 'POST', {
+          content: quickNoteText.trim(),
+        });
+        setQuickNoteText('');
+        setQuickNoteOpen(false);
+        const refreshed = await apiCall(`/leads/${selectedRecord.leadId}`, 'GET', null, { skipCache: true }).catch(() => null);
+        if (refreshed) setLeadDetail(refreshed?.lead || refreshed?.data || refreshed);
+      } catch {} finally {
+        setSavingNote(false);
+      }
+    };
+
+    const handleGenerateInvoice = async () => {
+      if (liveFeeData?.admissionId) {
+        try {
+          await downloadApiFile(
+            `/applications/${liveFeeData.admissionId}/receipt-pdf`,
+            `BoardingEdu_Receipt_${selectedRecord.leadNumber || 'Student'}.pdf`,
+          );
+          return;
+        } catch {}
+      }
+      onNavigateTab('fee-installments');
+    };
+
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-        {/* Top Back Bar */}
+        <style>{`
+          .sr-exec-grid { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(300px, 1fr); gap: 14px; align-items: start; }
+          @media (max-width: 960px) { .sr-exec-grid { grid-template-columns: 1fr; } }
+        `}</style>
+
+        {/* Row 1: Back Breadcrumb */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <button
             type="button"
@@ -214,657 +410,846 @@ export const StudentRecordView: React.FC<Props> = ({
             style={{
               background: '#FFFFFF',
               borderRadius: '8px',
-              padding: '7px 14px',
+              padding: '6px 13px',
               fontWeight: 700,
               fontSize: '12.5px',
             }}
           >
             ← Back to Student Record
           </button>
-          <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#0F172A' }}>
+          <span style={{ fontSize: '17px', fontWeight: 800, color: '#0F172A' }}>
             Student Record Details — {selectedRecord.studentName}
-          </h2>
+          </span>
         </div>
 
-        {/* Profile Summary Card */}
+        {/* Row 2: Title + Badges + Action Toolbar */}
         <div
-          className="card"
           style={{
-            padding: '18px 22px',
-            borderRadius: '14px',
-            border: '1px solid #E2E8F0',
             display: 'flex',
+            justifyContent: 'space-between',
             alignItems: 'center',
-            gap: '18px',
             flexWrap: 'wrap',
+            gap: '10px',
           }}
         >
-          <AvatarPlaceholder size={86} />
-          <div style={{ flex: 1, minWidth: '240px' }}>
-            <div
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <h2 style={{ margin: 0, fontSize: '17.5px', fontWeight: 800, color: '#0F172A' }}>
+              Student Record: {selectedRecord.studentName}
+            </h2>
+            <span
               style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '10px',
-                marginBottom: '10px',
+                fontSize: '11.5px',
+                fontWeight: 700,
+                background: '#EFF6FF',
+                color: '#1D4ED8',
+                padding: '3px 9px',
+                borderRadius: '6px',
+                border: '1px solid #BFDBFE',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '17px', fontWeight: 800, color: '#0F172A' }}>
-                  {selectedRecord.studentName} ({selectedRecord.leadNumber})
-                </span>
-                <span
+              {selectedRecord.leadNumber}
+            </span>
+            {hasAdmitted && (
+              <span
+                style={{
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  background: '#DCFCE7',
+                  color: '#166534',
+                  padding: '3px 10px',
+                  borderRadius: '999px',
+                }}
+              >
+                Admission Confirmed
+              </span>
+            )}
+            <span
+              style={{
+                fontSize: '11.5px',
+                fontWeight: 700,
+                background: '#F1F5F9',
+                color: '#334155',
+                padding: '3px 10px',
+                borderRadius: '999px',
+              }}
+            >
+              Active Seeker
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', position: 'relative' }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              style={{ background: '#FFFFFF', fontWeight: 700, fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              onClick={() => onNavigateTab('fee-installments')}
+            >
+              <CrmIcon name="rupee" size={13} color="#334155" /> Record Fees
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              style={{ background: '#FFFFFF', fontWeight: 700, fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              onClick={() => onNavigateTab('school-visits')}
+            >
+              <CrmIcon name="calendar" size={13} color="#334155" /> Manage Visits
+            </button>
+            {cleanPhone && (
+              <a
+                href={`tel:+91${cleanPhone}`}
+                className="btn btn-sm btn-outline"
+                style={{ background: '#FFFFFF', fontWeight: 700, fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '5px', textDecoration: 'none', color: '#0F172A' }}
+              >
+                <CrmIcon name="phone" size={13} color="#334155" /> Call Parent
+              </a>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              style={{ background: quickNoteOpen ? '#EFF6FF' : '#FFFFFF', fontWeight: 700, fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+              onClick={() => setQuickNoteOpen((p) => !p)}
+            >
+              <CrmIcon name="edit" size={13} color="#334155" /> Add Note
+            </button>
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                style={{ background: '#FFFFFF', fontWeight: 700, fontSize: '12px' }}
+                onClick={() => setMoreMenuOpen((p) => !p)}
+              >
+                More Actions ▾
+              </button>
+              {moreMenuOpen && (
+                <div
                   style={{
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    background: '#DCFCE7',
-                    color: '#166534',
-                    padding: '3px 9px',
-                    borderRadius: '999px',
+                    position: 'absolute',
+                    right: 0,
+                    top: 'calc(100% + 6px)',
+                    background: '#FFFFFF',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '10px',
+                    boxShadow: '0 10px 28px rgba(15,23,42,0.14)',
+                    padding: '6px',
+                    minWidth: '170px',
+                    zIndex: 50,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '2px',
                   }}
                 >
-                  Active Seeker
-                </span>
-              </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline"
-                  style={{ background: '#EFF6FF', borderColor: '#BFDBFE', color: '#1D4ED8', fontWeight: 700 }}
-                  onClick={() => onNavigateTab('school-visits')}
-                >
-                  Manage Visits
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline"
-                  style={{ fontWeight: 700 }}
-                  onClick={() => onNavigateTab('fee-installments')}
-                >
-                  Record Fees
-                </button>
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-                gap: '6px 20px',
-                fontSize: '12.5px',
-                color: '#334155',
-              }}
-            >
-              <div><span style={{ color: '#64748B' }}>Father Name:</span> <strong>{selectedRecord.parentName}</strong></div>
-              <div><span style={{ color: '#64748B' }}>Mobile:</span> <strong>{selectedRecord.parentPhone || '-'}</strong></div>
-              <div><span style={{ color: '#64748B' }}>Email:</span> <strong>{selectedRecord.email || '-'}</strong></div>
-              <div><span style={{ color: '#64748B' }}>Class / Board:</span> <strong>{selectedRecord.classGrade} • {selectedRecord.board}</strong></div>
-              <div><span style={{ color: '#64748B' }}>Annual Budget:</span> <strong>{selectedRecord.budget || '-'}</strong></div>
-              <div><span style={{ color: '#64748B' }}>State:</span> <strong>{selectedRecord.state || '-'}</strong></div>
-              <div title={cityInfo.full}><span style={{ color: '#64748B' }}>City Name:</span> <strong>{cityInfo.text}</strong></div>
-              <div><span style={{ color: '#64748B' }}>Registered On:</span> <strong>{formatIstDateTime(selectedRecord.registeredOn)}</strong></div>
-              <div>
-                <span style={{ color: '#64748B' }}>Total Activity:</span>{' '}
-                <strong style={{ color: '#1D4ED8' }}>
-                  {selectedRecord.conCalls.length} Con Calls • {allVisits.length} Visits
-                </strong>
-              </div>
+                  {cleanPhone && (
+                    <a
+                      href={`https://wa.me/91${cleanPhone}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={() => setMoreMenuOpen(false)}
+                      style={{ padding: '7px 10px', fontSize: '12.5px', fontWeight: 600, color: '#15803D', textDecoration: 'none', borderRadius: '6px' }}
+                    >
+                      WhatsApp Parent
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      onNavigateTab('leads');
+                    }}
+                    style={{ textAlign: 'left', padding: '7px 10px', fontSize: '12.5px', fontWeight: 600, color: '#0F172A', background: 'transparent', border: 'none', cursor: 'pointer', borderRadius: '6px' }}
+                  >
+                    Open Leads View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      onRefresh();
+                    }}
+                    style={{ textAlign: 'left', padding: '7px 10px', fontSize: '12.5px', fontWeight: 600, color: '#1D4ED8', background: 'transparent', border: 'none', cursor: 'pointer', borderRadius: '6px' }}
+                  >
+                    Refresh Record
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Section 0: Manager First Contact & Schools Sent History (with Exact Date & Time) */}
-        {(() => {
-          const callLogs = Array.isArray(leadDetail?.callLogs) ? leadDetail.callLogs : [];
-          const sortedCalls = [...callLogs].sort(
-            (a: any, b: any) => new Date(a.calledAt || a.createdAt || 0).getTime() - new Date(b.calledAt || b.createdAt || 0).getTime(),
-          );
-          const firstCall = sortedCalls[0] || null;
-          const shortlists = Array.isArray(leadDetail?.shortlists) ? leadDetail.shortlists : [];
-          const remarks = Array.isArray(leadDetail?.remarks) ? leadDetail.remarks : [];
-          const schoolDispatchRemarks = remarks.filter((r: any) =>
-            /sent.*school|whatsapp.*school|school.*sent|dispatched/i.test(String(r.content || '')),
-          );
-          return (
-            <div className="card" style={{ padding: '18px 22px', borderRadius: '14px', border: '1px solid #E2E8F0' }}>
-              <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <CrmIcon name="clock" size={16} color="#1D4ED8" />
-                Manager First Contact &amp; Schools Dispatched History
+        {/* Inline Quick Add Note Box */}
+        {quickNoteOpen && (
+          <form
+            onSubmit={handleSaveQuickNote}
+            className="card"
+            style={{ padding: '12px 16px', borderRadius: '12px', border: '1px solid #BFDBFE', background: '#F8FAFC', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}
+          >
+            <input
+              type="text"
+              className="form-control"
+              placeholder="Write a quick note for this student record..."
+              value={quickNoteText}
+              onChange={(e) => setQuickNoteText(e.target.value)}
+              style={{ flex: 1, minWidth: '220px', fontSize: '13px' }}
+            />
+            <button type="submit" className="btn btn-sm btn-primary" disabled={savingNote || !quickNoteText.trim()}>
+              {savingNote ? 'Saving...' : 'Save Note'}
+            </button>
+            <button type="button" className="btn btn-sm btn-outline" onClick={() => setQuickNoteOpen(false)}>
+              Cancel
+            </button>
+          </form>
+        )}
+
+        {/* Row 3: 6-Step Horizontal Admission Progress Stepper */}
+        <div
+          className="card"
+          style={{
+            padding: '16px 20px',
+            borderRadius: '12px',
+            border: '1px solid #E2E8F0',
+            background: '#FFFFFF',
+            overflowX: 'auto',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', minWidth: '720px', gap: '6px' }}>
+            {stepperSteps.map((st, idx) => {
+              const isDone = st.state === 'done';
+              const isActive = st.state === 'active';
+              const circleBg = isDone ? '#16A34A' : isActive ? '#2563EB' : '#F1F5F9';
+              const circleColor = isDone || isActive ? '#FFFFFF' : '#94A3B8';
+              const statusColor = isDone ? '#15803D' : isActive ? '#1D4ED8' : '#64748B';
+              return (
+                <React.Fragment key={st.title}>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', flex: '1 1 0' }}>
+                    <div
+                      style={{
+                        width: '24px',
+                        height: '24px',
+                        borderRadius: '999px',
+                        background: circleBg,
+                        color: circleColor,
+                        border: isDone || isActive ? 'none' : '1.5px solid #CBD5E1',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '12px',
+                        fontWeight: 800,
+                        flexShrink: 0,
+                        marginTop: '1px',
+                      }}
+                    >
+                      {isDone || isActive ? '✓' : idx === 5 ? '₹' : idx + 1}
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '12px', fontWeight: 700, color: '#0F172A', lineHeight: 1.25 }}>
+                        {st.title}
+                      </div>
+                      {st.date && (
+                        <div style={{ fontSize: '10.5px', color: '#64748B', marginTop: '2px', whiteSpace: 'nowrap' }}>
+                          {st.date}
+                        </div>
+                      )}
+                      <div style={{ fontSize: '10.5px', fontWeight: 700, color: statusColor, marginTop: '1px' }}>
+                        {st.statusLabel}
+                      </div>
+                    </div>
+                  </div>
+                  {idx < stepperSteps.length - 1 && (
+                    <div
+                      style={{
+                        height: '2px',
+                        width: '28px',
+                        background: isDone ? '#16A34A' : '#E2E8F0',
+                        marginTop: '12px',
+                        flexShrink: 0,
+                      }}
+                    />
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Row 4: 2-Column Main Workspace Grid */}
+        <div className="sr-exec-grid">
+          {/* LEFT MAIN COLUMN */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {/* Card 1: Student & Parent Profile Summary */}
+            <div className="card" style={{ padding: '18px 20px', borderRadius: '12px', border: '1px solid #E2E8F0', background: '#FFFFFF' }}>
+              <h3 style={{ margin: '0 0 14px 0', fontSize: '14.5px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <CrmIcon name="users" size={15} color="#1D4ED8" />
+                Student &amp; Parent Profile Summary
               </h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '8px 10px', background: '#F8FAFC', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
-                  <span>
-                    <strong style={{ color: '#0F172A' }}>First Manager Contact:</strong>{' '}
-                    {firstCall ? `${firstCall.outcome ? String(firstCall.outcome).replace(/_/g, ' ') : 'Called'} (${firstCall.notes || 'Call logged'})` : 'Not called yet'}
-                  </span>
-                  <strong style={{ color: '#1D4ED8' }}>
-                    {firstCall ? formatIstDateTime(firstCall.calledAt || firstCall.createdAt) : '-'}
-                  </strong>
-                </div>
-
-                {shortlists.length > 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>
-                      Schools Shortlisted / Sent ({shortlists.length}):
-                    </div>
-                    {shortlists.map((sl: any, idx: number) => (
-                      <div
-                        key={sl.id || idx}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          flexWrap: 'wrap',
-                          gap: '8px',
-                          padding: '7px 10px',
-                          background: '#F0FDF4',
-                          borderRadius: '8px',
-                          border: '1px solid #BBF7D0',
-                          fontSize: '12.5px',
-                        }}
-                      >
-                        <strong style={{ color: '#166534' }}>
-                          {idx + 1}. {sl.school?.name || sl.schoolName || 'Partner School'}
-                        </strong>
-                        <span style={{ color: '#15803D', fontWeight: 600 }}>
-                          Sent On: {formatIstDateTime(sl.createdAt || sl.updatedAt)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : schoolDispatchRemarks.length > 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    {schoolDispatchRemarks.slice(0, 6).map((rk: any, idx: number) => (
-                      <div
-                        key={rk.id || idx}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          flexWrap: 'wrap',
-                          gap: '8px',
-                          padding: '7px 10px',
-                          background: '#F0FDF4',
-                          borderRadius: '8px',
-                          border: '1px solid #BBF7D0',
-                          fontSize: '12.5px',
-                        }}
-                      >
-                        <span style={{ color: '#166534' }}>{rk.content}</span>
-                        <span style={{ color: '#15803D', fontWeight: 600 }}>{formatIstDateTime(rk.createdAt)}</span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div style={{ fontSize: '12.5px', color: '#64748B' }}>
-                    No schools sent on WhatsApp recorded yet.
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })()}
-
-        {/* Section 1: Conference Call History (Horizontal Rows — Exact Image 3) */}
-        <div className="card" style={{ padding: '18px 22px', borderRadius: '14px', border: '1px solid #E2E8F0' }}>
-          <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <CrmIcon name="phone" size={16} color="#1D4ED8" />
-            Conference Call History{' '}
-            <span style={{ color: '#2563EB', fontWeight: 700 }}>(Total Calls: {selectedRecord.conCalls.length})</span>
-          </h3>
-          {selectedRecord.conCalls.length === 0 ? (
-            <div style={{ fontSize: '13px', color: '#64748B', padding: '6px 0' }}>
-              No conference calls recorded yet.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {selectedRecord.conCalls.map((cc: any, idx: number) => {
-                const outcomeText = String(cc.outcome || '').toUpperCase();
-                const isNotLiked = outcomeText.includes('NOT') || outcomeText.includes('REJECT') || outcomeText.includes('SWITCH');
-                const isLiked = outcomeText.includes('INTERESTED') || outcomeText.includes('LIKED') || outcomeText.includes('VISIT') || outcomeText.includes('ADMISSION');
-                return (
-                  <div
-                    key={cc.id}
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'minmax(220px, 1.4fr) minmax(170px, 1fr) minmax(240px, 1.5fr)',
-                      gap: '12px',
-                      alignItems: 'center',
-                      padding: '12px 4px',
-                      borderTop: idx > 0 ? '1px solid #F1F5F9' : 'none',
-                      fontSize: '13px',
-                    }}
-                  >
-                    <div style={{ fontWeight: 700, color: '#0F172A' }}>
-                      Call {idx + 1} — {cc.schoolName}
-                    </div>
-                    <div style={{ color: '#334155', fontWeight: 600 }}>
-                      {formatIstDateTime(cc.scheduledAt)}
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span
-                        style={{
-                          fontSize: '11.5px',
-                          fontWeight: 700,
-                          padding: '3px 10px',
-                          borderRadius: '6px',
-                          background: isNotLiked ? '#FEE2E2' : isLiked ? '#DCFCE7' : '#FEF3C7',
-                          color: isNotLiked ? '#991B1B' : isLiked ? '#166534' : '#92400E',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {isNotLiked ? 'Not Liked' : isLiked ? 'Liked' : cc.status || 'Scheduled'}
-                      </span>
-                      <span style={{ fontSize: '12px', color: '#475569' }}>
-                        {[
-                          cc.parentFeedback ? `Parent: ${cc.parentFeedback}` : '',
-                          cc.schoolFeedback ? `School: ${cc.schoolFeedback}` : '',
-                          cc.alternativeSchoolName ? `Next School: ${cc.alternativeSchoolName}` : '',
-                          cc.isRescheduled && cc.rescheduleReason ? `Reschedule Reason: ${cc.rescheduleReason}` : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' — ') || (cc.outcome ? String(cc.outcome).replace(/_/g, ' ') : 'Awaiting feedback')}
-                      </span>
-                      {Array.isArray(cc.rescheduleHistory) && cc.rescheduleHistory.length > 0 && (
-                        <div style={{ width: '100%', marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                          {cc.rescheduleHistory.map((rh: any, rIdx: number) => (
-                            <div
-                              key={rIdx}
-                              style={{
-                                fontSize: '11.5px',
-                                background: '#FFFBEB',
-                                border: '1px solid #FDE68A',
-                                color: '#92400E',
-                                borderRadius: '6px',
-                                padding: '4px 8px',
-                              }}
-                            >
-                              <strong>Rescheduled #{rIdx + 1}:</strong>{' '}
-                              {rh.previousScheduledAt ? `${formatIstDateTime(rh.previousScheduledAt)} -> ` : ''}
-                              <strong>{formatIstDateTime(rh.newScheduledAt)}</strong>
-                              {rh.reason ? ` | Reason: ${rh.reason}` : ''}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Section 2: School Visiting History (Online & Offline) — Horizontal Rows */}
-        <div className="card" style={{ padding: '18px 22px', borderRadius: '14px', border: '1px solid #E2E8F0' }}>
-          <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <CrmIcon name="building" size={16} color="#1D4ED8" />
-            School Visiting History (Online &amp; Offline)
-          </h3>
-          {allVisits.length === 0 ? (
-            <div style={{ fontSize: '13px', color: '#64748B', padding: '6px 0' }}>
-              No online or offline school visits recorded yet.
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {allVisits.map((v: any, idx: number) => {
-                const ratingUp = String(v.parentRating || v.finalDecision || '').toUpperCase();
-                const isNotLiked = ratingUp.includes('NOT') || ratingUp.includes('TRY_ANOTHER');
-                const isApproved =
-                  ratingUp.includes('LIKED') ||
-                  ratingUp.includes('ADMISSION') ||
-                  String(v.status || '').toUpperCase() === 'COMPLETED';
-                return (
-                  <div
-                    key={v.id}
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'minmax(220px, 1.4fr) minmax(170px, 1fr) minmax(240px, 1.5fr)',
-                      gap: '12px',
-                      alignItems: 'center',
-                      padding: '12px 4px',
-                      borderTop: idx > 0 ? '1px solid #F1F5F9' : 'none',
-                      fontSize: '13px',
-                    }}
-                  >
-                    <div style={{ fontWeight: 700, color: '#0F172A' }}>
-                      {v.modeLabel} — {v.schoolName}
-                    </div>
-                    <div style={{ color: '#334155', fontWeight: 600 }}>
-                      {formatIstDateTime(v.scheduledAt)}
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span
-                        style={{
-                          fontSize: '11.5px',
-                          fontWeight: 700,
-                          padding: '3px 10px',
-                          borderRadius: '6px',
-                          background: isNotLiked ? '#FEF3C7' : isApproved ? '#DCFCE7' : '#EFF6FF',
-                          color: isNotLiked ? '#92400E' : isApproved ? '#166534' : '#1D4ED8',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {isNotLiked
-                          ? 'Not Liked'
-                          : v.finalDecision === 'ADMISSION_CONFIRMED'
-                          ? 'Completed & Approved'
-                          : v.parentRating
-                          ? String(v.parentRating).replace(/_/g, ' ')
-                          : String(v.status || 'Scheduled').replace(/_/g, ' ')}
-                      </span>
-                      {(v.parentNote || v.alternativeSchoolName || v.rescheduleReason) && (
-                        <span style={{ fontSize: '12px', color: '#475569' }}>
-                          {[
-                            v.parentNote,
-                            v.alternativeSchoolName ? `Tried: ${v.alternativeSchoolName}` : '',
-                            v.isRescheduled && v.rescheduleReason && v.rescheduleReason !== v.parentNote
-                              ? `Reschedule Reason: ${v.rescheduleReason}`
-                              : '',
-                          ]
-                            .filter(Boolean)
-                            .join(' — ')}
-                        </span>
-                      )}
-                      {Array.isArray(v.rescheduleHistory) && v.rescheduleHistory.length > 0 && (
-                        <div style={{ width: '100%', marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                          {v.rescheduleHistory.map((rh: any, rIdx: number) => (
-                            <div
-                              key={rIdx}
-                              style={{
-                                fontSize: '11.5px',
-                                background: '#FFFBEB',
-                                border: '1px solid #FDE68A',
-                                color: '#92400E',
-                                borderRadius: '6px',
-                                padding: '4px 8px',
-                              }}
-                            >
-                              <strong>Rescheduled #{rIdx + 1}:</strong>{' '}
-                              {rh.previousScheduledAt ? `${formatIstDateTime(rh.previousScheduledAt)} -> ` : ''}
-                              <strong>{formatIstDateTime(rh.newScheduledAt)}</strong>
-                              {rh.reason ? ` | Reason: ${rh.reason}` : ''}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Section 3: Admission Status */}
-        <div className="card" style={{ padding: '18px 22px', borderRadius: '14px', border: '1px solid #E2E8F0' }}>
-          <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <CrmIcon name="graduation-cap" size={16} color="#1D4ED8" />
-            Admission Status
-          </h3>
-          {!latestAdm ? (
-            <div style={{ fontSize: '13px', color: '#64748B' }}>Admission not confirmed yet.</div>
-          ) : (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'minmax(220px, 1.4fr) minmax(180px, 1fr) minmax(180px, 1fr)',
-                gap: '12px',
-                alignItems: 'center',
-                fontSize: '13px',
-              }}
-            >
-              <div>
-                <span style={{ color: '#64748B' }}>Selected School: </span>
-                <strong style={{ color: '#0F172A' }}>{latestAdm.schoolName}</strong>
-              </div>
-              <div>
-                <span style={{ color: '#64748B' }}>Admission Form Date: </span>
-                <strong style={{ color: '#0F172A' }}>{formatIstDateOnly(latestAdm.admissionDate)}</strong>
-              </div>
-              <div>
-                <span
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px' }}>
+                <div
                   style={{
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: '999px',
+                    background: '#E2E8F0',
+                    color: '#0F172A',
+                    fontWeight: 800,
+                    fontSize: '15px',
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '5px',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    background: '#DCFCE7',
-                    color: '#166534',
-                    padding: '4px 12px',
-                    borderRadius: '999px',
+                    justifyContent: 'center',
+                    flexShrink: 0,
                   }}
                 >
-                  <CrmIcon name="check-circle" size={13} color="#166534" />
-                  {latestAdm.status || 'Admission Confirmed'}
-                </span>
+                  {initials}
+                </div>
+                <div>
+                  <div style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>{selectedRecord.studentName}</div>
+                  <div style={{ fontSize: '12px', color: '#64748B' }}>Lead ID: {selectedRecord.leadNumber}</div>
+                </div>
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                  gap: '12px 16px',
+                  fontSize: '12.5px',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Father Name</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>{selectedRecord.parentName}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Phone</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>{selectedRecord.parentPhone || '-'}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Email</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px', wordBreak: 'break-all' }}>{selectedRecord.email || '-'}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Target Class &amp; Board</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
+                    {selectedRecord.classGrade} • {selectedRecord.board}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Annual Budget</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>{selectedRecord.budget || '-'}</div>
+                </div>
+                <div title={cityInfo.full}>
+                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>State / Region</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
+                    {selectedRecord.state && selectedRecord.state !== '-' ? `${selectedRecord.state} ` : ''}
+                    <span style={{ fontWeight: 500, color: '#475569' }}>({cityInfo.text})</span>
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Registration Date</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>{formatIstDateTime(selectedRecord.registeredOn)}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Total Activity</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
+                    {selectedRecord.conCalls.length} Conf. Call • {allVisits.length} Visits • {selectedRecord.admissions.length} Admission
+                  </div>
+                </div>
               </div>
             </div>
-          )}
-        </div>
 
-        {/* Section 4: Fee Payment Record (Total Fee, Paid, Remaining Balance & One-Time Full Paid vs Installments) */}
-        {(() => {
-          const effTotalFee = liveFeeData?.totalFee || Number(latestAdm?.totalFee || 0);
-          const effTotalPaid = liveFeeData ? liveFeeData.totalPaid : totalPaid;
-          const effBalance = liveFeeData ? liveFeeData.balanceDue : Math.max(0, effTotalFee - effTotalPaid);
-          const instRows = liveFeeData?.installments || [];
-          const paidInstCount = instRows.filter(
-            (x: any) => String(x.status || '').toUpperCase() === 'PAID' || Number(x.paidAmount || 0) > 0 || Boolean(x.paidAt),
-          ).length;
-          const isFullPaidOneTime =
-            effTotalFee > 0 && effBalance === 0 && (instRows.length <= 1 || paidInstCount === 1);
-          const isFullPaidAll = effTotalFee > 0 && effBalance === 0;
-          const hasAnyFeeInfo = effTotalFee > 0 || effTotalPaid > 0 || instRows.length > 0 || selectedRecord.feePayments.length > 0;
+            {/* Card 2: Admission Status & Selected School */}
+            <div className="card" style={{ padding: '18px 20px', borderRadius: '12px', border: '1px solid #E2E8F0', background: '#FFFFFF' }}>
+              <h3 style={{ margin: '0 0 12px 0', fontSize: '14.5px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <CrmIcon name="graduation-cap" size={15} color="#1D4ED8" />
+                Admission Status &amp; Selected School
+              </h3>
+              {!hasAdmitted ? (
+                <div style={{ fontSize: '13px', color: '#64748B' }}>Admission not confirmed yet.</div>
+              ) : (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
+                    gap: '12px',
+                    alignItems: 'center',
+                    fontSize: '12.5px',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '11px', color: '#64748B' }}>Selected School</div>
+                    <div style={{ fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>{selectedSchoolName}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '11px', color: '#64748B' }}>Status</div>
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        marginTop: '3px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        background: '#DCFCE7',
+                        color: '#166534',
+                        padding: '3px 10px',
+                        borderRadius: '999px',
+                      }}
+                    >
+                      {latestAdm?.status || 'Admission Confirmed'}
+                    </span>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '11px', color: '#64748B' }}>Admission Form Date</div>
+                    <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
+                      {formatIstDateOnly(latestAdm?.admissionDate || selectedRecord.registeredOn)}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '11px', color: '#64748B' }}>Details</div>
+                    <div style={{ fontSize: '12px', color: '#334155', marginTop: '2px' }}>
+                      {allVisits[0]?.parentNote || 'Parent liked the school; seat confirmed.'}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
 
-          return (
-            <div className="card" style={{ padding: '18px 22px', borderRadius: '14px', border: '1px solid #E2E8F0' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
-                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <CrmIcon name="rupee" size={16} color="#1D4ED8" />
-                  Fee Payment Record
+            {/* Card 3: School Visiting History (Online & Offline) */}
+            <div className="card" style={{ padding: '18px 20px', borderRadius: '12px', border: '1px solid #E2E8F0', background: '#FFFFFF' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <h3 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                  <CrmIcon name="building" size={15} color="#1D4ED8" />
+                  School Visiting History (Online &amp; Offline)
                 </h3>
-                {hasAnyFeeInfo && (
-                  <span
+                <span style={{ fontSize: '12px', color: '#64748B', fontWeight: 600 }}>
+                  {allVisits.length} Visit{allVisits.length === 1 ? '' : 's'} Recorded
+                </span>
+              </div>
+              {allVisits.length === 0 ? (
+                <div style={{ fontSize: '13px', color: '#64748B' }}>No online or offline school visits recorded yet.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  {allVisits.map((v: any, idx: number) => {
+                    const ratingUp = String(v.parentRating || v.finalDecision || '').toUpperCase();
+                    const isNotLiked = ratingUp.includes('NOT') || ratingUp.includes('TRY_ANOTHER');
+                    const isApproved =
+                      ratingUp.includes('LIKED') ||
+                      ratingUp.includes('ADMISSION') ||
+                      String(v.status || '').toUpperCase() === 'COMPLETED';
+                    return (
+                      <div
+                        key={v.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: '10px',
+                          padding: '10px 2px',
+                          borderTop: idx > 0 ? '1px solid #F1F5F9' : 'none',
+                          fontSize: '12.5px',
+                        }}
+                      >
+                        <div style={{ flex: '1 1 220px' }}>
+                          <div style={{ fontWeight: 700, color: '#0F172A' }}>
+                            {v.modeLabel} — {v.schoolName}
+                          </div>
+                          {(v.parentNote || v.alternativeSchoolName || v.rescheduleReason) && (
+                            <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
+                              {[
+                                v.parentNote,
+                                v.alternativeSchoolName ? `Tried: ${v.alternativeSchoolName}` : '',
+                                v.isRescheduled && v.rescheduleReason && v.rescheduleReason !== v.parentNote
+                                  ? `Reschedule Reason: ${v.rescheduleReason}`
+                                  : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' — ')}
+                            </div>
+                          )}
+                          {Array.isArray(v.rescheduleHistory) && v.rescheduleHistory.length > 0 && (
+                            <div style={{ marginTop: '5px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                              {v.rescheduleHistory.map((rh: any, rIdx: number) => (
+                                <div
+                                  key={rIdx}
+                                  style={{
+                                    fontSize: '11px',
+                                    background: '#FFFBEB',
+                                    border: '1px solid #FDE68A',
+                                    color: '#92400E',
+                                    borderRadius: '5px',
+                                    padding: '3px 7px',
+                                  }}
+                                >
+                                  <strong>Rescheduled #{rIdx + 1}:</strong>{' '}
+                                  {rh.previousScheduledAt ? `${formatIstDateTime(rh.previousScheduledAt)} -> ` : ''}
+                                  <strong>{formatIstDateTime(rh.newScheduledAt)}</strong>
+                                  {rh.reason ? ` | Reason: ${rh.reason}` : ''}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <div style={{ color: '#334155', fontWeight: 600, fontSize: '12px', whiteSpace: 'nowrap' }}>
+                          {formatIstDateTime(v.scheduledAt)}
+                        </div>
+                        <div>
+                          <span
+                            style={{
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              padding: '3px 10px',
+                              borderRadius: '999px',
+                              background: isNotLiked ? '#FEF3C7' : isApproved ? '#DCFCE7' : '#EFF6FF',
+                              color: isNotLiked ? '#92400E' : isApproved ? '#166534' : '#1D4ED8',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {isNotLiked
+                              ? 'Not Liked'
+                              : v.finalDecision === 'ADMISSION_CONFIRMED'
+                                ? 'Completed & Approved'
+                                : v.parentRating
+                                  ? String(v.parentRating).replace(/_/g, ' ')
+                                  : String(v.status || 'Scheduled').replace(/_/g, ' ')}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Card 4: Conference Call History */}
+            <div className="card" style={{ padding: '18px 20px', borderRadius: '12px', border: '1px solid #E2E8F0', background: '#FFFFFF' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <h3 style={{ margin: 0, fontSize: '14.5px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                  <CrmIcon name="phone" size={15} color="#1D4ED8" />
+                  Conference Call History
+                </h3>
+                <span style={{ fontSize: '12px', color: '#64748B', fontWeight: 600 }}>
+                  Total Calls: {selectedRecord.conCalls.length}
+                </span>
+              </div>
+              {selectedRecord.conCalls.length === 0 ? (
+                <div style={{ fontSize: '13px', color: '#64748B' }}>No conference calls recorded yet.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  {selectedRecord.conCalls.map((cc: any, idx: number) => {
+                    const outcomeText = String(cc.outcome || '').toUpperCase();
+                    const isNotLiked = outcomeText.includes('NOT') || outcomeText.includes('REJECT') || outcomeText.includes('SWITCH');
+                    const isLiked = outcomeText.includes('INTERESTED') || outcomeText.includes('LIKED') || outcomeText.includes('VISIT') || outcomeText.includes('ADMISSION');
+                    return (
+                      <div
+                        key={cc.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: '10px',
+                          padding: '10px 2px',
+                          borderTop: idx > 0 ? '1px solid #F1F5F9' : 'none',
+                          fontSize: '12.5px',
+                        }}
+                      >
+                        <div style={{ flex: '1 1 220px' }}>
+                          <div style={{ fontWeight: 700, color: '#0F172A' }}>
+                            Call {idx + 1} — {cc.schoolName}
+                          </div>
+                          <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
+                            {[
+                              cc.parentFeedback ? `Parent: ${cc.parentFeedback}` : '',
+                              cc.schoolFeedback ? `School: ${cc.schoolFeedback}` : '',
+                              cc.alternativeSchoolName ? `Next School: ${cc.alternativeSchoolName}` : '',
+                              cc.isRescheduled && cc.rescheduleReason ? `Reschedule Reason: ${cc.rescheduleReason}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' — ') || (cc.outcome ? String(cc.outcome).replace(/_/g, ' ') : 'Awaiting feedback')}
+                          </div>
+                          {Array.isArray(cc.rescheduleHistory) && cc.rescheduleHistory.length > 0 && (
+                            <div style={{ marginTop: '5px', display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                              {cc.rescheduleHistory.map((rh: any, rIdx: number) => (
+                                <div
+                                  key={rIdx}
+                                  style={{
+                                    fontSize: '11px',
+                                    background: '#FFFBEB',
+                                    border: '1px solid #FDE68A',
+                                    color: '#92400E',
+                                    borderRadius: '5px',
+                                    padding: '3px 7px',
+                                  }}
+                                >
+                                  <strong>Rescheduled #{rIdx + 1}:</strong>{' '}
+                                  {rh.previousScheduledAt ? `${formatIstDateTime(rh.previousScheduledAt)} -> ` : ''}
+                                  <strong>{formatIstDateTime(rh.newScheduledAt)}</strong>
+                                  {rh.reason ? ` | Reason: ${rh.reason}` : ''}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <div style={{ color: '#334155', fontWeight: 600, fontSize: '12px', whiteSpace: 'nowrap' }}>
+                          {formatIstDateTime(cc.scheduledAt)}
+                        </div>
+                        <div>
+                          <span
+                            style={{
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              padding: '3px 10px',
+                              borderRadius: '999px',
+                              background: isNotLiked ? '#FEE2E2' : isLiked ? '#DCFCE7' : '#FEF3C7',
+                              color: isNotLiked ? '#991B1B' : isLiked ? '#166534' : '#92400E',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {isNotLiked ? 'Not Liked' : isLiked ? 'Liked' : cc.status || 'Scheduled'}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Card 5: Schools Shared on WhatsApp */}
+            {shortlists.length > 0 && (
+              <div className="card" style={{ padding: '16px 20px', borderRadius: '12px', border: '1px solid #E2E8F0', background: '#FFFFFF' }}>
+                <h3 style={{ margin: '0 0 10px 0', fontSize: '14px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                  <CrmIcon name="message-square" size={15} color="#16A34A" />
+                  Schools Shared on WhatsApp ({shortlists.length})
+                </h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {shortlists.map((sl: any, idx: number) => (
+                    <div
+                      key={sl.id || idx}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '8px',
+                        padding: '7px 10px',
+                        background: '#F0FDF4',
+                        borderRadius: '8px',
+                        border: '1px solid #BBF7D0',
+                        fontSize: '12px',
+                      }}
+                    >
+                      <strong style={{ color: '#166534' }}>
+                        {idx + 1}. {sl.school?.name || sl.schoolName || 'Partner School'}
+                      </strong>
+                      <span style={{ color: '#15803D', fontWeight: 600 }}>
+                        Sent On: {formatIstDateTime(sl.createdAt || sl.updatedAt)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* RIGHT SIDEBAR COLUMN */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {/* Right Card 1: Fee Payment & Financial Summary */}
+            <div className="card" style={{ padding: '18px 20px', borderRadius: '12px', border: '1px solid #E2E8F0', background: '#FFFFFF' }}>
+              <h3 style={{ margin: '0 0 12px 0', fontSize: '14.5px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <CrmIcon name="rupee" size={15} color="#1D4ED8" />
+                Fee Payment &amp; Financial Summary
+              </h3>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '12px' }}>
+                <div>
+                  <div
                     style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      fontSize: '11.5px',
+                      fontSize: '16px',
                       fontWeight: 800,
-                      padding: '4px 12px',
-                      borderRadius: '999px',
-                      background: isFullPaidAll ? '#DCFCE7' : effTotalPaid > 0 ? '#FEF3C7' : '#F1F5F9',
-                      color: isFullPaidAll ? '#166534' : effTotalPaid > 0 ? '#92400E' : '#475569',
-                      border: isFullPaidAll ? '1px solid #86EFAC' : effTotalPaid > 0 ? '1px solid #FDE68A' : '1px solid #CBD5E1',
+                      color: isFullPaidAll ? '#15803D' : effTotalPaid > 0 ? '#B45309' : '#0F172A',
                     }}
                   >
                     {isFullPaidOneTime
-                      ? 'Full Fee Paid in One Time (Balance ₹0)'
+                      ? 'Full Paid (One Time)'
                       : isFullPaidAll
-                        ? 'Full Fee Paid (All Installments Completed)'
+                        ? 'Full Fee Paid'
                         : effTotalPaid > 0
-                          ? `Partial / Installment Paid (Remaining: ₹${Math.round(effBalance).toLocaleString('en-IN')})`
+                          ? 'Partial Paid'
                           : 'Payment Pending'}
-                  </span>
-                )}
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
+                    {isFullPaidAll
+                      ? 'Balance ₹0 — All fees cleared'
+                      : effTotalPaid > 0
+                        ? `Remaining ₹${Math.round(effBalance).toLocaleString('en-IN')}`
+                        : 'Awaiting First Installment'}
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <div style={{ fontSize: '10.5px', color: '#64748B', fontWeight: 600 }}>Annual Budget</div>
+                  <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>
+                    {selectedRecord.budget || '-'}
+                  </div>
+                </div>
               </div>
 
-              {!hasAnyFeeInfo ? (
-                <div style={{ fontSize: '13px', color: '#64748B' }}>No fee payment recorded yet.</div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {/* 3-Box Summary Strip: Total Fee | Paid | Remaining Balance */}
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-                      gap: '10px',
-                    }}
-                  >
-                    <div style={{ padding: '10px 14px', borderRadius: '10px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
-                        Total School Fee
-                      </div>
-                      <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
-                        ₹{Math.round(effTotalFee).toLocaleString('en-IN')}
-                      </div>
-                    </div>
-                    <div style={{ padding: '10px 14px', borderRadius: '10px', background: '#F0FDF4', border: '1px solid #BBF7D0' }}>
-                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#15803D', textTransform: 'uppercase' }}>
-                        Amount Paid
-                      </div>
-                      <div style={{ fontSize: '16px', fontWeight: 800, color: '#15803D', marginTop: '2px' }}>
-                        ₹{Math.round(effTotalPaid).toLocaleString('en-IN')}
-                      </div>
-                    </div>
-                    <div
-                      style={{
-                        padding: '10px 14px',
-                        borderRadius: '10px',
-                        background: effBalance === 0 ? '#F0FDF4' : '#FFFBEB',
-                        border: effBalance === 0 ? '1px solid #BBF7D0' : '1px solid #FDE68A',
-                      }}
-                    >
-                      <div
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          color: effBalance === 0 ? '#15803D' : '#B45309',
-                          textTransform: 'uppercase',
-                        }}
-                      >
-                        Remaining Balance
-                      </div>
-                      <div
-                        style={{
-                          fontSize: '16px',
-                          fontWeight: 800,
-                          color: effBalance === 0 ? '#15803D' : '#B45309',
-                          marginTop: '2px',
-                        }}
-                      >
-                        ₹{Math.round(effBalance).toLocaleString('en-IN')}
-                      </div>
-                    </div>
-                  </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '14px' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  style={{ background: '#FFFFFF', fontWeight: 700, fontSize: '12px', justifyContent: 'center' }}
+                  onClick={() => onNavigateTab('fee-installments')}
+                >
+                  Record Fee Payment
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  style={{ background: '#FFFFFF', fontWeight: 700, fontSize: '12px', justifyContent: 'center' }}
+                  onClick={handleGenerateInvoice}
+                >
+                  Generate Invoice
+                </button>
+              </div>
 
-                  {/* Detailed Installment / Milestone Rows */}
-                  {instRows.length > 0 ? (
-                    <div style={{ display: 'flex', flexDirection: 'column' }}>
-                      {instRows.map((ins: any, idx: number) => {
-                        const targetAmt = Number(ins.amount || 0);
-                        const isPaid = String(ins.status || '').toUpperCase() === 'PAID' || Boolean(ins.paidAt);
-                        const paidAmt = Number(ins.paidAmount || (isPaid ? targetAmt : 0) || 0);
-                        const remAmt = Math.max(0, targetAmt - paidAmt);
-                        return (
-                          <div
-                            key={ins.id || idx}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12.5px', borderTop: '1px solid #F1F5F9', paddingTop: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                  <span style={{ color: '#64748B' }}>Selected School</span>
+                  <strong style={{ color: '#0F172A', textAlign: 'right' }}>{selectedSchoolName}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                  <span style={{ color: '#64748B' }}>Term / Annual Fees</span>
+                  <strong style={{ color: '#0F172A' }}>
+                    {effTotalFee > 0 ? `₹${Math.round(effTotalFee).toLocaleString('en-IN')}/yr` : '-'}
+                  </strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                  <span style={{ color: '#64748B' }}>Paid</span>
+                  <strong style={{ color: '#15803D' }}>₹{Math.round(effTotalPaid).toLocaleString('en-IN')}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                  <span style={{ color: '#64748B' }}>Pending</span>
+                  <strong style={{ color: effBalance === 0 ? '#15803D' : '#B45309' }}>
+                    ₹{Math.round(effBalance).toLocaleString('en-IN')}
+                  </strong>
+                </div>
+              </div>
+
+              {instRows.length > 0 && (
+                <div style={{ marginTop: '12px', borderTop: '1px solid #F1F5F9', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
+                    Installment Breakdown
+                  </div>
+                  {instRows.map((ins: any, idx: number) => {
+                    const targetAmt = Number(ins.amount || 0);
+                    const isPaid = String(ins.status || '').toUpperCase() === 'PAID' || Boolean(ins.paidAt);
+                    const paidAmt = Number(ins.paidAmount || (isPaid ? targetAmt : 0) || 0);
+                    return (
+                      <div
+                        key={ins.id || idx}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '6px 8px',
+                          borderRadius: '7px',
+                          background: isPaid ? '#F0FDF4' : '#FFFBEB',
+                          border: isPaid ? '1px solid #BBF7D0' : '1px solid #FDE68A',
+                          fontSize: '11.5px',
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 700, color: '#0F172A' }}>
+                            {ins.title || ins.label || `Installment ${idx + 1}`}
+                          </div>
+                          <div style={{ fontSize: '10.5px', color: '#64748B' }}>
+                            {isPaid ? `Paid: ${formatIstDateOnly(ins.paidAt || ins.updatedAt)}` : `Due: ${formatIstDateOnly(ins.dueDate)}`}
+                            {ins.paymentMode ? ` • ${ins.paymentMode}` : ''}
+                          </div>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <div style={{ fontWeight: 800, color: isPaid ? '#15803D' : '#B45309' }}>
+                            ₹{Math.round(isPaid ? paidAmt : targetAmt).toLocaleString('en-IN')}
+                          </div>
+                          <div style={{ fontSize: '10px', fontWeight: 700, color: isPaid ? '#166534' : '#92400E' }}>
+                            {isPaid ? 'Paid' : 'Pending'}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Right Card 2: Assigned Manager & Communication Log */}
+            <div className="card" style={{ padding: '18px 20px', borderRadius: '12px', border: '1px solid #E2E8F0', background: '#FFFFFF' }}>
+              <h3 style={{ margin: '0 0 12px 0', fontSize: '14.5px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <CrmIcon name="user-check" size={15} color="#1D4ED8" />
+                Assigned Manager &amp; Communication Log
+              </h3>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '12.5px' }}>
+                <div>
+                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Manager</div>
+                  <div style={{ fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>{assignedManagerName}</div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>First Contact</div>
+                  <div style={{ fontWeight: 700, color: '#0F172A', marginTop: '2px' }}>
+                    {firstCall ? `Completed on ${formatIstDateOnly(firstCall.calledAt || firstCall.createdAt)}` : 'Not contacted yet'}
+                  </div>
+                </div>
+                <div style={{ borderTop: '1px solid #F1F5F9', paddingTop: '10px' }}>
+                  <div style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 700, marginBottom: '8px' }}>
+                    Activity Timeline
+                  </div>
+                  {sortedTimeline.length === 0 ? (
+                    <div style={{ fontSize: '12px', color: '#64748B' }}>No activity recorded yet.</div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', borderLeft: '2px solid #E2E8F0', paddingLeft: '12px', marginLeft: '4px' }}>
+                      {sortedTimeline.map((ev, eIdx) => (
+                        <div key={eIdx} style={{ position: 'relative' }}>
+                          <span
                             style={{
-                              display: 'grid',
-                              gridTemplateColumns: 'minmax(180px, 1.3fr) minmax(170px, 1.1fr) minmax(160px, 1fr) minmax(140px, 0.9fr)',
-                              gap: '10px',
-                              alignItems: 'center',
-                              padding: '10px 4px',
-                              borderTop: idx > 0 ? '1px solid #F1F5F9' : 'none',
-                              fontSize: '12.5px',
+                              position: 'absolute',
+                              left: '-17px',
+                              top: '4px',
+                              width: '8px',
+                              height: '8px',
+                              borderRadius: '999px',
+                              background: eIdx === 0 ? '#2563EB' : '#CBD5E1',
                             }}
-                          >
-                            <div>
-                              <strong style={{ color: '#0F172A' }}>
-                                {ins.title || ins.label || `Installment ${ins.installmentNo || idx + 1}`}
-                              </strong>
-                              {ins.paymentMode && (
-                                <span style={{ color: '#64748B', fontSize: '11.5px', display: 'block' }}>
-                                  Mode: {ins.paymentMode}
-                                  {ins.transactionRef ? ` • Ref: ${ins.transactionRef}` : ''}
-                                </span>
-                              )}
-                            </div>
-                            <div>
-                              <span style={{ color: '#64748B' }}>Amount: </span>
-                              <strong style={{ color: '#0F172A' }}>₹{Math.round(targetAmt).toLocaleString('en-IN')}</strong>
-                              {paidAmt > 0 && remAmt > 0 && (
-                                <span style={{ display: 'block', fontSize: '11.5px', color: '#B45309' }}>
-                                  Paid ₹{Math.round(paidAmt).toLocaleString('en-IN')} • Due ₹{Math.round(remAmt).toLocaleString('en-IN')}
-                                </span>
-                              )}
-                            </div>
-                            <div>
-                              <span style={{ color: '#64748B' }}>{isPaid ? 'Paid Date: ' : 'Due Date: '}</span>
-                              <strong style={{ color: '#0F172A' }}>
-                                {formatIstDateOnly(isPaid ? ins.paidAt || ins.updatedAt : ins.dueDate)}
-                              </strong>
-                            </div>
-                            <div>
-                              <span
-                                style={{
-                                  display: 'inline-block',
-                                  fontSize: '11.5px',
-                                  fontWeight: 700,
-                                  padding: '3px 10px',
-                                  borderRadius: '6px',
-                                  background: isPaid ? '#DCFCE7' : '#FEF3C7',
-                                  color: isPaid ? '#166534' : '#92400E',
-                                }}
-                              >
-                                {isPaid ? 'Paid - Confirmed' : `Pending (₹${Math.round(remAmt).toLocaleString('en-IN')})`}
-                              </span>
-                            </div>
+                          />
+                          <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#334155' }}>
+                            {formatIstDateTime(new Date(ev.ts))}
                           </div>
-                        );
-                      })}
+                          <div style={{ fontSize: '11.5px', color: '#475569' }}>{ev.label}</div>
+                          {ev.sub && (
+                            <div style={{ fontSize: '11px', color: '#64748B' }}>{ev.sub}</div>
+                          )}
+                        </div>
+                      ))}
                     </div>
-                  ) : selectedRecord.feePayments.length > 0 ? (
-                    <div style={{ display: 'flex', flexDirection: 'column' }}>
-                      {selectedRecord.feePayments.map((fp: any, idx: number) => (
-                        <div
-                          key={fp.id}
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'minmax(200px, 1.2fr) minmax(240px, 1.5fr) minmax(160px, 1fr)',
-                            gap: '12px',
-                            alignItems: 'center',
-                            padding: '10px 4px',
-                            borderTop: idx > 0 ? '1px solid #F1F5F9' : 'none',
-                            fontSize: '13px',
-                          }}
-                        >
-                          <div>
-                            <span style={{ color: '#64748B' }}>Fee Paid Date: </span>
-                            <strong style={{ color: '#0F172A' }}>{formatIstDateOnly(fp.paidDate)}</strong>
-                          </div>
-                          <div>
-                            <span style={{ color: '#64748B' }}>Amount: </span>
-                            <strong style={{ color: '#0F172A' }}>
-                              ₹{Number(fp.amount || 0).toLocaleString('en-IN')} ({fp.title})
-                            </strong>
-                          </div>
-                          <div>
-                            <span
-                              style={{
-                                display: 'inline-block',
-                                fontSize: '12px',
-                                fontWeight: 700,
-                                background: '#DCFCE7',
-                                color: '#166534',
-                                padding: '4px 12px',
-                                borderRadius: '999px',
-                              }}
-                            >
-                              Paid - Confirmed
-                            </span>
+                  )}
+                </div>
+                {remarks.length > 0 && (
+                  <div style={{ borderTop: '1px solid #F1F5F9', paddingTop: '10px' }}>
+                    <div style={{ fontSize: '11.5px', color: '#64748B', fontWeight: 700, marginBottom: '6px' }}>
+                      Recent Notes ({remarks.length})
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      {remarks.slice(0, 3).map((rk: any, rIdx: number) => (
+                        <div key={rk.id || rIdx} style={{ fontSize: '11.5px', color: '#334155', background: '#F8FAFC', padding: '6px 8px', borderRadius: '6px', border: '1px solid #E2E8F0' }}>
+                          <div>{rk.content}</div>
+                          <div style={{ fontSize: '10px', color: '#64748B', marginTop: '2px' }}>
+                            {rk.userName || 'Staff'} • {formatIstDateTime(rk.createdAt)}
                           </div>
                         </div>
                       ))}
                     </div>
-                  ) : null}
-                </div>
-              )}
+                  </div>
+                )}
+              </div>
             </div>
-          );
-        })()}
+          </div>
+        </div>
       </div>
     );
   }
