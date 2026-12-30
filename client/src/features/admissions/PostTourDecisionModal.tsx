@@ -48,6 +48,9 @@ export interface PostTourItem {
     parentName?: string;
     parentPhone?: string;
     budgetMax?: number;
+    applyingForGrade?: string;
+    classGrade?: string;
+    admissionClass?: string;
   };
   school?: {
     id: string;
@@ -104,25 +107,45 @@ export function PostTourDecisionModal({
   const [academicYear, setAcademicYear] = useState('2026-27');
   const [fee, setFee] = useState<number>(defaultFee);
   const [schoolFeeHint, setSchoolFeeHint] = useState<string>(initialSchoolFee.display);
+  const [studentStd, setStudentStd] = useState<string>(
+    String(
+      (tour.lead as any)?.applyingForGrade ||
+        (tour.lead as any)?.classGrade ||
+        (tour.lead as any)?.admissionClass ||
+        '',
+    ).trim(),
+  );
   const userEditedFeeRef = useRef(false);
 
-  // Always fetch the live proceeding school's exact fee from School Dossier so Agreed Annual Fee matches the selected school
+  // Always fetch the live proceeding school's exact fee (and student's confirmed class/std) so Agreed Annual Fee matches the confirmed school & std
   useEffect(() => {
     let active = true;
     const targetId = tour.schoolId || tour.school?.id || '';
     const targetName = String(tour.schoolName || tour.school?.name || '').trim().toLowerCase();
-    if (!targetId && !targetName) return;
 
-    const loadSchoolFee = async () => {
+    const loadContext = async () => {
       try {
+        if (!studentStd && tour.leadId) {
+          const lRes = await apiCall(`/leads/${tour.leadId}`, 'GET', null, { skipCache: true }).catch(() => null);
+          const lObj = lRes?.lead || lRes?.data || lRes;
+          const gr = String(lObj?.applyingForGrade || lObj?.classGrade || lObj?.admissionClass || '').trim();
+          if (active && gr) setStudentStd(gr);
+        }
+
+        if (!targetId && !targetName) return;
         let matched: any = null;
         if (targetId) {
           const single = await apiCall(`/schools/${targetId}`, 'GET', null, { skipCache: true }).catch(() => null);
           matched = single?.school || single?.data || (single?.id ? single : null);
         }
         if (!matched && targetName) {
-          const res = await apiCall(`/schools?search=${encodeURIComponent(tour.schoolName || tour.school?.name || '')}`, 'GET', null, { skipCache: true }).catch(() => null);
-          const list = Array.isArray(res) ? res : res?.schools || res?.data || [];
+          const res = await apiCall(
+            `/schools?search=${encodeURIComponent(tour.schoolName || tour.school?.name || '')}`,
+            'GET',
+            null,
+            { skipCache: true },
+          ).catch(() => null);
+          const list = Array.isArray(res) ? res : res?.schools || res?.data?.schools || res?.data || [];
           matched =
             list.find((s: any) => String(s?.name || '').trim().toLowerCase() === targetName) ||
             list.find((s: any) => String(s?.name || '').trim().toLowerCase().includes(targetName)) ||
@@ -136,16 +159,40 @@ export function PostTourDecisionModal({
         }
       } catch {}
     };
-    loadSchoolFee();
+    loadContext();
     return () => {
       active = false;
     };
-  }, [tour.id, tour.schoolId, tour.schoolName]);
+  }, [tour.id, tour.schoolId, tour.schoolName, tour.leadId]);
   const [mode, setMode] = useState<PlanMode | null>('FULL_PAID');
   const [milestones, setMilestones] = useState<MilestoneRow[]>([
-    { id: 'm1', label: 'Full fees', pct: 100, due: todayStr() },
+    { id: 'm1', label: 'Full fees (100%)', pct: 100, due: todayStr() },
   ]);
-  const [payments, setPayments] = useState<LedgerPayment[]>([]);
+  const [payments, setPayments] = useState<LedgerPayment[]>([
+    {
+      id: 'auto-full-pay',
+      msId: 'm1',
+      amount: defaultFee,
+      date: todayStr(),
+      method: 'UPI / GPay / PhonePe',
+      utr: 'FULL-PAID',
+      by: staffName || 'Manager',
+      receipt: `RCPT-${new Date().getFullYear()}-0001`,
+      reversalOf: null,
+      note: 'Full annual school fee paid (Balance ₹0)',
+      reversed: false,
+    },
+  ]);
+
+  // Keep auto full-fee payment synced with the loaded/edited school fee so Balance stays ₹0 in Full Fees Paid mode
+  useEffect(() => {
+    if (mode !== 'FULL_PAID') return;
+    setPayments((prev) => {
+      const hasAuto = prev.some((p) => p.id === 'auto-full-pay' && !p.reversed);
+      if (!hasAuto) return prev;
+      return prev.map((p) => (p.id === 'auto-full-pay' ? { ...p, amount: fee } : p));
+    });
+  }, [fee, mode]);
   const [feedback, setFeedback] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -221,7 +268,8 @@ export function PostTourDecisionModal({
   };
 
   const handleSelectMode = (nextMode: PlanMode) => {
-    if (payments.some((p) => !p.reversed && p.amount > 0)) {
+    const hasManualPayments = payments.some((p) => !p.reversed && p.amount > 0 && p.id !== 'auto-full-pay');
+    if (hasManualPayments) {
       onShowToast('Reverse the existing payments before changing the payment plan.', 'warning');
       return;
     }
@@ -249,6 +297,25 @@ export function PostTourDecisionModal({
     setUidCounter(nextUid);
     setMilestones(nextMs);
     if (nextMs[0]) setPMsId(nextMs[0].id);
+    if (nextMode === 'FULL_PAID' && nextMs[0]) {
+      setPayments([
+        {
+          id: 'auto-full-pay',
+          msId: nextMs[0].id,
+          amount: fee,
+          date: pDate || todayStr(),
+          method: pMethod || 'UPI / GPay / PhonePe',
+          utr: pUtr.trim() || 'FULL-PAID',
+          by: pBy || staffName || 'Manager',
+          receipt: `RCPT-${new Date().getFullYear()}-0001`,
+          reversalOf: null,
+          note: 'Full annual school fee paid (Balance ₹0)',
+          reversed: false,
+        },
+      ]);
+    } else {
+      setPayments([]);
+    }
     setPErr('');
   };
 
@@ -649,6 +716,43 @@ export function PostTourDecisionModal({
                   gap: '12px',
                 }}
               >
+                {/* Confirmed Student, Std & School Fee Summary Bar */}
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px 16px',
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    background: '#F0F9FF',
+                    border: '1px solid #BAE6FD',
+                    fontSize: '12.5px',
+                    color: '#0C4A6E',
+                  }}
+                >
+                  <div>
+                    <strong>Student:</strong> {tour.lead?.studentName || 'Student'}
+                    {studentStd ? (
+                      <>
+                        {' '}
+                        &bull; <strong>Std / Class:</strong>{' '}
+                        {/^class\s/i.test(studentStd) ? studentStd : `Class ${studentStd}`}
+                      </>
+                    ) : null}
+                  </div>
+                  <div>
+                    <strong>School:</strong> {tour.schoolName || tour.school?.name || 'Partner School'}
+                    {schoolFeeHint ? (
+                      <>
+                        {' '}
+                        &bull; <strong>School Fee:</strong> {schoolFeeHint}
+                      </>
+                    ) : null}
+                  </div>
+                </div>
+
                 {/* Annual Fee + Academic Year */}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
                   <div>
