@@ -51,6 +51,13 @@ const formatIstDateTime = (dt: Date | string | null | undefined): string => {
 
 const cleanPhone = (raw?: string | null) => String(raw || '').replace(/\D/g, '').slice(-10);
 
+const extractId = (val: any): string => {
+  if (!val) return '';
+  if (typeof val === 'string') return val;
+  if (typeof val === 'object') return String(val.id || val._id || '');
+  return String(val);
+};
+
 const formatPhoneDisplay = (raw?: string | null) => {
   const digits = cleanPhone(raw);
   if (digits.length !== 10) return raw || '-';
@@ -421,16 +428,18 @@ export const AdmissionPipelineView: React.FC<Props> = ({
     const yesterday = getYesterdayRef();
 
     for (const adm of admissions || []) {
-      const lead = { ...(leadMap.get(adm.leadId) || {}), ...(adm.lead || {}) };
-      const school = { ...(schoolMap.get(adm.schoolId) || {}), ...(adm.school || {}) };
-      if (adm.leadId) seenLeadIds.add(adm.leadId);
-      const totalFee = Number(adm.totalFee || adm.agreedFee || 0);
-      const paidFee = Number(adm.paidAmount || adm.paidFee || 0);
+      const admLeadId = extractId(adm.leadId) || extractId(adm.lead);
+      const admSchoolId = extractId(adm.schoolId) || extractId(adm.school);
+      const lead = { ...(leadMap.get(admLeadId) || {}), ...(adm.lead || {}), ...(typeof adm.leadId === 'object' && adm.leadId ? adm.leadId : {}) };
+      const school = { ...(schoolMap.get(admSchoolId) || {}), ...(adm.school || {}), ...(typeof adm.schoolId === 'object' && adm.schoolId ? adm.schoolId : {}) };
+      if (admLeadId) seenLeadIds.add(admLeadId);
+      const totalFee = Number(adm.totalFee || adm.feeAgreed || adm.agreedFee || 0);
+      const paidFee = Number(adm.paidAmount || adm.feePaid || adm.paidFee || 0);
       const refDt = adm.updatedAt || adm.createdAt || null;
       rows.push({
         id: adm.id,
-        leadId: adm.leadId,
-        leadNumber: adm.applicationNumber || lead.leadNumber || '-',
+        leadId: admLeadId,
+        leadNumber: adm.applicationNumber || adm.admissionNumber || lead.leadNumber || '-',
         version: lead.cycleCount ? `v${lead.cycleCount}` : 'v2',
         studentName: adm.studentName || lead.studentName || 'Student',
         classGrade: adm.grade || lead.applyingForGrade || lead.classGrade || '',
@@ -686,16 +695,28 @@ export const AdmissionPipelineView: React.FC<Props> = ({
 
     // Admissions & Fee Installment payment dates
     for (const adm of admissions || []) {
-      const lid = adm.leadId || `adm-only-${adm.id}`;
-      const entry = ensureEntry(lid, adm.lead || { studentName: adm.studentName, parentName: adm.parentName, parentPhone: adm.parentPhone });
-      const school = { ...(schoolMap.get(adm.schoolId) || {}), ...(adm.school || {}) };
+      const lid = extractId(adm.leadId) || extractId(adm.lead) || `adm-only-${adm.id}`;
+      const admLeadFallback = {
+        ...(adm.lead || {}),
+        ...(typeof adm.leadId === 'object' && adm.leadId ? adm.leadId : {}),
+        studentName: adm.studentName || adm.lead?.studentName || (typeof adm.leadId === 'object' ? adm.leadId?.studentName : ''),
+        parentName: adm.parentName || adm.lead?.parentName || (typeof adm.leadId === 'object' ? adm.leadId?.parentId?.name : ''),
+        parentPhone: adm.parentPhone || adm.lead?.parentPhone || (typeof adm.leadId === 'object' ? adm.leadId?.parentId?.mobile : ''),
+      };
+      const entry = ensureEntry(lid, admLeadFallback);
+      const admSchoolId = extractId(adm.schoolId) || extractId(adm.school);
+      const school = {
+        ...(schoolMap.get(admSchoolId) || {}),
+        ...(adm.school || {}),
+        ...(typeof adm.schoolId === 'object' && adm.schoolId ? adm.schoolId : {}),
+      };
       const schoolName = adm.schoolName || school.name || 'Partner School';
       const admDate = adm.admissionDate || adm.createdAt || adm.updatedAt;
       const ts = admDate ? new Date(admDate).getTime() : 0;
       if (ts > entry.lastActivityTs) entry.lastActivityTs = ts;
 
-      const totalFee = Number(adm.totalFee || adm.agreedFee || 0);
-      const paidFee = Number(adm.paidAmount || adm.paidFee || 0);
+      const totalFee = Number(adm.feeAgreed || adm.totalFee || adm.agreedFee || 0);
+      const paidFee = Number(adm.paidAmount || adm.feePaid || adm.paidFee || 0);
 
       entry.admissions.push({
         id: adm.id,

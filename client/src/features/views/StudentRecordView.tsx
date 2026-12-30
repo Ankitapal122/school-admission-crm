@@ -145,9 +145,13 @@ export const StudentRecordView: React.FC<Props> = ({
         const rawList = Array.isArray(admRes)
           ? admRes
           : admRes?.admissions || admRes?.applications || admRes?.data?.admissions || admRes?.data || [];
-        const matchedAdms = (Array.isArray(rawList) ? rawList : []).filter(
-          (a: any) => a?.leadId === selectedRecord.leadId,
-        );
+        const matchedAdms = (Array.isArray(rawList) ? rawList : []).filter((a: any) => {
+          const aLeadId =
+            typeof a?.leadId === 'object' && a?.leadId
+              ? String(a.leadId.id || a.leadId._id || '')
+              : String(a?.leadId || a?.lead?.id || '');
+          return aLeadId === String(selectedRecord.leadId);
+        });
         if (!active) return;
         if (matchedAdms.length === 0) {
           setLiveFeeData(null);
