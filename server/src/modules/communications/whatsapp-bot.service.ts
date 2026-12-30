@@ -3926,14 +3926,28 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             !this.tourReminderSentKeys.has(key1h)
           ) {
             const approxWindow = diffMin >= 45 ? '1 hour' : `${Math.max(1, diffMin)} minutes`;
-            const parent1hMsg =
-              `Hello ${parentDisplay},\n\n` +
-              `*${modeLabel} Reminder:* Your scheduled *${modeLabel}* with *${schoolName}* for *${studentDisplay}* is in *${approxWindow}* at *${timeLabel}* (${dateLabel}).\n\n` +
-              `Our BoardingEdu Manager will coordinate with you on time. Please stay available!`;
-            const school1hMsg =
-              `Hello *${schoolName} Admissions Team*,\n\n` +
-              `*${modeLabel} Reminder:* Your BoardingEdu *${modeLabel}* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, Class: *${gradeLabel}*) is in *${approxWindow}* at *${timeLabel}* (${dateLabel}).\n\n` +
-              `Our BoardingEdu Manager will coordinate with you at the scheduled time.`;
+            const timeLabelUpper = String(timeLabel || '').toUpperCase();
+            const classDisplay = /^class\s/i.test(gradeLabel) ? gradeLabel : `Class ${gradeLabel}`;
+            const parent1hMsg = isConCall
+              ? `*BoardingEdu | Admission Call Reminder*\n` +
+                `Dear ${parentDisplay},\n` +
+                `This is a reminder regarding your scheduled conference call with ${schoolName} for ${studentDisplay} (${classDisplay}).\n\n` +
+                `Date: ${dateLabel}\n` +
+                `Time: ${timeLabelUpper} IST\n\n` +
+                `Please ensure you are reachable at the scheduled time.`
+              : `Hello ${parentDisplay},\n\n` +
+                `*${modeLabel} Reminder:* Your scheduled *${modeLabel}* with *${schoolName}* for *${studentDisplay}* is in *${approxWindow}* at *${timeLabelUpper} IST* (${dateLabel}).\n\n` +
+                `Our BoardingEdu Manager will coordinate with you on time. Please stay available!`;
+            const school1hMsg = isConCall
+              ? `*BoardingEdu | Admission Call Reminder*\n` +
+                `Dear Admissions Team, ${schoolName},\n` +
+                `This is a reminder regarding your upcoming conference call with parent ${parentDisplay} for student ${studentDisplay} (${classDisplay}).\n\n` +
+                `Date: ${dateLabel}\n` +
+                `Time: ${timeLabelUpper} IST\n\n` +
+                `Kindly ensure your availability on the scheduled line. A BoardingEdu Manager will coordinate the call.`
+              : `Hello *${schoolName} Admissions Team*,\n\n` +
+                `*${modeLabel} Reminder:* Your BoardingEdu *${modeLabel}* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, ${classDisplay}) is in *${approxWindow}* at *${timeLabelUpper} IST* (${dateLabel}).\n\n` +
+                `Our BoardingEdu Manager will coordinate with you at the scheduled time.`;
 
             const sentAny = await sendDualReminder(
               tour.lead,
@@ -3965,14 +3979,22 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             !this.tourReminderSentKeys.has(key5m)
           ) {
             this.tourReminderSentKeys.add(key5m);
-            const parent5mMsg =
-              `Hello ${parentDisplay},\n\n` +
-              `*Starting in 5 Minutes:* Your *${modeLabel}* with *${schoolName}* for *${studentDisplay}* is scheduled at *${timeLabel}* (${dateLabel}).\n\n` +
-              `Please get ready — our BoardingEdu Manager will connect you shortly!`;
-            const school5mMsg =
-              `Hello *${schoolName} Admissions Team*,\n\n` +
-              `*Starting in 5 Minutes:* Your BoardingEdu *${modeLabel}* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, Class: *${gradeLabel}*) is scheduled at *${timeLabel}* (${dateLabel}).\n\n` +
-              `Please stay ready — our BoardingEdu Manager will coordinate shortly!`;
+            const timeLabelUpper = String(timeLabel || '').toUpperCase();
+            const classDisplay = /^class\s/i.test(gradeLabel) ? gradeLabel : `Class ${gradeLabel}`;
+            const parent5mMsg = isConCall
+              ? `*BoardingEdu | Call Starting in 5 Minutes*\n` +
+                `Dear ${parentDisplay},\n` +
+                `Your admission conference call with ${schoolName} for ${studentDisplay} (${classDisplay}) begins at ${timeLabelUpper} IST. Kindly stay ready in a clear network area.`
+              : `Hello ${parentDisplay},\n\n` +
+                `*Starting in 5 Minutes:* Your *${modeLabel}* with *${schoolName}* for *${studentDisplay}* is scheduled at *${timeLabelUpper} IST* (${dateLabel}).\n\n` +
+                `Please get ready — our BoardingEdu Manager will connect you shortly!`;
+            const school5mMsg = isConCall
+              ? `*BoardingEdu | Call Starting in 5 Minutes*\n` +
+                `Dear Admissions Team,\n` +
+                `Your conference call with ${parentDisplay} (Student: ${studentDisplay}, ${classDisplay}) is scheduled to begin at ${timeLabelUpper} IST. Our BoardingEdu Manager will initiate the call shortly.`
+              : `Hello *${schoolName} Admissions Team*,\n\n` +
+                `*Starting in 5 Minutes:* Your BoardingEdu *${modeLabel}* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, ${classDisplay}) is scheduled at *${timeLabelUpper} IST* (${dateLabel}).\n\n` +
+                `Please stay ready — our BoardingEdu Manager will coordinate shortly!`;
 
             const sentAny5m = await sendDualReminder(
               tour.lead,
@@ -4004,14 +4026,22 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             !this.tourReminderSentKeys.has(key2m)
           ) {
             this.tourReminderSentKeys.add(key2m);
-            const parent2mMsg =
-              `Hello ${parentDisplay},\n\n` +
-              `*Starting in 2 Minutes:* Your *${modeLabel}* with *${schoolName}* for *${studentDisplay}* is starting at *${timeLabel}*.\n\n` +
-              `Please keep your phone ready — our BoardingEdu Manager is connecting you now!`;
-            const school2mMsg =
-              `Hello *${schoolName} Admissions Team*,\n\n` +
-              `*Starting in 2 Minutes:* Your BoardingEdu *${modeLabel}* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, Class: *${gradeLabel}*) is starting at *${timeLabel}*.\n\n` +
-              `Please stay available — our BoardingEdu Manager is connecting now!`;
+            const timeLabelUpper = String(timeLabel || '').toUpperCase();
+            const classDisplay = /^class\s/i.test(gradeLabel) ? gradeLabel : `Class ${gradeLabel}`;
+            const parent2mMsg = isConCall
+              ? `*BoardingEdu | Connecting in 2 Minutes*\n` +
+                `Dear ${parentDisplay},\n` +
+                `Our BoardingEdu Manager is initiating your conference call with ${schoolName}. Kindly answer the incoming call shortly.`
+              : `Hello ${parentDisplay},\n\n` +
+                `*Starting in 2 Minutes:* Your *${modeLabel}* with *${schoolName}* for *${studentDisplay}* is starting at *${timeLabelUpper} IST*.\n\n` +
+                `Please keep your phone ready — our BoardingEdu Manager is connecting you now!`;
+            const school2mMsg = isConCall
+              ? `*BoardingEdu | Connecting in 2 Minutes*\n` +
+                `Dear Admissions Team,\n` +
+                `Our BoardingEdu Manager is about to connect the conference call with ${parentDisplay} (Student: ${studentDisplay}, ${classDisplay}). Kindly keep your line available.`
+              : `Hello *${schoolName} Admissions Team*,\n\n` +
+                `*Starting in 2 Minutes:* Your BoardingEdu *${modeLabel}* with Parent *${parentDisplay}* (Student: *${studentDisplay}*, ${classDisplay}) is starting at *${timeLabelUpper} IST*.\n\n` +
+                `Please stay available — our BoardingEdu Manager is connecting now!`;
 
             const sentAny2m = await sendDualReminder(
               tour.lead,
