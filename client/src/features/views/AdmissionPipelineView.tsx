@@ -131,6 +131,7 @@ export const AdmissionPipelineView: React.FC<Props> = ({
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [timeFilter, setTimeFilter] = useState<'today' | 'upcoming' | 'yesterday' | 'all'>('all');
+  const [callCategoryFilter, setCallCategoryFilter] = useState<'all' | 'normal' | 'rescheduled'>('all');
   const [selectedDate, setSelectedDate] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'scheduled' | 'feedback' | 'pending'>('all');
   const [schoolFilter, setSchoolFilter] = useState<string>('all');
@@ -241,11 +242,26 @@ export const AdmissionPipelineView: React.FC<Props> = ({
     const yesterday = getYesterdayRef();
 
     for (const t of tours) {
-      if (t.tourType !== 'CONFERENCE_CALL') continue;
+      const isConCallTour = t.tourType === 'CONFERENCE_CALL';
+      let reschedMeta: any = {};
+      let reschedNote = '';
+      if (t.tourType === 'RESCHEDULED') {
+        if (typeof t.postTourFeedback === 'string' && t.postTourFeedback.startsWith('VISIT_JSON:')) {
+          try {
+            reschedMeta = JSON.parse(t.postTourFeedback.slice('VISIT_JSON:'.length)) || {};
+            reschedNote = reschedMeta.notes || reschedMeta.rescheduleReason || '';
+          } catch {}
+        } else if (typeof t.postTourFeedback === 'string' && !t.postTourFeedback.startsWith('CONCALL_JSON:')) {
+          reschedNote = t.postTourFeedback;
+        }
+      }
+      const isReschedConCall =
+        t.tourType === 'RESCHEDULED' && /con\s*call|conference/i.test(String(reschedNote || ''));
+      if (!isConCallTour && !isReschedConCall) continue;
       if (String(t.status || '').toUpperCase() === 'CANCELLED') continue;
       const lead = { ...(leadMap.get(t.leadId) || {}), ...(t.lead || {}) };
       const school = { ...(schoolMap.get(t.schoolId) || {}), ...(t.school || {}) };
-      const meta = parseConCallPayload(t.postTourFeedback);
+      const meta: any = isConCallTour ? parseConCallPayload(t.postTourFeedback) : reschedMeta;
       if (t.leadId) seenLeadIds.add(t.leadId);
       const schedDate = t.scheduledAt ? new Date(t.scheduledAt) : null;
       const dKey = toIstDateKey(t.scheduledAt);
@@ -255,6 +271,14 @@ export const AdmissionPipelineView: React.FC<Props> = ({
       const isYesterday = isSameIstDay(schedDate, yesterday);
       const isPast = Boolean(dKey) && dKey < todayKey;
       const hasFeedback = Boolean(meta.outcome || meta.parentFeedback || meta.schoolFeedback);
+      const reschedHistory = Array.isArray(meta.rescheduleHistory) ? meta.rescheduleHistory : [];
+      const latestResched = reschedHistory.length > 0 ? reschedHistory[reschedHistory.length - 1] : null;
+      const isRescheduled = Boolean(
+        isReschedConCall || meta.isRescheduled || reschedHistory.length > 0 || meta.rescheduleReason,
+      );
+      const previousScheduledAt = latestResched?.previousScheduledAt || meta.previousScheduledAt || null;
+      const rescheduleReason =
+        latestResched?.reason || meta.rescheduleReason || (isReschedConCall ? reschedNote : '') || '';
       const isDueNow =
         Boolean(schedDate) &&
         !hasFeedback &&
@@ -281,6 +305,9 @@ export const AdmissionPipelineView: React.FC<Props> = ({
         isYesterday,
         isPast,
         isDueNow,
+        isRescheduled,
+        previousScheduledAt,
+        rescheduleReason,
         status: t.status || 'SCHEDULED',
         hasFeedback,
         parentFeedback: meta.parentFeedback || '',
@@ -334,6 +361,8 @@ export const AdmissionPipelineView: React.FC<Props> = ({
   const visitingRows = useMemo(() => {
     const rows: any[] = [];
     const now = new Date();
+    const todayKey = toIstDateKey(now);
+    const tomorrowKey = toIstDateKey(new Date(now.getTime() + 24 * 60 * 60 * 1000));
     const yesterday = getYesterdayRef();
 
     for (const t of tours) {
@@ -347,6 +376,7 @@ export const AdmissionPipelineView: React.FC<Props> = ({
         if (v && (v.scheduledAt || v.status || v.parentRating)) {
           const isOffline = v.mode === 'OFFLINE_CAMPUS';
           const schedDate = v.scheduledAt ? new Date(v.scheduledAt) : null;
+          const dKey = toIstDateKey(v.scheduledAt || v.updatedAt);
           rows.push({
             id: `inline-${t.id}`,
             leadId: t.leadId,
@@ -362,9 +392,13 @@ export const AdmissionPipelineView: React.FC<Props> = ({
             mode: isOffline ? 'OFFLINE' : 'ONLINE',
             modeLabel: isOffline ? 'Offline Campus Visit' : 'Online Visit (Zoom)',
             scheduledAt: v.scheduledAt || null,
-            dateKey: toIstDateKey(v.scheduledAt || v.updatedAt),
-            isToday: isSameIstDay(schedDate, now),
+            dateKey: dKey,
+            isToday: dKey === todayKey,
+            isTomorrow: Boolean(v.scheduledAt) && dKey === tomorrowKey,
+            isFuture: Boolean(v.scheduledAt) && Boolean(dKey) && dKey > todayKey,
             isYesterday: isSameIstDay(schedDate, yesterday),
+            isPast: Boolean(dKey) && dKey < todayKey,
+            isRescheduled: Boolean((v as any).isRescheduled),
             status: v.status || 'SCHEDULED',
             parentNote: v.parentNote || v.parentRating || '',
           });
@@ -373,11 +407,22 @@ export const AdmissionPipelineView: React.FC<Props> = ({
       }
 
       if (['ONLINE_ZOOM', 'VISIT_PHYSICAL', 'OFFLINE_CAMPUS', 'RESCHEDULED'].includes(t.tourType)) {
+        let noteClean = '';
+        if (typeof t.postTourFeedback === 'string' && t.postTourFeedback.startsWith('VISIT_JSON:')) {
+          try {
+            const parsed = JSON.parse(t.postTourFeedback.slice('VISIT_JSON:'.length)) || {};
+            noteClean = parsed.notes || parsed.rescheduleReason || '';
+          } catch {}
+        } else if (typeof t.postTourFeedback === 'string' && !t.postTourFeedback.startsWith('CONCALL_JSON:')) {
+          noteClean = t.postTourFeedback;
+        }
+        if (t.tourType === 'RESCHEDULED' && /con\s*call|conference/i.test(noteClean)) continue;
         const isOffline =
           t.tourType === 'VISIT_PHYSICAL' ||
           t.tourType === 'OFFLINE_CAMPUS' ||
           String(t.postTourFeedback || '').toLowerCase().includes('offline');
         const schedDate = t.scheduledAt ? new Date(t.scheduledAt) : null;
+        const dKey = toIstDateKey(t.scheduledAt);
         rows.push({
           id: t.id,
           leadId: t.leadId,
@@ -400,14 +445,15 @@ export const AdmissionPipelineView: React.FC<Props> = ({
               ? 'Offline Campus Visit'
               : 'Online Visit (Zoom)',
           scheduledAt: t.scheduledAt,
-          dateKey: toIstDateKey(t.scheduledAt),
-          isToday: isSameIstDay(schedDate, now),
+          dateKey: dKey,
+          isToday: dKey === todayKey,
+          isTomorrow: Boolean(t.scheduledAt) && dKey === tomorrowKey,
+          isFuture: Boolean(t.scheduledAt) && Boolean(dKey) && dKey > todayKey,
           isYesterday: isSameIstDay(schedDate, yesterday),
+          isPast: Boolean(dKey) && dKey < todayKey,
+          isRescheduled: t.tourType === 'RESCHEDULED',
           status: t.status || 'SCHEDULED',
-          parentNote:
-            typeof t.postTourFeedback === 'string' && !t.postTourFeedback.startsWith('CONCALL_JSON:')
-              ? t.postTourFeedback
-              : '',
+          parentNote: noteClean,
         });
       }
     }
@@ -416,6 +462,7 @@ export const AdmissionPipelineView: React.FC<Props> = ({
       if (String(l.status || '').toLowerCase() !== 'visit_registration') continue;
       if (rows.some((r) => r.leadId === l.id)) continue;
       const refDt = l.updatedAt || l.createdAt || null;
+      const dKey = toIstDateKey(refDt);
       rows.push({
         id: `lead-visit-${l.id}`,
         leadId: l.id,
@@ -431,9 +478,13 @@ export const AdmissionPipelineView: React.FC<Props> = ({
         mode: 'OFFLINE',
         modeLabel: 'Campus Visit Interested',
         scheduledAt: null,
-        dateKey: toIstDateKey(refDt),
-        isToday: isSameIstDay(refDt, now),
+        dateKey: dKey,
+        isToday: dKey === todayKey,
+        isTomorrow: false,
+        isFuture: false,
         isYesterday: isSameIstDay(refDt, yesterday),
+        isPast: Boolean(dKey) && dKey < todayKey,
+        isRescheduled: false,
         status: 'INTERESTED',
         parentNote: '',
       });
@@ -452,6 +503,8 @@ export const AdmissionPipelineView: React.FC<Props> = ({
     const rows: any[] = [];
     const seenLeadIds = new Set<string>();
     const now = new Date();
+    const todayKey = toIstDateKey(now);
+    const tomorrowKey = toIstDateKey(new Date(now.getTime() + 24 * 60 * 60 * 1000));
     const yesterday = getYesterdayRef();
 
     for (const adm of admissions || []) {
@@ -462,7 +515,13 @@ export const AdmissionPipelineView: React.FC<Props> = ({
       if (admLeadId) seenLeadIds.add(admLeadId);
       const totalFee = Number(adm.totalFee || adm.feeAgreed || adm.agreedFee || 0);
       const paidFee = Number(adm.paidAmount || adm.feePaid || adm.paidFee || 0);
-      const refDt = adm.updatedAt || adm.createdAt || null;
+      const refDt = adm.admissionDate || adm.expectedAdmissionDate || adm.updatedAt || adm.createdAt || null;
+      const dKey = toIstDateKey(refDt);
+      const refDateObj = refDt ? new Date(refDt) : null;
+      const isDueNow =
+        Boolean(refDateObj) &&
+        paidFee < totalFee &&
+        Math.abs((refDateObj as Date).getTime() - now.getTime()) <= 15 * 60 * 1000;
       rows.push({
         id: adm.id,
         leadId: admLeadId,
@@ -481,9 +540,13 @@ export const AdmissionPipelineView: React.FC<Props> = ({
         paidFee,
         balanceFee: Math.max(0, totalFee - paidFee),
         scheduledAt: refDt,
-        dateKey: toIstDateKey(refDt),
-        isToday: isSameIstDay(refDt, now),
+        dateKey: dKey,
+        isToday: dKey === todayKey,
+        isTomorrow: Boolean(refDt) && dKey === tomorrowKey,
+        isFuture: Boolean(refDt) && Boolean(dKey) && dKey > todayKey,
         isYesterday: isSameIstDay(refDt, yesterday),
+        isPast: Boolean(dKey) && dKey < todayKey,
+        isDueNow,
       });
     }
 
@@ -499,6 +562,7 @@ export const AdmissionPipelineView: React.FC<Props> = ({
       const lead = { ...(leadMap.get(t.leadId) || {}), ...(t.lead || {}) };
       const school = { ...(schoolMap.get(t.schoolId) || {}), ...(t.school || {}) };
       const refDt = meta.visit?.updatedAt || t.updatedAt || t.scheduledAt || null;
+      const dKey = toIstDateKey(refDt);
       rows.push({
         id: `visit-adm-${t.id}`,
         leadId: t.leadId,
@@ -517,9 +581,13 @@ export const AdmissionPipelineView: React.FC<Props> = ({
         paidFee: 0,
         balanceFee: 0,
         scheduledAt: refDt,
-        dateKey: toIstDateKey(refDt),
-        isToday: isSameIstDay(refDt, now),
+        dateKey: dKey,
+        isToday: dKey === todayKey,
+        isTomorrow: Boolean(refDt) && dKey === tomorrowKey,
+        isFuture: Boolean(refDt) && Boolean(dKey) && dKey > todayKey,
         isYesterday: isSameIstDay(refDt, yesterday),
+        isPast: Boolean(dKey) && dKey < todayKey,
+        isDueNow: false,
       });
     }
 
@@ -528,7 +596,8 @@ export const AdmissionPipelineView: React.FC<Props> = ({
       if (st !== 'selected' && st !== 'admission_done') continue;
       if (seenLeadIds.has(l.id)) continue;
       seenLeadIds.add(l.id);
-      const refDt = l.updatedAt || l.createdAt || null;
+      const refDt = l.expectedAdmissionDate || l.updatedAt || l.createdAt || null;
+      const dKey = toIstDateKey(refDt);
       rows.push({
         id: `lead-adm-${l.id}`,
         leadId: l.id,
@@ -547,9 +616,13 @@ export const AdmissionPipelineView: React.FC<Props> = ({
         paidFee: 0,
         balanceFee: 0,
         scheduledAt: refDt,
-        dateKey: toIstDateKey(refDt),
-        isToday: isSameIstDay(refDt, now),
+        dateKey: dKey,
+        isToday: dKey === todayKey,
+        isTomorrow: Boolean(refDt) && dKey === tomorrowKey,
+        isFuture: Boolean(refDt) && Boolean(dKey) && dKey > todayKey,
         isYesterday: isSameIstDay(refDt, yesterday),
+        isPast: Boolean(dKey) && dKey < todayKey,
+        isDueNow: false,
       });
     }
 
@@ -645,7 +718,7 @@ export const AdmissionPipelineView: React.FC<Props> = ({
             schoolNote: v.schoolNote || '',
             finalDecision: v.finalDecision || '',
             alternativeSchoolName: v.alternativeSchoolName || '',
-            isRescheduled: Boolean(v.isRescheduled),
+            isRescheduled: Boolean((v as any).isRescheduled),
             rescheduleHistory: Array.isArray(v.rescheduleHistory) ? v.rescheduleHistory : [],
           };
           if (v.mode === 'OFFLINE_CAMPUS') entry.offlineVisits.push(visitItem);
@@ -849,6 +922,8 @@ export const AdmissionPipelineView: React.FC<Props> = ({
         }
       }
       if (section === 'conference-call') {
+        if (callCategoryFilter === 'normal' && r.isRescheduled) return false;
+        if (callCategoryFilter === 'rescheduled' && !r.isRescheduled) return false;
         if (statusFilter === 'feedback' && !r.hasFeedback) return false;
         if (statusFilter === 'scheduled' && (!r.scheduledAt || r.hasFeedback)) return false;
         if (statusFilter === 'pending' && Boolean(r.scheduledAt)) return false;
@@ -867,18 +942,29 @@ export const AdmissionPipelineView: React.FC<Props> = ({
         String(r.leadNumber).toLowerCase().includes(q)
       );
     });
-  }, [section, conCallRows, visitingRows, admissionRows, timeFilter, selectedDate, statusFilter, schoolFilter, visitModeFilter, q]);
+  }, [section, conCallRows, visitingRows, admissionRows, timeFilter, callCategoryFilter, selectedDate, statusFilter, schoolFilter, visitModeFilter, q]);
 
   const totalPages = Math.max(1, Math.ceil(activeRows.length / rowsPerPage));
   const safePage = Math.min(page, totalPages);
   const startIdx = (safePage - 1) * rowsPerPage;
   const pagedRows = activeRows.slice(startIdx, startIdx + rowsPerPage);
 
-  const todayConCallCount = conCallRows.filter((r) => r.isToday).length;
-  const upcomingConCallRows = conCallRows.filter((r) => r.isFuture);
+  const normalConCallRows = conCallRows.filter((r) => !r.isRescheduled);
+  const rescheduledConCallRows = conCallRows.filter((r) => r.isRescheduled);
+  const normalConCallCount = normalConCallRows.length;
+  const rescheduledConCallCount = rescheduledConCallRows.length;
+  const categoryConCallBase =
+    callCategoryFilter === 'normal'
+      ? normalConCallRows
+      : callCategoryFilter === 'rescheduled'
+      ? rescheduledConCallRows
+      : conCallRows;
+  const todayConCallCount = categoryConCallBase.filter((r) => r.isToday).length;
+  const upcomingConCallRows = categoryConCallBase.filter((r) => r.isFuture);
   const upcomingConCallCount = upcomingConCallRows.length;
-  const pastConCallCount = conCallRows.filter((r) => r.isPast || r.isYesterday).length;
-  const feedbackConCallCount = conCallRows.filter((r) => r.hasFeedback).length;
+  const pastConCallCount = categoryConCallBase.filter((r) => r.isPast || r.isYesterday).length;
+  const totalTodayAllConCalls = conCallRows.filter((r) => r.isToday).length;
+  const totalFutureAllConCalls = conCallRows.filter((r) => r.isFuture).length;
   const dueNowConCall =
     section === 'conference-call'
       ? conCallRows.find((r) => r.isDueNow && !dismissedReminderIds.includes(r.id)) || null
@@ -906,12 +992,38 @@ export const AdmissionPipelineView: React.FC<Props> = ({
         return `${first.studentName} on ${dStr}`;
       })()
     : '';
-  const todayVisitCount = visitingRows.filter((r) => r.isToday).length;
-  const yesterdayVisitCount = visitingRows.filter((r) => r.isYesterday).length;
-  const offlineVisitCount = visitingRows.filter((r) => r.mode === 'OFFLINE').length;
-  const onlineVisitCount = visitingRows.filter((r) => r.mode === 'ONLINE').length;
+  const todayVisitRows = visitingRows.filter((r) => r.isToday);
+  const yesterdayVisitRows = visitingRows.filter((r) => r.isYesterday);
+  const upcomingVisitRows = visitingRows.filter((r) => r.isFuture);
+  const todayVisitCount = todayVisitRows.length;
+  const yesterdayVisitCount = yesterdayVisitRows.length;
+  const upcomingVisitCount = upcomingVisitRows.length;
+  const todayVisitOnline = todayVisitRows.filter((r) => r.mode === 'ONLINE').length;
+  const todayVisitOffline = todayVisitRows.filter((r) => r.mode === 'OFFLINE').length;
+  const yestVisitOnline = yesterdayVisitRows.filter((r) => r.mode === 'ONLINE').length;
+  const yestVisitOffline = yesterdayVisitRows.filter((r) => r.mode === 'OFFLINE').length;
+  const upVisitOnline = upcomingVisitRows.filter((r) => r.mode === 'ONLINE').length;
+  const upVisitOffline = upcomingVisitRows.filter((r) => r.mode === 'OFFLINE').length;
+  const visitTimeScopedBase = selectedDate
+    ? visitingRows.filter((r) => r.dateKey === selectedDate)
+    : timeFilter === 'today'
+      ? todayVisitRows
+      : timeFilter === 'yesterday'
+        ? yesterdayVisitRows
+        : timeFilter === 'upcoming'
+          ? upcomingVisitRows
+          : visitingRows;
+  const offlineVisitCount = visitTimeScopedBase.filter((r) => r.mode === 'OFFLINE').length;
+  const onlineVisitCount = visitTimeScopedBase.filter((r) => r.mode === 'ONLINE').length;
+  const totalOnlineVisits = visitingRows.filter((r) => r.mode === 'ONLINE').length;
+  const totalOfflineVisits = visitingRows.filter((r) => r.mode === 'OFFLINE').length;
   const todayAdmCount = admissionRows.filter((r) => r.isToday).length;
   const yesterdayAdmCount = admissionRows.filter((r) => r.isYesterday).length;
+  const upcomingAdmCount = admissionRows.filter((r) => r.isFuture).length;
+  const dueNowAdmission =
+    section === 'admission'
+      ? admissionRows.find((r) => (r.isDueNow || (r.isToday && r.paidFee <= 0)) && !dismissedReminderIds.includes(r.id)) || null
+      : null;
 
   const handleExportConCallCsv = () => {
     const headers = ['Lead ID', 'Student Name', 'Class', 'Parent Name', 'Phone', 'Assigned School', 'Scheduled Date & Time', 'Status', 'Feedback'];
@@ -977,48 +1089,66 @@ export const AdmissionPipelineView: React.FC<Props> = ({
     section === 'conference-call'
       ? [
           {
-            label: "Today's Calls",
-            value: todayConCallCount,
-            sub: todayConCallCount === 0 ? 'No calls scheduled today' : `${todayConCallCount} scheduled for today`,
+            label: 'All Scheduled (Normal)',
+            value: normalConCallCount,
+            sub: 'Regular planned calls',
             pill: '',
             icon: 'phone' as const,
             bg: '#F0FDFA',
             border: '#CCFBF1',
             titleColor: '#0F766E',
             valColor: '#134E4A',
+            onClick: () => {
+              setCallCategoryFilter('normal');
+              setTimeFilter('all');
+              setSelectedDate('');
+            },
           },
           {
-            label: 'Upcoming / Future',
-            value: upcomingConCallCount,
-            sub: upcomingConCallCount === 0 ? 'No future calls scheduled' : 'Tomorrow & upcoming days',
-            pill: nextUpcomingPreview,
-            icon: 'calendar' as const,
-            bg: '#F5F3FF',
-            border: '#DDD6FE',
-            titleColor: '#6D28D9',
-            valColor: '#4C1D95',
-          },
-          {
-            label: 'Yesterday / Past',
-            value: pastConCallCount,
-            sub: pastConCallCount === 0 ? 'No past calls logged' : 'Completed & logged calls',
+            label: 'Rescheduled Calls',
+            value: rescheduledConCallCount,
+            sub: 'Moved to future / new slots',
             pill: '',
-            icon: 'clock' as const,
+            icon: 'refresh' as const,
+            bg: '#FFFBEB',
+            border: '#FDE68A',
+            titleColor: '#B45309',
+            valColor: '#92400E',
+            onClick: () => {
+              setCallCategoryFilter('rescheduled');
+              setTimeFilter('all');
+              setSelectedDate('');
+            },
+          },
+          {
+            label: "Today's Active",
+            value: totalTodayAllConCalls,
+            sub: totalTodayAllConCalls === 0 ? 'No calls today' : 'Calls scheduled for today',
+            pill: '',
+            icon: 'calendar' as const,
             bg: '#EFF6FF',
             border: '#DBEAFE',
             titleColor: '#1D4ED8',
             valColor: '#1E3A8A',
+            onClick: () => {
+              setTimeFilter('today');
+              setSelectedDate('');
+            },
           },
           {
-            label: 'Feedback Recorded',
-            value: feedbackConCallCount,
-            sub: `${Math.max(0, conCallRows.length - feedbackConCallCount)} pending • ${conCallRows.length} total`,
-            pill: '',
-            icon: 'message-square' as const,
-            bg: '#F0FDF4',
-            border: '#DCFCE7',
-            titleColor: '#15803D',
-            valColor: '#14532D',
+            label: 'Future Scheduled',
+            value: totalFutureAllConCalls,
+            sub: totalFutureAllConCalls === 0 ? 'No upcoming calls' : 'Upcoming dates & beyond',
+            pill: nextUpcomingPreview,
+            icon: 'clock' as const,
+            bg: '#F5F3FF',
+            border: '#DDD6FE',
+            titleColor: '#6D28D9',
+            valColor: '#4C1D95',
+            onClick: () => {
+              setTimeFilter('upcoming');
+              setSelectedDate('');
+            },
           },
         ]
       : section === 'campus-visiting'
@@ -1026,84 +1156,124 @@ export const AdmissionPipelineView: React.FC<Props> = ({
           {
             label: "Today's Visits",
             value: todayVisitCount,
-            sub: todayVisitCount === 0 ? 'No visits scheduled today' : `${todayVisitCount} scheduled for today`,
+            sub: `${todayVisitOnline} Online • ${todayVisitOffline} Offline`,
+            pill: '',
             icon: 'calendar' as const,
             bg: '#EFF6FF',
             border: '#DBEAFE',
             titleColor: '#1D4ED8',
             valColor: '#1E3A8A',
+            onClick: () => {
+              setTimeFilter('today');
+              setSelectedDate('');
+            },
           },
           {
-            label: 'Offline Campus Visits',
-            value: offlineVisitCount,
-            sub: 'Physical school campus visits',
-            icon: 'building' as const,
-            bg: '#FFFBEB',
-            border: '#FEF3C7',
-            titleColor: '#B45309',
-            valColor: '#78350F',
-          },
-          {
-            label: 'Online Zoom Visits',
-            value: onlineVisitCount,
-            sub: 'Virtual online school tours',
-            icon: 'video' as const,
-            bg: '#EEF2FF',
-            border: '#E0E7FF',
-            titleColor: '#4338CA',
-            valColor: '#312E81',
-          },
-          {
-            label: 'Total Visiting Parents',
-            value: visitingRows.length,
-            sub: 'Active leads in this stage',
-            icon: 'bar-chart' as const,
+            label: "Yesterday's Visits",
+            value: yesterdayVisitCount,
+            sub: `${yestVisitOnline} Online • ${yestVisitOffline} Offline`,
+            pill: '',
+            icon: 'clock' as const,
             bg: '#F8FAFC',
             border: '#E2E8F0',
             titleColor: '#334155',
             valColor: '#0F172A',
+            onClick: () => {
+              setTimeFilter('yesterday');
+              setSelectedDate('');
+            },
+          },
+          {
+            label: 'Upcoming & Future',
+            value: upcomingVisitCount,
+            sub: `${upVisitOnline} Online • ${upVisitOffline} Offline`,
+            pill: '',
+            icon: 'video' as const,
+            bg: '#F5F3FF',
+            border: '#DDD6FE',
+            titleColor: '#6D28D9',
+            valColor: '#4C1D95',
+            onClick: () => {
+              setTimeFilter('upcoming');
+              setSelectedDate('');
+            },
+          },
+          {
+            label: 'Total Visiting Parents',
+            value: visitingRows.length,
+            sub: `${totalOnlineVisits} Online • ${totalOfflineVisits} Offline`,
+            pill: '',
+            icon: 'bar-chart' as const,
+            bg: '#FFFBEB',
+            border: '#FDE68A',
+            titleColor: '#B45309',
+            valColor: '#78350F',
+            onClick: () => {
+              setTimeFilter('all');
+              setSelectedDate('');
+            },
           },
         ]
       : [
           {
-            label: 'Total Ready / Admitted',
-            value: admissionRows.length,
-            sub: 'Parents confirmed for admission',
+            label: "Today's Admissions",
+            value: todayAdmCount,
+            sub: todayAdmCount === 0 ? 'No admissions scheduled today' : `${todayAdmCount} ready / processing today`,
+            pill: '',
             icon: 'user-check' as const,
             bg: '#F0FDF4',
             border: '#DCFCE7',
             titleColor: '#15803D',
             valColor: '#14532D',
+            onClick: () => {
+              setTimeFilter('today');
+              setSelectedDate('');
+            },
           },
           {
-            label: 'Active Enrollments',
-            value: admissionRows.filter((r) => r.source === 'ADMISSION_RECORD').length,
-            sub: 'With admission application ID',
-            icon: 'graduation-cap' as const,
-            bg: '#EFF6FF',
-            border: '#DBEAFE',
-            titleColor: '#1D4ED8',
-            valColor: '#1E3A8A',
+            label: 'Upcoming & Future',
+            value: upcomingAdmCount,
+            sub: upcomingAdmCount === 0 ? 'No future admissions set' : 'Scheduled tomorrow & beyond',
+            pill: '',
+            icon: 'calendar' as const,
+            bg: '#F5F3FF',
+            border: '#DDD6FE',
+            titleColor: '#6D28D9',
+            valColor: '#4C1D95',
+            onClick: () => {
+              setTimeFilter('upcoming');
+              setSelectedDate('');
+            },
           },
           {
             label: 'Ready for Fee Entry',
-            value: admissionRows.filter((r) => r.source !== 'ADMISSION_RECORD').length,
+            value: admissionRows.filter((r) => r.paidFee <= 0).length,
             sub: 'Awaiting 1st installment entry',
+            pill: '',
             icon: 'rupee' as const,
             bg: '#FFFBEB',
             border: '#FEF3C7',
             titleColor: '#B45309',
             valColor: '#78350F',
+            onClick: () => {
+              setTimeFilter('all');
+              setSelectedDate('');
+            },
           },
           {
-            label: 'Fees Recorded',
-            value: admissionRows.filter((r) => r.paidFee > 0).length,
-            sub: 'Partial or full fee paid',
+            label: 'Total Enrolled',
+            value: admissionRows.length,
+            sub: `${admissionRows.filter((r) => r.paidFee > 0).length} fees recorded • Confirmed`,
+            pill: '',
             icon: 'check-circle' as const,
             bg: '#F8FAFC',
             border: '#E2E8F0',
             titleColor: '#334155',
             valColor: '#0F172A',
+            onClick: () => {
+              setTimeFilter('all');
+              setSelectedDate('');
+            },
           },
         ];
 
@@ -1375,26 +1545,88 @@ export const AdmissionPipelineView: React.FC<Props> = ({
             </div>
           )}
 
+          {/* Live ADMISSION REMINDER • TODAY Banner */}
+          {dueNowAdmission && (
+            <div
+              style={{
+                background: '#F0FDF4',
+                border: '1px solid #BBF7D0',
+                borderRadius: '12px',
+                padding: '12px 16px',
+                marginBottom: '16px',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '10px',
+                boxShadow: '0 4px 14px rgba(22, 163, 74, 0.1)',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '11px', fontWeight: 800, color: '#15803D', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                  Admission Scheduled Today • Action Required
+                </div>
+                <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
+                  {dueNowAdmission.studentName} ({dueNowAdmission.leadNumber}) — {dueNowAdmission.schoolName || 'Partner School'}
+                </div>
+                <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px' }}>
+                  Parent: {dueNowAdmission.parentName} • {formatIstDateTime(dueNowAdmission.scheduledAt)}
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  style={{ fontWeight: 700 }}
+                  onClick={() => onNavigateTab('fee-installments')}
+                >
+                  Collect Fees
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  style={{ background: '#FFFFFF', fontWeight: 700 }}
+                  onClick={() => openStudentRecordForRow(dueNowAdmission.leadId)}
+                >
+                  Student Record
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  style={{ background: '#FFFFFF', fontWeight: 600 }}
+                  onClick={() => setDismissedReminderIds((prev) => [...prev, dueNowAdmission.id])}
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* 4 KPI Cards */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
-              gap: '12px',
-              marginBottom: '18px',
-            }}
-          >
+          <style>{`
+            .cc-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+            .cc-desktop-table { display: block; }
+            .cc-mobile-cards { display: none; }
+            @media (max-width: 768px) {
+              .cc-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+              .cc-desktop-table { display: none !important; }
+              .cc-mobile-cards { display: flex !important; flex-direction: column; gap: 12px; padding: 0 14px 14px; }
+            }
+          `}</style>
+          <div className="cc-kpi-grid">
             {kpiCards.map((k) => (
               <div
                 key={k.label}
+                onClick={(k as any).onClick}
                 style={{
                   background: k.bg,
                   border: `1px solid ${k.border}`,
                   borderRadius: '12px',
-                  padding: '14px 16px',
+                  padding: '13px 15px',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'space-between',
+                  cursor: (k as any).onClick ? 'pointer' : 'default',
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1426,6 +1658,44 @@ export const AdmissionPipelineView: React.FC<Props> = ({
             ))}
           </div>
 
+          {/* Conference Call Category Switcher: Normal vs Rescheduled (Exact Image 1 & 2) */}
+          {section === 'conference-call' && (
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '12px' }}>
+              {(
+                [
+                  { id: 'all', label: `All Calls (${conCallRows.length})`, activeBg: '#1E3A8A', activeColor: '#FFFFFF', border: '#BFDBFE' },
+                  { id: 'normal', label: `Normal / Regular (${normalConCallCount})`, activeBg: '#0F766E', activeColor: '#FFFFFF', border: '#99F6E4' },
+                  { id: 'rescheduled', label: `Rescheduled Calls (${rescheduledConCallCount})`, activeBg: '#D97706', activeColor: '#FFFFFF', border: '#FDE68A' },
+                ] as const
+              ).map((cat) => {
+                const isAct = callCategoryFilter === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setCallCategoryFilter(cat.id);
+                      setSelectedDate('');
+                    }}
+                    style={{
+                      border: `1px solid ${isAct ? cat.activeBg : cat.border}`,
+                      borderRadius: '999px',
+                      padding: '6px 14px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      background: isAct ? cat.activeBg : cat.id === 'rescheduled' ? '#FFFBEB' : '#FFFFFF',
+                      color: isAct ? cat.activeColor : cat.id === 'rescheduled' ? '#B45309' : '#334155',
+                      boxShadow: isAct ? '0 2px 6px rgba(15, 23, 42, 0.12)' : 'none',
+                    }}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Segmented Filter Bar + Search */}
           <div
             style={{
@@ -1454,21 +1724,20 @@ export const AdmissionPipelineView: React.FC<Props> = ({
                         { id: 'today', label: `Today (${todayConCallCount})` },
                         { id: 'upcoming', label: `Upcoming & Future (${upcomingConCallCount})` },
                         { id: 'yesterday', label: `Yesterday / Past (${pastConCallCount})` },
-                        { id: 'all', label: `All History (${conCallRows.length})` },
+                        { id: 'all', label: `All History (${categoryConCallBase.length})` },
+                      ] as const)
+                    : section === 'campus-visiting'
+                    ? ([
+                        { id: 'today', label: `Today (${todayVisitCount})` },
+                        { id: 'yesterday', label: `Yesterday (${yesterdayVisitCount})` },
+                        { id: 'upcoming', label: `Upcoming & Future (${upcomingVisitCount})` },
+                        { id: 'all', label: `All History (${visitingRows.length})` },
                       ] as const)
                     : ([
-                        {
-                          id: 'today',
-                          label: `Today (${section === 'campus-visiting' ? todayVisitCount : todayAdmCount})`,
-                        },
-                        {
-                          id: 'yesterday',
-                          label: `Yesterday (${section === 'campus-visiting' ? yesterdayVisitCount : yesterdayAdmCount})`,
-                        },
-                        {
-                          id: 'all',
-                          label: `All History (${section === 'campus-visiting' ? visitingRows.length : admissionRows.length})`,
-                        },
+                        { id: 'today', label: `Today (${todayAdmCount})` },
+                        { id: 'yesterday', label: `Yesterday (${yesterdayAdmCount})` },
+                        { id: 'upcoming', label: `Upcoming & Future (${upcomingAdmCount})` },
+                        { id: 'all', label: `All History (${admissionRows.length})` },
                       ] as const)
                 ).map((f) => {
                   const active = !selectedDate && timeFilter === f.id;
@@ -1566,7 +1835,7 @@ export const AdmissionPipelineView: React.FC<Props> = ({
                 >
                   {(
                     [
-                      { id: 'all', label: 'All Modes' },
+                      { id: 'all', label: `All Modes (${visitTimeScopedBase.length})` },
                       { id: 'offline', label: `Offline (${offlineVisitCount})` },
                       { id: 'online', label: `Online (${onlineVisitCount})` },
                     ] as const
@@ -1628,6 +1897,7 @@ export const AdmissionPipelineView: React.FC<Props> = ({
                   setSearch('');
                   setSelectedDate('');
                   setTimeFilter('all');
+                  setCallCategoryFilter('all');
                   setStatusFilter('all');
                   setSchoolFilter('all');
                   setVisitModeFilter('all');
@@ -1680,7 +1950,377 @@ export const AdmissionPipelineView: React.FC<Props> = ({
             </div>
           </div>
         ) : (
-          <div className="table-responsive" style={{ width: '100%', overflowX: 'auto' }}>
+          <>
+          {/* Mobile Card List View (Exact Image 2 for <= 768px) */}
+          {section === 'conference-call' && (
+            <div className="cc-mobile-cards">
+              {pagedRows.map((row) => {
+                const phone = cleanPhone(row.parentPhone);
+                const reschedLabel = row.isRescheduled
+                  ? row.isFuture
+                    ? 'RESCHEDULED TO FUTURE'
+                    : row.isToday
+                      ? 'RESCHEDULED TO TODAY'
+                      : 'RESCHEDULED'
+                  : row.hasFeedback
+                    ? 'FEEDBACK SAVED'
+                    : 'NORMAL (REGULAR)';
+                return (
+                  <div
+                    key={`mob-${row.id}`}
+                    style={{
+                      background: row.isRescheduled ? '#FFFDF5' : '#FFFFFF',
+                      border: `1px solid ${row.isRescheduled ? '#FDE68A' : '#E2E8F0'}`,
+                      borderRadius: '12px',
+                      padding: '14px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                      boxShadow: '0 2px 6px rgba(15,23,42,0.04)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '12px', fontWeight: 800, color: '#475569' }}>{row.leadNumber}</span>
+                      <span
+                        style={{
+                          fontSize: '10.5px',
+                          fontWeight: 800,
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                          background: row.isRescheduled ? '#FEF3C7' : row.hasFeedback ? '#DCFCE7' : '#EFF6FF',
+                          color: row.isRescheduled ? '#B45309' : row.hasFeedback ? '#166534' : '#1D4ED8',
+                        }}
+                      >
+                        {reschedLabel}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
+                      {row.studentName}
+                      {(row.classGrade || row.board) && (
+                        <span style={{ fontWeight: 500, color: '#475569', fontSize: '12.5px' }}>
+                          {' '}• {[row.classGrade, row.board].filter(Boolean).join(' • ')}
+                        </span>
+                      )}
+                    </div>
+
+                    <div style={{ fontSize: '12.5px', color: '#334155', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <CrmIcon name="users" size={13} color="#64748B" />
+                      <span>
+                        <strong>{row.parentName}</strong> • {formatPhoneDisplay(row.parentPhone)}
+                      </span>
+                    </div>
+
+                    {row.schoolName && (
+                      <div style={{ fontSize: '12.5px', color: '#1D4ED8', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <CrmIcon name="building" size={13} color="#2563EB" />
+                        <span>{row.schoolName}</span>
+                      </div>
+                    )}
+
+                    <div style={{ fontSize: '12.5px', color: '#0F172A', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <CrmIcon name="clock" size={13} color={row.isRescheduled ? '#D97706' : '#2563EB'} />
+                      <span>
+                        {row.isRescheduled ? 'New Time: ' : ''}
+                        {formatIstDateTime(row.scheduledAt)}
+                        {row.isTomorrow ? ' (Tomorrow)' : row.isToday ? ' (Today)' : ''}
+                      </span>
+                    </div>
+
+                    {row.isRescheduled && row.previousScheduledAt && (
+                      <div style={{ fontSize: '11.5px', color: '#64748B', textDecoration: 'line-through' }}>
+                        Was: {formatIstDateTime(row.previousScheduledAt)}
+                      </div>
+                    )}
+
+                    {(row.rescheduleReason || row.parentFeedback) && (
+                      <div style={{ fontSize: '11.5px', color: '#475569', background: '#F8FAFC', padding: '6px 8px', borderRadius: '6px' }}>
+                        {row.rescheduleReason ? `Reason: ${row.rescheduleReason}` : row.parentFeedback}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+                      {phone && (
+                        <a
+                          href={`tel:+91${phone}`}
+                          className="btn btn-sm"
+                          style={{ flex: 1, minWidth: '90px', justifyContent: 'center', background: '#16A34A', color: '#FFFFFF', border: 'none', fontWeight: 700, textDecoration: 'none', fontSize: '11.5px' }}
+                        >
+                          Start Call
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        style={{ flex: 1, minWidth: '95px', justifyContent: 'center', fontWeight: 700, fontSize: '11.5px', background: '#FFFFFF' }}
+                        onClick={() => {
+                          setSidePanelRow(row);
+                          setSidePanelMode('timeline');
+                        }}
+                      >
+                        View History
+                      </button>
+                      {phone && (
+                        <a
+                          href={`https://wa.me/91${phone}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-sm btn-outline"
+                          style={{ flex: 1, minWidth: '95px', justifyContent: 'center', fontWeight: 700, fontSize: '11.5px', color: '#15803D', borderColor: '#BBF7D0', background: '#F0FDF4', textDecoration: 'none' }}
+                        >
+                          Message Parent
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {/* Campus Visiting Mobile Card List View (Exact Image 3 for <= 768px) */}
+          {section === 'campus-visiting' && (
+            <div className="cc-mobile-cards">
+              {pagedRows.map((row) => {
+                const phone = cleanPhone(row.parentPhone);
+                const isOffline = row.mode === 'OFFLINE';
+                const isCompleted = String(row.status || '').toUpperCase() === 'COMPLETED';
+                return (
+                  <div
+                    key={`mob-vis-${row.id}`}
+                    style={{
+                      background: '#FFFFFF',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: '12px',
+                      padding: '14px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                      boxShadow: '0 2px 6px rgba(15,23,42,0.04)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '12px', fontWeight: 800, color: '#475569' }}>{row.leadNumber}</span>
+                      <span
+                        style={{
+                          fontSize: '10.5px',
+                          fontWeight: 800,
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                          background: isOffline ? '#FEF3C7' : '#DBEAFE',
+                          color: isOffline ? '#B45309' : '#1D4ED8',
+                        }}
+                      >
+                        {isOffline ? 'OFFLINE CAMPUS VISIT' : 'ONLINE VISIT (ZOOM)'}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
+                      {row.studentName}
+                      {(row.classGrade || row.board) && (
+                        <span style={{ fontWeight: 500, color: '#475569', fontSize: '12.5px' }}>
+                          {' '}• {[row.classGrade, row.board].filter(Boolean).join(' • ')}
+                        </span>
+                      )}
+                    </div>
+
+                    <div style={{ fontSize: '12.5px', color: '#334155', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <CrmIcon name="users" size={13} color="#64748B" />
+                      <span>
+                        <strong>{row.parentName}</strong> • {formatPhoneDisplay(row.parentPhone)}
+                      </span>
+                    </div>
+
+                    {row.schoolName && (
+                      <div style={{ fontSize: '12.5px', color: '#1D4ED8', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <CrmIcon name="building" size={13} color="#2563EB" />
+                        <span>{row.schoolName}</span>
+                      </div>
+                    )}
+
+                    <div style={{ fontSize: '12.5px', color: '#0F172A', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <CrmIcon name="calendar" size={13} color={isOffline ? '#D97706' : '#2563EB'} />
+                      <span>
+                        {formatIstDateTime(row.scheduledAt)}
+                        {row.isToday ? ' (Today)' : row.isTomorrow ? ' (Tomorrow)' : row.isYesterday ? ' (Yesterday)' : ''}
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          fontSize: '10.5px',
+                          fontWeight: 800,
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          background: isCompleted ? '#DCFCE7' : '#FEF3C7',
+                          color: isCompleted ? '#166534' : '#92400E',
+                        }}
+                      >
+                        {String(row.status || 'SCHEDULED').replace(/_/g, ' ')}
+                      </span>
+                      {row.parentNote && (
+                        <span style={{ fontSize: '11.5px', color: '#475569' }}>{row.parentNote}</span>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+                      {phone && (
+                        <a
+                          href={`tel:+91${phone}`}
+                          className="btn btn-sm btn-outline"
+                          style={{ flex: 1, minWidth: '80px', justifyContent: 'center', fontWeight: 700, fontSize: '11.5px', textDecoration: 'none', color: '#0F172A' }}
+                        >
+                          Call
+                        </a>
+                      )}
+                      {phone && (
+                        <a
+                          href={`https://wa.me/91${phone}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-sm btn-outline"
+                          style={{ flex: 1, minWidth: '85px', justifyContent: 'center', fontWeight: 700, fontSize: '11.5px', color: '#15803D', borderColor: '#BBF7D0', background: '#F0FDF4', textDecoration: 'none' }}
+                        >
+                          WhatsApp
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        style={{ flex: 1, minWidth: '90px', justifyContent: 'center', fontWeight: 700, fontSize: '11.5px' }}
+                        onClick={() => openStudentRecordForRow(row.leadId)}
+                      >
+                        Open Visit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        style={{ flex: 1, minWidth: '85px', justifyContent: 'center', fontWeight: 700, fontSize: '11.5px' }}
+                        onClick={() => onNavigateTab('school-visits')}
+                      >
+                        Reschedule
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {/* Admission Mobile Card List View (Exact Image 2 for <= 768px) */}
+          {section === 'admission' && (
+            <div className="cc-mobile-cards">
+              {pagedRows.map((row) => {
+                const phone = cleanPhone(row.parentPhone);
+                const isPaid = row.paidFee > 0;
+                return (
+                  <div
+                    key={`mob-adm-${row.id}`}
+                    style={{
+                      background: '#FFFFFF',
+                      border: '1px solid #E2E8F0',
+                      borderRadius: '12px',
+                      padding: '14px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                      boxShadow: '0 2px 6px rgba(15,23,42,0.04)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '12px', fontWeight: 800, color: '#475569' }}>
+                        {row.leadNumber} ({row.version})
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '10.5px',
+                          fontWeight: 800,
+                          padding: '3px 9px',
+                          borderRadius: '999px',
+                          background: row.isFuture ? '#EDE9FE' : isPaid ? '#DCFCE7' : '#FEF3C7',
+                          color: row.isFuture ? '#5B21B6' : isPaid ? '#166534' : '#B45309',
+                        }}
+                      >
+                        {row.isFuture ? 'UPCOMING ADMISSION' : row.stageLabel}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: '14px', fontWeight: 800, color: '#0F172A' }}>
+                      {row.studentName}
+                      {(row.classGrade || row.board) && (
+                        <span style={{ fontWeight: 500, color: '#475569', fontSize: '12.5px' }}>
+                          {' '}• {[row.classGrade, row.board].filter(Boolean).join(' • ')}
+                        </span>
+                      )}
+                    </div>
+
+                    <div style={{ fontSize: '12.5px', color: '#334155', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <CrmIcon name="users" size={13} color="#64748B" />
+                      <span>
+                        <strong>{row.parentName}</strong> • {formatPhoneDisplay(row.parentPhone)}
+                      </span>
+                    </div>
+
+                    {row.schoolName && (
+                      <div style={{ fontSize: '12.5px', color: '#1D4ED8', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <CrmIcon name="building" size={13} color="#2563EB" />
+                        <span>{row.schoolName}</span>
+                      </div>
+                    )}
+
+                    <div style={{ fontSize: '12.5px', color: '#0F172A', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <CrmIcon name="calendar" size={13} color="#16A34A" />
+                      <span>
+                        {formatIstDateTime(row.scheduledAt)}
+                        {row.isToday ? ' (Today)' : row.isTomorrow ? ' (Tomorrow)' : row.isFuture ? ' (Future)' : row.isYesterday ? ' (Yesterday)' : ''}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: '12px', background: '#F8FAFC', padding: '7px 10px', borderRadius: '8px', border: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                      {row.totalFee > 0 ? (
+                        <>
+                          <span style={{ fontWeight: 800, color: '#15803D' }}>Paid: ₹{row.paidFee.toLocaleString('en-IN')}</span>
+                          <span style={{ fontWeight: 700, color: '#334155' }}>Total: ₹{row.totalFee.toLocaleString('en-IN')}</span>
+                        </>
+                      ) : (
+                        <span style={{ fontWeight: 700, color: '#B45309' }}>Pending Fee Entry</span>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+                      {phone && (
+                        <a
+                          href={`https://wa.me/91${phone}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-sm"
+                          style={{ flex: 1, minWidth: '90px', justifyContent: 'center', background: '#16A34A', color: '#FFFFFF', border: 'none', fontWeight: 700, fontSize: '11.5px', textDecoration: 'none' }}
+                        >
+                          WhatsApp
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        style={{ flex: 1, minWidth: '90px', justifyContent: 'center', fontWeight: 700, fontSize: '11.5px', background: '#FFFFFF' }}
+                        onClick={() => onNavigateTab('fee-installments')}
+                      >
+                        Collect Fees
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        style={{ flex: 1, minWidth: '95px', justifyContent: 'center', fontWeight: 700, fontSize: '11.5px' }}
+                        onClick={() => openStudentRecordForRow(row.leadId)}
+                      >
+                        Student Record
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div className="table-responsive cc-desktop-table" style={{ width: '100%', overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '880px' }}>
               <thead>
                 <tr>
@@ -1801,20 +2441,41 @@ export const AdmissionPipelineView: React.FC<Props> = ({
                       {/* Date & Time OR Fee Summary */}
                       <td style={tdStyle}>
                         {section === 'admission' ? (
-                          row.totalFee > 0 ? (
-                            <div>
-                              <div style={{ fontWeight: 700, color: '#15803D', fontSize: '12.5px' }}>
-                                Paid: ₹{row.paidFee.toLocaleString('en-IN')}
+                          <div>
+                            {row.totalFee > 0 ? (
+                              <div>
+                                <div style={{ fontWeight: 700, color: '#15803D', fontSize: '12.5px' }}>
+                                  Paid: ₹{row.paidFee.toLocaleString('en-IN')}
+                                </div>
+                                <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
+                                  Total: ₹{row.totalFee.toLocaleString('en-IN')}
+                                </div>
                               </div>
-                              <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
-                                Total: ₹{row.totalFee.toLocaleString('en-IN')}
+                            ) : (
+                              <span style={{ fontSize: '12px', color: '#B45309', fontWeight: 600 }}>
+                                Pending Fee Entry
+                              </span>
+                            )}
+                            {row.scheduledAt && (
+                              <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                                <span>{formatIstDateTime(row.scheduledAt)}</span>
+                                {(row.isToday || row.isTomorrow || row.isFuture || row.isYesterday) && (
+                                  <span
+                                    style={{
+                                      fontSize: '9.5px',
+                                      fontWeight: 800,
+                                      padding: '1px 6px',
+                                      borderRadius: '999px',
+                                      background: row.isToday ? '#DCFCE7' : row.isFuture ? '#EDE9FE' : '#F1F5F9',
+                                      color: row.isToday ? '#166534' : row.isFuture ? '#5B21B6' : '#475569',
+                                    }}
+                                  >
+                                    {row.isToday ? 'TODAY' : row.isTomorrow ? 'TOMORROW' : row.isFuture ? 'FUTURE' : 'YESTERDAY'}
+                                  </span>
+                                )}
                               </div>
-                            </div>
-                          ) : (
-                            <span style={{ fontSize: '12px', color: '#B45309', fontWeight: 600 }}>
-                              Pending Fee Entry
-                            </span>
-                          )
+                            )}
+                          </div>
                         ) : (
                           <div>
                             {section === 'campus-visiting' && (
@@ -1961,6 +2622,11 @@ export const AdmissionPipelineView: React.FC<Props> = ({
                                 + Schedule {section === 'conference-call' ? 'Call' : 'Visit'}
                               </button>
                             ) : null}
+                            {row.isRescheduled && row.previousScheduledAt && (
+                              <div style={{ fontSize: '11px', color: '#94A3B8', textDecoration: 'line-through', marginTop: '4px' }}>
+                                Was: {formatIstDateTime(row.previousScheduledAt)}
+                              </div>
+                            )}
                           </div>
                         )}
                       </td>
@@ -1968,7 +2634,33 @@ export const AdmissionPipelineView: React.FC<Props> = ({
                       {/* Status / Feedback */}
                       <td style={{ ...tdStyle, maxWidth: '210px' }}>
                         {section === 'conference-call' ? (
-                          row.hasFeedback ? (
+                          row.isRescheduled ? (
+                            <div>
+                              <span
+                                style={{
+                                  display: 'inline-block',
+                                  fontSize: '10.5px',
+                                  fontWeight: 800,
+                                  background: '#FEF3C7',
+                                  color: '#B45309',
+                                  padding: '4px 9px',
+                                  borderRadius: '7px',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {row.isFuture
+                                  ? 'RESCHEDULED TO FUTURE'
+                                  : row.isToday
+                                    ? 'RESCHEDULED TO TODAY'
+                                    : 'RESCHEDULED'}
+                              </span>
+                              {(row.rescheduleReason || row.parentFeedback) && (
+                                <div style={{ fontSize: '11.5px', color: '#475569', marginTop: '4px' }}>
+                                  {row.rescheduleReason || row.parentFeedback}
+                                </div>
+                              )}
+                            </div>
+                          ) : row.hasFeedback ? (
                             <div>
                               <span
                                 style={{
@@ -1990,20 +2682,27 @@ export const AdmissionPipelineView: React.FC<Props> = ({
                               )}
                             </div>
                           ) : (
-                            <span
-                              style={{
-                                display: 'inline-block',
-                                fontSize: '11.5px',
-                                fontWeight: 700,
-                                background: '#FEF3C7',
-                                color: '#92400E',
-                                padding: '5px 10px',
-                                borderRadius: '7px',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {row.scheduledAt ? 'Scheduled' : 'Schedule Pending'}
-                            </span>
+                            <div>
+                              <span
+                                style={{
+                                  display: 'inline-block',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  background: row.scheduledAt ? '#F1F5F9' : '#FEF3C7',
+                                  color: row.scheduledAt ? '#334155' : '#92400E',
+                                  padding: '4px 10px',
+                                  borderRadius: '7px',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {row.scheduledAt ? 'Normal (Regular)' : 'Schedule Pending'}
+                              </span>
+                              {row.scheduledAt && (
+                                <div style={{ fontSize: '11px', color: '#64748B', marginTop: '3px' }}>
+                                  Scheduled directly, no changes
+                                </div>
+                              )}
+                            </div>
                           )
                         ) : section === 'campus-visiting' ? (
                           <span
@@ -2155,6 +2854,7 @@ export const AdmissionPipelineView: React.FC<Props> = ({
               </tbody>
             </table>
           </div>
+          </>
         )}
 
         {/* Pagination Footer */}
