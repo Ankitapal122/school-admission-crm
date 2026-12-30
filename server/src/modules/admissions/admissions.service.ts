@@ -2757,14 +2757,19 @@ export class AdmissionsService {
     }
 
     let nextFeedback = tour.postTourFeedback;
-    if (tour.tourType === 'CONFERENCE_CALL' && nextFeedback && String(nextFeedback).startsWith('CONCALL_JSON:')) {
-      try {
-        const meta = JSON.parse(String(nextFeedback).slice('CONCALL_JSON:'.length)) || {};
-        meta.reminder1hSent = false;
-        meta.reminder5mSent = false;
-        meta.reminder2mSent = false;
-        nextFeedback = `CONCALL_JSON:${JSON.stringify(meta)}`;
-      } catch {}
+    if (tour.tourType === 'CONFERENCE_CALL') {
+      let meta: any = {};
+      if (nextFeedback && String(nextFeedback).startsWith('CONCALL_JSON:')) {
+        try {
+          meta = JSON.parse(String(nextFeedback).slice('CONCALL_JSON:'.length)) || {};
+        } catch {}
+      }
+      meta.isRescheduled = true;
+      meta.rescheduledAt = new Date().toISOString();
+      meta.reminder1hSent = false;
+      meta.reminder5mSent = false;
+      meta.reminder2mSent = false;
+      nextFeedback = `CONCALL_JSON:${JSON.stringify(meta)}`;
     }
 
     const updated = await this.prisma.schoolTour.update({
