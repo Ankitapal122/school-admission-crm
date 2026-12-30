@@ -4254,7 +4254,7 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
             where: {
               deletedAt: null,
               nextFollowUpDate: { gte: fuFrom, lte: fuTo },
-              status: { notIn: ['admitted', 'merged', 'expired', 'suspended'] as any },
+              status: { notIn: ['admission_done', 'commission_received', 'closed', 'merged', 'expired', 'suspended'] as any },
             },
             select: {
               id: true,

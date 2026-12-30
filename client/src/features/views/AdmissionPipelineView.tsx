@@ -126,8 +126,40 @@ export const AdmissionPipelineView: React.FC<Props> = ({
   const [selectedDate, setSelectedDate] = useState('');
   const [visitModeFilter, setVisitModeFilter] = useState<'all' | 'offline' | 'online'>('all');
   const [recordFilter, setRecordFilter] = useState<'all' | 'concall' | 'visiting' | 'admitted'>('all');
-  const [selectedStudentRecordId, setSelectedStudentRecordId] = useState<string | null>(null);
+  const [selectedStudentRecordId, setSelectedStudentRecordId] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('studentRecord') || null;
+    } catch {
+      return null;
+    }
+  });
   const pendingRecordIdRef = useRef<string | null>(null);
+
+  const handleSelectStudentRecord = (id: string | null) => {
+    setSelectedStudentRecordId(id);
+    try {
+      const url = new URL(window.location.href);
+      if (id) url.searchParams.set('studentRecord', id);
+      else url.searchParams.delete('studentRecord');
+      window.history.pushState({ studentRecordId: id }, '', url.toString());
+    } catch {}
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    const mainEl = document.querySelector('.main-content') as HTMLElement | null;
+    if (mainEl) mainEl.scrollTop = 0;
+  };
+
+  useEffect(() => {
+    const onPopState = () => {
+      try {
+        const sid = new URLSearchParams(window.location.search).get('studentRecord') || null;
+        setSelectedStudentRecordId(sid);
+      } catch {
+        setSelectedStudentRecordId(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
@@ -135,7 +167,7 @@ export const AdmissionPipelineView: React.FC<Props> = ({
     pendingRecordIdRef.current = leadId || null;
     setRecordFilter('all');
     setSearch('');
-    setSelectedStudentRecordId(leadId || null);
+    handleSelectStudentRecord(leadId || null);
     onNavigateTab('pipeline:student-record');
   };
 
@@ -156,10 +188,13 @@ export const AdmissionPipelineView: React.FC<Props> = ({
     fetchTours();
     setPage(1);
     if (section === 'student-record' && pendingRecordIdRef.current) {
-      setSelectedStudentRecordId(pendingRecordIdRef.current);
+      handleSelectStudentRecord(pendingRecordIdRef.current);
       pendingRecordIdRef.current = null;
+    } else if (section !== 'student-record') {
+      handleSelectStudentRecord(null);
     } else {
-      setSelectedStudentRecordId(null);
+      const sid = new URLSearchParams(window.location.search).get('studentRecord');
+      if (!sid) setSelectedStudentRecordId(null);
     }
   }, [section]);
 
@@ -959,7 +994,7 @@ export const AdmissionPipelineView: React.FC<Props> = ({
         recordFilter={recordFilter}
         onFilterChange={setRecordFilter}
         selectedId={selectedStudentRecordId}
-        onSelectId={setSelectedStudentRecordId}
+        onSelectId={handleSelectStudentRecord}
         onNavigateTab={onNavigateTab}
         onRefresh={() => {
           fetchTours();

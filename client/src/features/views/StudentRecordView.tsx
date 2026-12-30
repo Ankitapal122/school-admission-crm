@@ -113,6 +113,13 @@ export const StudentRecordView: React.FC<Props> = ({
     ? records.find((r) => r.leadId === selectedId) || null
     : null;
 
+  // Always scroll cleanly to the top when opening a Student Record Details page or returning to list
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    const mainEl = document.querySelector('.main-content') as HTMLElement | null;
+    if (mainEl) mainEl.scrollTop = 0;
+  }, [selectedId]);
+
   useEffect(() => {
     if (!selectedRecord?.leadId) {
       setLeadDetail(null);
@@ -397,8 +404,8 @@ export const StudentRecordView: React.FC<Props> = ({
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <style>{`
-          .sr-exec-grid { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(300px, 1fr); gap: 14px; align-items: start; }
-          @media (max-width: 960px) { .sr-exec-grid { grid-template-columns: 1fr; } }
+          .sr-exec-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(265px, 1fr); gap: 14px; align-items: start; }
+          @media (max-width: 760px) { .sr-exec-grid { grid-template-columns: 1fr; } }
         `}</style>
 
         {/* Row 1: Back Breadcrumb */}
@@ -610,7 +617,7 @@ export const StudentRecordView: React.FC<Props> = ({
             overflowX: 'auto',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', minWidth: '720px', gap: '6px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', minWidth: '600px', gap: '6px' }}>
             {stepperSteps.map((st, idx) => {
               const isDone = st.state === 'done';
               const isActive = st.state === 'active';
