@@ -364,6 +364,11 @@ export function CommissionsView({
         const key = `mgr:${mName.toLowerCase()}`;
         if (!map.has(key)) map.set(key, { name: mName, role: 'Manager', totalEarned: 0, admissions: 0 });
       });
+      // Fallback for Manager view when /api/users directory is restricted by RBAC
+      if (isManagerView && map.size === 0 && activeUserName) {
+        const displaySelf = String((user as any)?.fullName || (user as any)?.name || 'Manager').trim();
+        map.set(`mgr:${displaySelf.toLowerCase()}`, { name: displaySelf, role: 'Manager', totalEarned: 0, admissions: 0 });
+      }
     }
     if (!isManagerView) {
       counsellorsList.forEach((c: any) => {
@@ -375,6 +380,11 @@ export function CommissionsView({
         const key = `cou:${cName.toLowerCase()}`;
         if (!map.has(key)) map.set(key, { name: cName, role: 'Counsellor', totalEarned: 0, admissions: 0 });
       });
+      // Fallback for Counsellor view when /api/users directory is restricted by RBAC
+      if (isCounsellorView && map.size === 0 && activeUserName) {
+        const displaySelf = String((user as any)?.fullName || (user as any)?.name || 'Counsellor').trim();
+        map.set(`cou:${displaySelf.toLowerCase()}`, { name: displaySelf, role: 'Counsellor', totalEarned: 0, admissions: 0 });
+      }
     }
 
     // 2. Accumulate actual admissions & earned commission ONLY onto active registered staff cards
@@ -383,7 +393,11 @@ export function CommissionsView({
       if (it.srAmount > 0 && !isCounsellorView) {
         const mName = (it.managerName || '').trim();
         const key = `mgr:${mName.toLowerCase()}`;
-        const entry = map.get(key);
+        let entry = map.get(key);
+        if (!entry && isManagerView && mName) {
+          entry = { name: mName, role: 'Manager', totalEarned: 0, admissions: 0 };
+          map.set(key, entry);
+        }
         if (entry) {
           entry.totalEarned += it.srAmount;
           entry.admissions += 1;
@@ -393,7 +407,11 @@ export function CommissionsView({
       if (it.jrAmount > 0 && !isManagerView) {
         const cName = (it.counsellorName || '').trim();
         const key = `cou:${cName.toLowerCase()}`;
-        const entry = map.get(key);
+        let entry = map.get(key);
+        if (!entry && isCounsellorView && cName) {
+          entry = { name: cName, role: 'Counsellor', totalEarned: 0, admissions: 0 };
+          map.set(key, entry);
+        }
         if (entry) {
           entry.totalEarned += it.jrAmount;
           entry.admissions += 1;
