@@ -77,6 +77,7 @@ export default function WhatsAppBotModal({
   const fetchBotStatus = async (opts?: { waitForQr?: boolean; forceRefresh?: boolean; passiveOnly?: boolean }) => {
     try {
       const params = new URLSearchParams();
+      if (user?.id) params.set('userId', String(user.id));
       if (opts?.passiveOnly) params.set('init', 'false');
       if (opts?.waitForQr && !opts?.passiveOnly) params.set('wait', 'true');
       if (opts?.forceRefresh) params.set('refresh', 'true');

@@ -260,17 +260,30 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
     } catch {}
   }
 
+  private hasRegisteredUserCreds(sess: UserWaSession): boolean {
+    try {
+      const credsFile = path.join(sess.authDir, 'creds.json');
+      if (!fs.existsSync(credsFile)) return false;
+      const raw = JSON.parse(fs.readFileSync(credsFile, 'utf8'));
+      return Boolean(raw?.registered || raw?.me?.id);
+    } catch {
+      // If creds.json exists but is mid-write, treat as registered so we NEVER wipe an active session!
+      return fs.existsSync(path.join(sess.authDir, 'creds.json'));
+    }
+  }
+
   private clearUnregisteredUserAuthIfStale(sess: UserWaSession) {
     try {
       const credsFile = path.join(sess.authDir, 'creds.json');
       if (fs.existsSync(credsFile)) {
         const raw = JSON.parse(fs.readFileSync(credsFile, 'utf8'));
-        if (!raw?.registered) {
+        // ONLY clear if explicitly unregistered AND has no linked me.id
+        if (raw && raw.registered === false && !raw.me?.id) {
           this.clearUserAuthData(sess);
         }
       }
     } catch {
-      this.clearUserAuthData(sess);
+      // NEVER wipe auth data on a transient JSON read/parse race!
     }
   }
 
@@ -528,7 +541,9 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
 
   getStatusForUser(userId: string, autoInit = false) {
     const sess = this.getOrCreateSession(userId);
-    if (autoInit && !sess.isConnected && !sess.sock && !sess.isInitializing) {
+    const hasSavedRegistered = this.hasRegisteredUserCreds(sess);
+    // Always auto-restore a user's saved registered session if socket dropped or after refresh/restart
+    if ((autoInit || hasSavedRegistered) && !sess.isConnected && !sess.sock && !sess.isInitializing) {
       sess.qrAttempts = 0;
       this.initSocketForUser(sess.userId).catch(() => {});
     }
@@ -538,21 +553,25 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       activeNumber: sess.activeNumber,
       phone: sess.activeNumber ? sess.activeNumber.slice(-10) : null,
       displayNumber: sess.activeNumber ? `+${sess.activeNumber}` : null,
-      qrCodeDataUrl: sess.qrCodeDataUrl,
+      qrCodeDataUrl: sess.isConnected ? null : sess.qrCodeDataUrl,
       method: 'PERSONAL_SESSION',
       status: sess.isConnected
         ? 'CONNECTED'
-        : sess.qrCodeDataUrl
-          ? 'SCAN_QR_REQUIRED'
-          : sess.isInitializing || sess.sock
-            ? 'INITIALIZING'
-            : 'IDLE',
+        : hasSavedRegistered
+          ? 'RECONNECTING'
+          : sess.qrCodeDataUrl
+            ? 'SCAN_QR_REQUIRED'
+            : sess.isInitializing || sess.sock
+              ? 'INITIALIZING'
+              : 'IDLE',
     };
   }
 
   async getStatusFastForUser(userId: string, autoInit = false, waitMs = 0, forceRefresh = false) {
     const sess = this.getOrCreateSession(userId);
-    if (forceRefresh && !sess.isConnected) {
+    const hasSavedRegistered = this.hasRegisteredUserCreds(sess);
+    // Never destroy/clear an already connected or registered session unless user explicitly clicked Disconnect
+    if (forceRefresh && !sess.isConnected && !hasSavedRegistered) {
       this.destroyUserSocket(sess, true);
       this.clearUnregisteredUserAuthIfStale(sess);
       sess.lastPairingCodeByPhone.clear();
@@ -561,14 +580,14 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
       sess.qrCodeDataUrl = null;
       sess.isInitializing = false;
       this.initSocketForUser(sess.userId).catch(() => {});
-    } else if (autoInit && !sess.isConnected && !sess.sock && !sess.isInitializing) {
+    } else if ((autoInit || hasSavedRegistered) && !sess.isConnected && !sess.sock && !sess.isInitializing) {
       this.clearUnregisteredUserAuthIfStale(sess);
       sess.qrAttempts = 0;
       sess.consecutiveConnectErrors = 0;
       this.initSocketForUser(sess.userId).catch(() => {});
     }
 
-    if (waitMs > 0 && !sess.isConnected && !sess.qrCodeDataUrl) {
+    if (waitMs > 0 && !sess.isConnected && (!sess.qrCodeDataUrl || hasSavedRegistered)) {
       await this.waitForUserQrOrConnect(sess, waitMs);
     }
 

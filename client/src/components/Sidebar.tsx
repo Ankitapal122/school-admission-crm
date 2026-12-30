@@ -213,8 +213,8 @@ export default function Sidebar({
             onMouseEnter={() => {
               // Pre-warm ONLY the currently logged-in user's isolated Baileys QR socket on hover
               const tk = localStorage.getItem('crm_token') || sessionStorage.getItem('crm_token') || '';
-              if (tk) {
-                fetch('/api/whatsapp/bot/status?init=true', {
+              if (tk && user?.id) {
+                fetch(`/api/whatsapp/bot/status?init=true&userId=${encodeURIComponent(String(user.id))}`, {
                   credentials: 'include',
                   cache: 'no-store',
                   headers: { Authorization: `Bearer ${tk}` },

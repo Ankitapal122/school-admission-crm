@@ -88,9 +88,15 @@ export class WhatsappBotController {
       try {
         const parts = token.split('.');
         if (parts.length < 2) return null;
-        const payload = JSON.parse(Buffer.from(parts[1], 'base64').toString());
+        const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
         if (payload?.sub || payload?.id) return String(payload.sub || payload.id);
-      } catch {}
+      } catch {
+        try {
+          const parts = token.split('.');
+          const payload = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));
+          if (payload?.sub || payload?.id) return String(payload.sub || payload.id);
+        } catch {}
+      }
       return null;
     };
     if (auth.startsWith('Bearer ')) {
