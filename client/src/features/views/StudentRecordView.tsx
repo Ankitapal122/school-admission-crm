@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { apiCall } from '../../lib/api';
 import CrmIcon from '../../components/CrmIcon';
 
 interface Props {
@@ -93,10 +94,30 @@ export const StudentRecordView: React.FC<Props> = ({
   onRefresh,
 }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [leadDetail, setLeadDetail] = useState<any | null>(null);
 
   const selectedRecord = selectedId
     ? records.find((r) => r.leadId === selectedId) || null
     : null;
+
+  useEffect(() => {
+    if (!selectedRecord?.leadId) {
+      setLeadDetail(null);
+      return;
+    }
+    let active = true;
+    apiCall(`/leads/${selectedRecord.leadId}`, 'GET', null, { skipCache: true })
+      .then((res) => {
+        if (!active) return;
+        setLeadDetail(res?.lead || res?.data || res || null);
+      })
+      .catch(() => {
+        if (active) setLeadDetail(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedRecord?.leadId]);
 
   // =========================================================================
   // SCREEN 2: DETAIL VIEW (EXACT IMAGE 3 LAYOUT when clicking "View")
@@ -229,6 +250,96 @@ export const StudentRecordView: React.FC<Props> = ({
           </div>
         </div>
 
+        {/* Section 0: Manager First Contact & Schools Sent History (with Exact Date & Time) */}
+        {(() => {
+          const callLogs = Array.isArray(leadDetail?.callLogs) ? leadDetail.callLogs : [];
+          const sortedCalls = [...callLogs].sort(
+            (a: any, b: any) => new Date(a.calledAt || a.createdAt || 0).getTime() - new Date(b.calledAt || b.createdAt || 0).getTime(),
+          );
+          const firstCall = sortedCalls[0] || null;
+          const shortlists = Array.isArray(leadDetail?.shortlists) ? leadDetail.shortlists : [];
+          const remarks = Array.isArray(leadDetail?.remarks) ? leadDetail.remarks : [];
+          const schoolDispatchRemarks = remarks.filter((r: any) =>
+            /sent.*school|whatsapp.*school|school.*sent|dispatched/i.test(String(r.content || '')),
+          );
+          return (
+            <div className="card" style={{ padding: '18px 22px', borderRadius: '14px', border: '1px solid #E2E8F0' }}>
+              <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <CrmIcon name="clock" size={16} color="#1D4ED8" />
+                Manager First Contact &amp; Schools Dispatched History
+              </h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '8px 10px', background: '#F8FAFC', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
+                  <span>
+                    <strong style={{ color: '#0F172A' }}>First Manager Contact:</strong>{' '}
+                    {firstCall ? `${firstCall.outcome ? String(firstCall.outcome).replace(/_/g, ' ') : 'Called'} (${firstCall.notes || 'Call logged'})` : 'Not called yet'}
+                  </span>
+                  <strong style={{ color: '#1D4ED8' }}>
+                    {firstCall ? formatIstDateTime(firstCall.calledAt || firstCall.createdAt) : '-'}
+                  </strong>
+                </div>
+
+                {shortlists.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#475569' }}>
+                      Schools Shortlisted / Sent ({shortlists.length}):
+                    </div>
+                    {shortlists.map((sl: any, idx: number) => (
+                      <div
+                        key={sl.id || idx}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: '8px',
+                          padding: '7px 10px',
+                          background: '#F0FDF4',
+                          borderRadius: '8px',
+                          border: '1px solid #BBF7D0',
+                          fontSize: '12.5px',
+                        }}
+                      >
+                        <strong style={{ color: '#166534' }}>
+                          {idx + 1}. {sl.school?.name || sl.schoolName || 'Partner School'}
+                        </strong>
+                        <span style={{ color: '#15803D', fontWeight: 600 }}>
+                          Sent On: {formatIstDateTime(sl.createdAt || sl.updatedAt)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : schoolDispatchRemarks.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    {schoolDispatchRemarks.slice(0, 6).map((rk: any, idx: number) => (
+                      <div
+                        key={rk.id || idx}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          flexWrap: 'wrap',
+                          gap: '8px',
+                          padding: '7px 10px',
+                          background: '#F0FDF4',
+                          borderRadius: '8px',
+                          border: '1px solid #BBF7D0',
+                          fontSize: '12.5px',
+                        }}
+                      >
+                        <span style={{ color: '#166534' }}>{rk.content}</span>
+                        <span style={{ color: '#15803D', fontWeight: 600 }}>{formatIstDateTime(rk.createdAt)}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '12.5px', color: '#64748B' }}>
+                    No schools sent on WhatsApp recorded yet.
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Section 1: Conference Call History (Horizontal Rows — Exact Image 3) */}
         <div className="card" style={{ padding: '18px 22px', borderRadius: '14px', border: '1px solid #E2E8F0' }}>
           <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -284,10 +395,33 @@ export const StudentRecordView: React.FC<Props> = ({
                           cc.parentFeedback ? `Parent: ${cc.parentFeedback}` : '',
                           cc.schoolFeedback ? `School: ${cc.schoolFeedback}` : '',
                           cc.alternativeSchoolName ? `Next School: ${cc.alternativeSchoolName}` : '',
+                          cc.isRescheduled && cc.rescheduleReason ? `Reschedule Reason: ${cc.rescheduleReason}` : '',
                         ]
                           .filter(Boolean)
                           .join(' — ') || (cc.outcome ? String(cc.outcome).replace(/_/g, ' ') : 'Awaiting feedback')}
                       </span>
+                      {Array.isArray(cc.rescheduleHistory) && cc.rescheduleHistory.length > 0 && (
+                        <div style={{ width: '100%', marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          {cc.rescheduleHistory.map((rh: any, rIdx: number) => (
+                            <div
+                              key={rIdx}
+                              style={{
+                                fontSize: '11.5px',
+                                background: '#FFFBEB',
+                                border: '1px solid #FDE68A',
+                                color: '#92400E',
+                                borderRadius: '6px',
+                                padding: '4px 8px',
+                              }}
+                            >
+                              <strong>Rescheduled #{rIdx + 1}:</strong>{' '}
+                              {rh.previousScheduledAt ? `${formatIstDateTime(rh.previousScheduledAt)} -> ` : ''}
+                              <strong>{formatIstDateTime(rh.newScheduledAt)}</strong>
+                              {rh.reason ? ` | Reason: ${rh.reason}` : ''}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -354,12 +488,40 @@ export const StudentRecordView: React.FC<Props> = ({
                           ? String(v.parentRating).replace(/_/g, ' ')
                           : String(v.status || 'Scheduled').replace(/_/g, ' ')}
                       </span>
-                      {(v.parentNote || v.alternativeSchoolName) && (
+                      {(v.parentNote || v.alternativeSchoolName || v.rescheduleReason) && (
                         <span style={{ fontSize: '12px', color: '#475569' }}>
-                          {[v.parentNote, v.alternativeSchoolName ? `Tried: ${v.alternativeSchoolName}` : '']
+                          {[
+                            v.parentNote,
+                            v.alternativeSchoolName ? `Tried: ${v.alternativeSchoolName}` : '',
+                            v.isRescheduled && v.rescheduleReason && v.rescheduleReason !== v.parentNote
+                              ? `Reschedule Reason: ${v.rescheduleReason}`
+                              : '',
+                          ]
                             .filter(Boolean)
                             .join(' — ')}
                         </span>
+                      )}
+                      {Array.isArray(v.rescheduleHistory) && v.rescheduleHistory.length > 0 && (
+                        <div style={{ width: '100%', marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          {v.rescheduleHistory.map((rh: any, rIdx: number) => (
+                            <div
+                              key={rIdx}
+                              style={{
+                                fontSize: '11.5px',
+                                background: '#FFFBEB',
+                                border: '1px solid #FDE68A',
+                                color: '#92400E',
+                                borderRadius: '6px',
+                                padding: '4px 8px',
+                              }}
+                            >
+                              <strong>Rescheduled #{rIdx + 1}:</strong>{' '}
+                              {rh.previousScheduledAt ? `${formatIstDateTime(rh.previousScheduledAt)} -> ` : ''}
+                              <strong>{formatIstDateTime(rh.newScheduledAt)}</strong>
+                              {rh.reason ? ` | Reason: ${rh.reason}` : ''}
+                            </div>
+                          ))}
+                        </div>
                       )}
                     </div>
                   </div>

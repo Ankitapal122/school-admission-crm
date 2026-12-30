@@ -544,16 +544,20 @@ export const AdmissionPipelineView: React.FC<Props> = ({
       if (ts > entry.lastActivityTs) entry.lastActivityTs = ts;
 
       if (t.tourType === 'CONFERENCE_CALL') {
-        const meta = parseConCallPayload(t.postTourFeedback);
+        const meta: any = parseConCallPayload(t.postTourFeedback);
         entry.conCalls.push({
           id: t.id,
           schoolName,
           scheduledAt: t.scheduledAt,
+          createdAt: t.createdAt || null,
           status: t.status || 'SCHEDULED',
           outcome: meta.outcome || '',
           parentFeedback: meta.parentFeedback || '',
           schoolFeedback: meta.schoolFeedback || '',
           alternativeSchoolName: meta.alternativeSchoolName || '',
+          isRescheduled: Boolean(meta.isRescheduled),
+          rescheduleReason: meta.rescheduleReason || '',
+          rescheduleHistory: Array.isArray(meta.rescheduleHistory) ? meta.rescheduleHistory : [],
         });
 
         // Also capture inline Online / Offline Visit inside Con Call card
@@ -570,6 +574,8 @@ export const AdmissionPipelineView: React.FC<Props> = ({
             schoolNote: v.schoolNote || '',
             finalDecision: v.finalDecision || '',
             alternativeSchoolName: v.alternativeSchoolName || '',
+            isRescheduled: Boolean(v.isRescheduled),
+            rescheduleHistory: Array.isArray(v.rescheduleHistory) ? v.rescheduleHistory : [],
           };
           if (v.mode === 'OFFLINE_CAMPUS') entry.offlineVisits.push(visitItem);
           else entry.onlineVisits.push(visitItem);
@@ -586,28 +592,60 @@ export const AdmissionPipelineView: React.FC<Props> = ({
           }
         }
       } else if (['ONLINE_ZOOM', 'VISIT_PHYSICAL', 'OFFLINE_CAMPUS', 'RESCHEDULED'].includes(t.tourType)) {
-        const isOffline =
-          t.tourType === 'VISIT_PHYSICAL' ||
-          t.tourType === 'OFFLINE_CAMPUS' ||
-          String(t.postTourFeedback || '').toLowerCase().includes('offline');
-        const noteText =
-          typeof t.postTourFeedback === 'string' && !t.postTourFeedback.startsWith('CONCALL_JSON:')
-            ? t.postTourFeedback
-            : '';
-        const visitItem = {
-          id: t.id,
-          schoolName,
-          scheduledAt: t.scheduledAt,
-          status: t.tourType === 'RESCHEDULED' ? `Rescheduled (${t.status || 'SCHEDULED'})` : t.status || 'SCHEDULED',
-          parentRating: '',
-          parentNote: noteText,
-          schoolResponse: '',
-          schoolNote: '',
-          finalDecision: '',
-          alternativeSchoolName: '',
-        };
-        if (isOffline) entry.offlineVisits.push(visitItem);
-        else entry.onlineVisits.push(visitItem);
+        let vMeta: any = {};
+        let noteText = '';
+        if (typeof t.postTourFeedback === 'string' && t.postTourFeedback.startsWith('VISIT_JSON:')) {
+          try {
+            vMeta = JSON.parse(t.postTourFeedback.slice('VISIT_JSON:'.length)) || {};
+            noteText = vMeta.notes || vMeta.rescheduleReason || '';
+          } catch {}
+        } else if (typeof t.postTourFeedback === 'string' && !t.postTourFeedback.startsWith('CONCALL_JSON:')) {
+          noteText = t.postTourFeedback;
+        }
+        const isConCallResched =
+          t.tourType === 'RESCHEDULED' && /con\s*call|conference/i.test(String(noteText || ''));
+        if (isConCallResched) {
+          entry.conCalls.push({
+            id: t.id,
+            schoolName,
+            scheduledAt: t.scheduledAt,
+            createdAt: t.createdAt || null,
+            status: `Rescheduled (${t.status || 'SCHEDULED'})`,
+            outcome: '',
+            parentFeedback: noteText,
+            schoolFeedback: '',
+            alternativeSchoolName: '',
+            isRescheduled: true,
+            rescheduleReason: noteText,
+            rescheduleHistory: Array.isArray(vMeta.rescheduleHistory) ? vMeta.rescheduleHistory : [],
+          });
+        } else {
+          const isOffline =
+            t.tourType === 'VISIT_PHYSICAL' ||
+            t.tourType === 'OFFLINE_CAMPUS' ||
+            String(noteText || '').toLowerCase().includes('offline');
+          const visitItem = {
+            id: t.id,
+            schoolName,
+            scheduledAt: t.scheduledAt,
+            createdAt: t.createdAt || null,
+            status:
+              t.tourType === 'RESCHEDULED' || vMeta.isRescheduled
+                ? `Rescheduled (${t.status || 'SCHEDULED'})`
+                : t.status || 'SCHEDULED',
+            parentRating: '',
+            parentNote: noteText,
+            schoolResponse: '',
+            schoolNote: '',
+            finalDecision: '',
+            alternativeSchoolName: '',
+            isRescheduled: t.tourType === 'RESCHEDULED' || Boolean(vMeta.isRescheduled),
+            rescheduleReason: vMeta.rescheduleReason || (t.tourType === 'RESCHEDULED' ? noteText : ''),
+            rescheduleHistory: Array.isArray(vMeta.rescheduleHistory) ? vMeta.rescheduleHistory : [],
+          };
+          if (isOffline) entry.offlineVisits.push(visitItem);
+          else entry.onlineVisits.push(visitItem);
+        }
       }
     }
 

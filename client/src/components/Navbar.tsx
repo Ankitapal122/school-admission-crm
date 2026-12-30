@@ -64,6 +64,7 @@ export default function Navbar({
 
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [popupAlerts, setPopupAlerts] = useState<NotificationItem[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const [pendingLogCount, setPendingLogCount] = useState<number>(0);
   const [offlineCount, setOfflineCount] = useState<number>(0);
@@ -175,6 +176,13 @@ export default function Navbar({
         } catch {}
         if (onShowToast && payload?.title) {
           onShowToast(`${payload.title}: ${payload.message}`, 'warning');
+        }
+        const urgentTypes = ['concall_5m_alert', 'visit_5m_alert', 'zoom_tour_1h_alert', 'followup_due'];
+        if (payload?.title && urgentTypes.includes(String(payload.type || '').toLowerCase())) {
+          setPopupAlerts((prev) => {
+            if (prev.some((x) => x.id === payload.id)) return prev;
+            return [payload, ...prev.slice(0, 3)];
+          });
         }
       });
       socket.on('lead_created', (payload: { lead?: any }) => {
@@ -832,6 +840,125 @@ export default function Navbar({
             <CrmIcon name="x" size={13} color="#92400E" />
             Exit Preview
           </button>
+        </div>
+      )}
+
+      {/* Floating Real-Time Manager Reminder Popups (Con Call / Online Visit / Offline Visit / Rescheduled / Callback) */}
+      {popupAlerts.length > 0 && (
+        <div
+          style={{
+            position: 'fixed',
+            top: '72px',
+            right: '20px',
+            zIndex: 9999,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+            maxWidth: '400px',
+            width: 'calc(100vw - 32px)',
+          }}
+        >
+          {popupAlerts.map((alert) => {
+            const t = String(alert.type || '').toLowerCase();
+            const isConCall = t.includes('concall');
+            const isFollowUp = t.includes('followup');
+            const badgeLabel = isConCall
+              ? 'CONFERENCE CALL ALERT'
+              : isFollowUp
+                ? 'CALLBACK REMINDER'
+                : 'SCHOOL VISIT ALERT';
+            return (
+              <div
+                key={alert.id}
+                style={{
+                  background: '#FFFFFF',
+                  border: '1.5px solid #1D4ED8',
+                  borderLeft: '5px solid #1D4ED8',
+                  borderRadius: '12px',
+                  boxShadow: '0 14px 36px rgba(15, 23, 42, 0.2)',
+                  padding: '14px 16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <span
+                    style={{
+                      fontSize: '10px',
+                      fontWeight: 800,
+                      letterSpacing: '0.06em',
+                      color: '#1D4ED8',
+                      background: '#EFF6FF',
+                      border: '1px solid #BFDBFE',
+                      borderRadius: '999px',
+                      padding: '2px 9px',
+                    }}
+                  >
+                    {badgeLabel}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Dismiss alert"
+                    onClick={() => setPopupAlerts((prev) => prev.filter((x) => x.id !== alert.id))}
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      color: '#64748B',
+                      cursor: 'pointer',
+                      padding: '2px',
+                      display: 'inline-flex',
+                    }}
+                  >
+                    <CrmIcon name="x" size={14} color="#64748B" />
+                  </button>
+                </div>
+                <div style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A', lineHeight: 1.35 }}>
+                  {alert.title}
+                </div>
+                <div style={{ fontSize: '12.5px', color: '#334155', lineHeight: 1.45 }}>
+                  {alert.message}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '2px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setPopupAlerts((prev) => prev.filter((x) => x.id !== alert.id))}
+                    style={{
+                      padding: '5px 12px',
+                      borderRadius: '7px',
+                      border: '1px solid #CBD5E1',
+                      background: '#FFFFFF',
+                      color: '#475569',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Dismiss
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPopupAlerts((prev) => prev.filter((x) => x.id !== alert.id));
+                      onSelectTab(isFollowUp ? 'leads' : 'school-visits');
+                    }}
+                    style={{
+                      padding: '5px 13px',
+                      borderRadius: '7px',
+                      border: 'none',
+                      background: '#1D4ED8',
+                      color: '#FFFFFF',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {isFollowUp ? 'Open Leads' : 'Open Visits'}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 

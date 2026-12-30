@@ -3853,6 +3853,20 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
           // 1) Manager Dashboard Alert:
           //    - For Conference Calls: 5 minutes before, ONLY to the particular Manager assigned to this lead
           //    - For Online/Offline Visits: 1 hour before (assigned manager first, or managers/admins)
+          const isRescheduledAny =
+            tour.tourType === 'RESCHEDULED' ||
+            Boolean(ccMeta?.isRescheduled) ||
+            (typeof tour.postTourFeedback === 'string' &&
+              tour.postTourFeedback.startsWith('VISIT_JSON:') &&
+              tour.postTourFeedback.includes('"isRescheduled":true'));
+          const alertModeTitle = isConCall
+            ? isRescheduledAny
+              ? 'Rescheduled Conference Call'
+              : 'Conference Call'
+            : isRescheduledAny
+              ? `Rescheduled ${modeLabel}`
+              : modeLabel;
+
           const keyMgr5m = `${tour.id}:${schedTs}:mgr5m`;
           if (isConCall) {
             if (
@@ -3865,8 +3879,8 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
               try {
                 await this.notifyAssignedManagerOnly(tour.lead, {
                   type: 'concall_5m_alert',
-                  title: `5-Min Con Call Alert: ${studentDisplay} & ${schoolName} (${timeLabel})`,
-                  message: `Your Conference Call between Parent ${parentDisplay} (${studentDisplay}) and ${schoolName} starts in ${Math.max(1, diffMin)} min at ${timeLabel}.`,
+                  title: `${alertModeTitle} in 5 Mins: ${studentDisplay} & ${schoolName} (${timeLabel.toUpperCase()} IST)`,
+                  message: `Your ${alertModeTitle} between Parent ${parentDisplay} (Student: ${studentDisplay}) and ${schoolName} starts in ${Math.max(1, diffMin)} min at ${timeLabel.toUpperCase()} IST.`,
                   relatedEntityId: tour.id,
                   relatedEntityType: 'tour',
                   link: `/tours`,
@@ -3884,8 +3898,8 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
               try {
                 await this.notifyAssignedManagerOnly(tour.lead, {
                   type: 'zoom_tour_1h_alert',
-                  title: `1-Hour Reminder: ${modeLabel} (${timeLabel})`,
-                  message: `Parent ${parentDisplay} (${studentDisplay}) has a ${modeLabel} with ${schoolName} at ${timeLabel} (in ${Math.max(1, diffMin)} mins).`,
+                  title: `1-Hour Reminder: ${alertModeTitle} (${timeLabel.toUpperCase()} IST)`,
+                  message: `Parent ${parentDisplay} (Student: ${studentDisplay}) has a ${alertModeTitle} with ${schoolName} at ${timeLabel.toUpperCase()} IST (in ${Math.max(1, diffMin)} mins).`,
                   relatedEntityId: tour.id,
                   relatedEntityType: 'tour',
                   link: `/tours`,
@@ -3903,8 +3917,8 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
               try {
                 await this.notifyAssignedManagerOnly(tour.lead, {
                   type: 'visit_5m_alert',
-                  title: `5-Min Visit Alert: ${studentDisplay} & ${schoolName} (${timeLabel})`,
-                  message: `${modeLabel} for ${studentDisplay} (Parent: ${parentDisplay}) with ${schoolName} starts in ${Math.max(1, diffMin)} min at ${timeLabel}.`,
+                  title: `${alertModeTitle} in 5 Mins: ${studentDisplay} & ${schoolName} (${timeLabel.toUpperCase()} IST)`,
+                  message: `${alertModeTitle} for ${studentDisplay} (Parent: ${parentDisplay}) with ${schoolName} starts in ${Math.max(1, diffMin)} min at ${timeLabel.toUpperCase()} IST.`,
                   relatedEntityId: tour.id,
                   relatedEntityType: 'tour',
                   link: `/tours`,
@@ -4151,6 +4165,20 @@ export class WhatsappBotService implements OnModuleInit, OnModuleDestroy {
                 visit.reminder1hSent = true;
                 metaChanged = true;
               }
+            }
+
+            const kMgrInline5m = `${cc.id}:inline:${vTs}:mgr5m`;
+            if (diffMinExact <= 5.5 && diffMinExact > 0 && !this.tourReminderSentKeys.has(kMgrInline5m)) {
+              this.tourReminderSentKeys.add(kMgrInline5m);
+              const inlineTitle = visit.isRescheduled ? `Rescheduled ${vModeLabel}` : vModeLabel;
+              await this.notifyAssignedManagerOnly(cc.lead, {
+                type: 'visit_5m_alert',
+                title: `${inlineTitle} in 5 Mins: ${studentDisplay} & ${schoolName} (${timeLabel.toUpperCase()} IST)`,
+                message: `${inlineTitle} for ${studentDisplay} (Parent: ${parentDisplay}) with ${schoolName} starts in ${Math.max(1, diffMin)} min at ${timeLabel.toUpperCase()} IST.`,
+                relatedEntityId: cc.id,
+                relatedEntityType: 'tour',
+                link: `/tours`,
+              }).catch(() => {});
             }
 
             const k5m = `${cc.id}:inline:${vTs}:5m`;

@@ -2687,11 +2687,34 @@ export class AdmissionsService {
     const prevVisit = existingMeta.visit && typeof existingMeta.visit === 'object' ? existingMeta.visit : {};
     const scheduledAtChanged =
       body.scheduledAt !== undefined && String(body.scheduledAt || '') !== String(prevVisit.scheduledAt || '');
+    const prevReschedHist = Array.isArray(prevVisit.rescheduleHistory) ? prevVisit.rescheduleHistory : [];
+    const nextReschedHist =
+      scheduledAtChanged && prevVisit.scheduledAt
+        ? [
+            ...prevReschedHist,
+            {
+              previousScheduledAt: prevVisit.scheduledAt,
+              newScheduledAt: body.scheduledAt,
+              reason: String(body.rescheduleReason || body.reason || 'Visit time rescheduled').trim(),
+              rescheduledAt: new Date().toISOString(),
+              mode: body.mode || prevVisit.mode || 'ONLINE_ZOOM',
+            },
+          ]
+        : prevReschedHist;
+
     const nextVisit = {
       ...prevVisit,
       ...(body.mode !== undefined ? { mode: body.mode } : {}),
       ...(body.scheduledAt !== undefined ? { scheduledAt: body.scheduledAt } : {}),
-      ...(scheduledAtChanged ? { reminder1hSent: false, reminder5mSent: false, reminder2mSent: false } : {}),
+      ...(scheduledAtChanged
+        ? {
+            isRescheduled: Boolean(prevVisit.scheduledAt),
+            rescheduleHistory: nextReschedHist,
+            reminder1hSent: false,
+            reminder5mSent: false,
+            reminder2mSent: false,
+          }
+        : {}),
       ...(body.status !== undefined ? { status: body.status } : {}),
       ...(body.parentRating !== undefined ? { parentRating: body.parentRating } : {}),
       ...(body.parentNote !== undefined ? { parentNote: String(body.parentNote || '').trim() } : {}),
@@ -2756,6 +2779,15 @@ export class AdmissionsService {
       throw new BadRequestException('Invalid scheduledAt date');
     }
 
+    const rescheduleReasonText = String(body.rescheduleReason || body.reason || body.notes || 'Rescheduled by Manager').trim();
+    const reschedEntry = {
+      previousScheduledAt: tour.scheduledAt ? new Date(tour.scheduledAt).toISOString() : null,
+      newScheduledAt: nextDate.toISOString(),
+      reason: rescheduleReasonText,
+      rescheduledAt: new Date().toISOString(),
+      mode: tour.tourType,
+    };
+
     let nextFeedback = tour.postTourFeedback;
     if (tour.tourType === 'CONFERENCE_CALL') {
       let meta: any = {};
@@ -2765,11 +2797,27 @@ export class AdmissionsService {
         } catch {}
       }
       meta.isRescheduled = true;
-      meta.rescheduledAt = new Date().toISOString();
+      meta.rescheduledAt = reschedEntry.rescheduledAt;
+      meta.rescheduleReason = rescheduleReasonText;
+      meta.rescheduleHistory = [...(Array.isArray(meta.rescheduleHistory) ? meta.rescheduleHistory : []), reschedEntry];
       meta.reminder1hSent = false;
       meta.reminder5mSent = false;
       meta.reminder2mSent = false;
       nextFeedback = `CONCALL_JSON:${JSON.stringify(meta)}`;
+    } else {
+      let vMeta: any = {};
+      if (nextFeedback && String(nextFeedback).startsWith('VISIT_JSON:')) {
+        try {
+          vMeta = JSON.parse(String(nextFeedback).slice('VISIT_JSON:'.length)) || {};
+        } catch {}
+      } else if (nextFeedback && !String(nextFeedback).startsWith('CONCALL_JSON:')) {
+        vMeta.notes = String(nextFeedback);
+      }
+      vMeta.isRescheduled = true;
+      vMeta.rescheduledAt = reschedEntry.rescheduledAt;
+      vMeta.rescheduleReason = rescheduleReasonText;
+      vMeta.rescheduleHistory = [...(Array.isArray(vMeta.rescheduleHistory) ? vMeta.rescheduleHistory : []), reschedEntry];
+      nextFeedback = `VISIT_JSON:${JSON.stringify(vMeta)}`;
     }
 
     const updated = await this.prisma.schoolTour.update({
