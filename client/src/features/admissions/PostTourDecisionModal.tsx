@@ -1,7 +1,38 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import CrmIcon from '../../components/CrmIcon';
 import { apiCall } from '../../lib/api';
 import { useAuthStore } from '../../stores/authStore';
+
+function parseFeeStringToInr(raw: any): number {
+  if (raw === null || raw === undefined) return 0;
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.round(raw);
+  const s = String(raw).replace(/,/g, '').trim();
+  if (!s) return 0;
+  const lakhMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:l|lac|lakh|lakhs)\b/i);
+  if (lakhMatch) return Math.round(parseFloat(lakhMatch[1]) * 100000);
+  const numMatch = s.match(/(\d{4,8})/);
+  if (numMatch) return Math.round(Number(numMatch[1]));
+  return 0;
+}
+
+function resolveExactSchoolFee(sc: any): { amount: number; display: string } {
+  if (!sc) return { amount: 0, display: '' };
+  const det = sc.details || {};
+  const minVal = Number(sc.minFeeAnnual || sc.fees_min || det.minFeeAnnual || det.annualFee || 0);
+  const maxVal = Number(sc.maxFeeAnnual || sc.fees_max || det.maxFeeAnnual || 0);
+  const parsedDisplay = parseFeeStringToInr(sc.feesDisplay || sc.fees_display || det.feeRange || det.fees);
+  const amount = minVal > 0 ? Math.round(minVal) : parsedDisplay > 0 ? parsedDisplay : maxVal > 0 ? Math.round(maxVal) : 0;
+  const display =
+    sc.feesDisplay ||
+    sc.fees_display ||
+    det.feeRange ||
+    (minVal > 0 && maxVal > minVal
+      ? `₹${Math.round(minVal).toLocaleString('en-IN')} – ₹${Math.round(maxVal).toLocaleString('en-IN')}`
+      : amount > 0
+        ? `₹${amount.toLocaleString('en-IN')}`
+        : '');
+  return { amount, display };
+}
 
 export interface PostTourItem {
   id: string;
@@ -65,12 +96,51 @@ export function PostTourDecisionModal({
   onShowToast: (msg: string, type?: 'success' | 'danger' | 'warning') => void;
 }) {
   const { user } = useAuthStore();
-  const defaultFee = Number(tour.school?.minFeeAnnual || tour.lead?.budgetMax || 600000);
+  const initialSchoolFee = resolveExactSchoolFee(tour.school);
+  const defaultFee = initialSchoolFee.amount || Number(tour.lead?.budgetMax || 0) || 250000;
   const staffName = (user as any)?.fullName || (user as any)?.name || '';
 
   const [proceed, setProceed] = useState<'YES' | 'NO' | null>('YES');
   const [academicYear, setAcademicYear] = useState('2026-27');
   const [fee, setFee] = useState<number>(defaultFee);
+  const [schoolFeeHint, setSchoolFeeHint] = useState<string>(initialSchoolFee.display);
+  const userEditedFeeRef = useRef(false);
+
+  // Always fetch the live proceeding school's exact fee from School Dossier so Agreed Annual Fee matches the selected school
+  useEffect(() => {
+    let active = true;
+    const targetId = tour.schoolId || tour.school?.id || '';
+    const targetName = String(tour.schoolName || tour.school?.name || '').trim().toLowerCase();
+    if (!targetId && !targetName) return;
+
+    const loadSchoolFee = async () => {
+      try {
+        let matched: any = null;
+        if (targetId) {
+          const single = await apiCall(`/schools/${targetId}`, 'GET', null, { skipCache: true }).catch(() => null);
+          matched = single?.school || single?.data || (single?.id ? single : null);
+        }
+        if (!matched && targetName) {
+          const res = await apiCall(`/schools?search=${encodeURIComponent(tour.schoolName || tour.school?.name || '')}`, 'GET', null, { skipCache: true }).catch(() => null);
+          const list = Array.isArray(res) ? res : res?.schools || res?.data || [];
+          matched =
+            list.find((s: any) => String(s?.name || '').trim().toLowerCase() === targetName) ||
+            list.find((s: any) => String(s?.name || '').trim().toLowerCase().includes(targetName)) ||
+            null;
+        }
+        if (!active || !matched) return;
+        const resolved = resolveExactSchoolFee(matched);
+        if (resolved.display) setSchoolFeeHint(resolved.display);
+        if (resolved.amount > 0 && !userEditedFeeRef.current) {
+          setFee(resolved.amount);
+        }
+      } catch {}
+    };
+    loadSchoolFee();
+    return () => {
+      active = false;
+    };
+  }, [tour.id, tour.schoolId, tour.schoolName]);
   const [mode, setMode] = useState<PlanMode | null>('FULL_PAID');
   const [milestones, setMilestones] = useState<MilestoneRow[]>([
     { id: 'm1', label: 'Full fees', pct: 100, due: todayStr() },
@@ -590,9 +660,17 @@ export function PostTourDecisionModal({
                       min={1}
                       className="form-control"
                       value={fee || ''}
-                      onChange={(e) => setFee(Number(e.target.value) || 0)}
+                      onChange={(e) => {
+                        userEditedFeeRef.current = true;
+                        setFee(Number(e.target.value) || 0);
+                      }}
                       style={{ fontWeight: 700, fontSize: '14px', background: '#FFFFFF' }}
                     />
+                    {schoolFeeHint && (
+                      <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px', fontWeight: 600 }}>
+                        {tour.schoolName || tour.school?.name || 'School'} Fee: <strong>{schoolFeeHint}</strong>
+                      </div>
+                    )}
                   </div>
                   <div>
                     <label className="form-label" style={{ fontSize: '11.5px', fontWeight: 700, color: '#1E3A8A', textTransform: 'uppercase' }}>
