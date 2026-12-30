@@ -95,6 +95,14 @@ export const StudentRecordView: React.FC<Props> = ({
 }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [leadDetail, setLeadDetail] = useState<any | null>(null);
+  const [liveFeeData, setLiveFeeData] = useState<{
+    totalFee: number;
+    totalPaid: number;
+    balanceDue: number;
+    installments: any[];
+    schoolName: string;
+    academicYear: string;
+  } | null>(null);
 
   const selectedRecord = selectedId
     ? records.find((r) => r.leadId === selectedId) || null
@@ -103,6 +111,7 @@ export const StudentRecordView: React.FC<Props> = ({
   useEffect(() => {
     if (!selectedRecord?.leadId) {
       setLeadDetail(null);
+      setLiveFeeData(null);
       return;
     }
     let active = true;
@@ -114,6 +123,62 @@ export const StudentRecordView: React.FC<Props> = ({
       .catch(() => {
         if (active) setLeadDetail(null);
       });
+
+    // Fetch live Admission & Installment records for this student so Total Fee, Paid, Remaining Balance & One-Time Full Paid show accurately
+    (async () => {
+      try {
+        const admRes = await apiCall(`/applications?leadId=${encodeURIComponent(selectedRecord.leadId)}`, 'GET', null, {
+          skipCache: true,
+        }).catch(() => null);
+        const rawList = Array.isArray(admRes)
+          ? admRes
+          : admRes?.admissions || admRes?.applications || admRes?.data?.admissions || admRes?.data || [];
+        const matchedAdms = (Array.isArray(rawList) ? rawList : []).filter(
+          (a: any) => a?.leadId === selectedRecord.leadId,
+        );
+        if (!active) return;
+        if (matchedAdms.length === 0) {
+          setLiveFeeData(null);
+          return;
+        }
+        const primaryAdm = matchedAdms[0];
+        const instRes = await apiCall(`/applications/${primaryAdm.id}/installments`, 'GET', null, {
+          skipCache: true,
+        }).catch(() => null);
+        const instList = Array.isArray(instRes)
+          ? instRes
+          : instRes?.installments || instRes?.data?.installments || instRes?.data || [];
+        const cleanInst = Array.isArray(instList) ? instList : [];
+
+        const totalFeeFromInst = cleanInst.reduce((acc: number, x: any) => acc + Number(x.amount || 0), 0);
+        const totalFee =
+          Number(primaryAdm.feeAgreed || primaryAdm.totalFee || primaryAdm.agreedFee || 0) || totalFeeFromInst;
+        const totalPaidFromInst = cleanInst.reduce((acc: number, x: any) => {
+          const isPaid = String(x.status || '').toUpperCase() === 'PAID' || Boolean(x.paidAt);
+          const paidVal = Number(x.paidAmount || (isPaid ? x.amount : 0) || 0);
+          return acc + paidVal;
+        }, 0);
+        const totalPaid =
+          totalPaidFromInst > 0
+            ? totalPaidFromInst
+            : Number(primaryAdm.paidAmount || primaryAdm.feePaid || 0);
+        const balanceDue = Math.max(0, totalFee - totalPaid);
+
+        if (active) {
+          setLiveFeeData({
+            totalFee,
+            totalPaid,
+            balanceDue,
+            installments: cleanInst,
+            schoolName: primaryAdm.schoolName || primaryAdm.school?.name || '',
+            academicYear: primaryAdm.academicYear || '2026-27',
+          });
+        }
+      } catch {
+        if (active) setLiveFeeData(null);
+      }
+    })();
+
     return () => {
       active = false;
     };
@@ -579,64 +644,227 @@ export const StudentRecordView: React.FC<Props> = ({
           )}
         </div>
 
-        {/* Section 4: Fee Payment Record */}
-        <div className="card" style={{ padding: '18px 22px', borderRadius: '14px', border: '1px solid #E2E8F0' }}>
-          <h3 style={{ margin: '0 0 12px 0', fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <CrmIcon name="rupee" size={16} color="#1D4ED8" />
-            Fee Payment Record
-            {totalPaid > 0 && (
-              <span style={{ fontSize: '12px', fontWeight: 700, color: '#15803D', marginLeft: '6px' }}>
-                (Total Paid: ₹{totalPaid.toLocaleString('en-IN')})
-              </span>
-            )}
-          </h3>
-          {selectedRecord.feePayments.length === 0 ? (
-            <div style={{ fontSize: '13px', color: '#64748B' }}>No fee payment recorded yet.</div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {selectedRecord.feePayments.map((fp: any, idx: number) => (
-                <div
-                  key={fp.id}
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'minmax(200px, 1.2fr) minmax(240px, 1.5fr) minmax(160px, 1fr)',
-                    gap: '12px',
-                    alignItems: 'center',
-                    padding: '10px 4px',
-                    borderTop: idx > 0 ? '1px solid #F1F5F9' : 'none',
-                    fontSize: '13px',
-                  }}
-                >
-                  <div>
-                    <span style={{ color: '#64748B' }}>Fee Paid Date: </span>
-                    <strong style={{ color: '#0F172A' }}>{formatIstDateOnly(fp.paidDate)}</strong>
-                  </div>
-                  <div>
-                    <span style={{ color: '#64748B' }}>Amount: </span>
-                    <strong style={{ color: '#0F172A' }}>
-                      ₹{Number(fp.amount || 0).toLocaleString('en-IN')} ({fp.title})
-                    </strong>
-                  </div>
-                  <div>
-                    <span
+        {/* Section 4: Fee Payment Record (Total Fee, Paid, Remaining Balance & One-Time Full Paid vs Installments) */}
+        {(() => {
+          const effTotalFee = liveFeeData?.totalFee || Number(latestAdm?.totalFee || 0);
+          const effTotalPaid = liveFeeData ? liveFeeData.totalPaid : totalPaid;
+          const effBalance = liveFeeData ? liveFeeData.balanceDue : Math.max(0, effTotalFee - effTotalPaid);
+          const instRows = liveFeeData?.installments || [];
+          const paidInstCount = instRows.filter(
+            (x: any) => String(x.status || '').toUpperCase() === 'PAID' || Number(x.paidAmount || 0) > 0 || Boolean(x.paidAt),
+          ).length;
+          const isFullPaidOneTime =
+            effTotalFee > 0 && effBalance === 0 && (instRows.length <= 1 || paidInstCount === 1);
+          const isFullPaidAll = effTotalFee > 0 && effBalance === 0;
+          const hasAnyFeeInfo = effTotalFee > 0 || effTotalPaid > 0 || instRows.length > 0 || selectedRecord.feePayments.length > 0;
+
+          return (
+            <div className="card" style={{ padding: '18px 22px', borderRadius: '14px', border: '1px solid #E2E8F0' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <CrmIcon name="rupee" size={16} color="#1D4ED8" />
+                  Fee Payment Record
+                </h3>
+                {hasAnyFeeInfo && (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      fontSize: '11.5px',
+                      fontWeight: 800,
+                      padding: '4px 12px',
+                      borderRadius: '999px',
+                      background: isFullPaidAll ? '#DCFCE7' : effTotalPaid > 0 ? '#FEF3C7' : '#F1F5F9',
+                      color: isFullPaidAll ? '#166534' : effTotalPaid > 0 ? '#92400E' : '#475569',
+                      border: isFullPaidAll ? '1px solid #86EFAC' : effTotalPaid > 0 ? '1px solid #FDE68A' : '1px solid #CBD5E1',
+                    }}
+                  >
+                    {isFullPaidOneTime
+                      ? 'Full Fee Paid in One Time (Balance ₹0)'
+                      : isFullPaidAll
+                        ? 'Full Fee Paid (All Installments Completed)'
+                        : effTotalPaid > 0
+                          ? `Partial / Installment Paid (Remaining: ₹${Math.round(effBalance).toLocaleString('en-IN')})`
+                          : 'Payment Pending'}
+                  </span>
+                )}
+              </div>
+
+              {!hasAnyFeeInfo ? (
+                <div style={{ fontSize: '13px', color: '#64748B' }}>No fee payment recorded yet.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {/* 3-Box Summary Strip: Total Fee | Paid | Remaining Balance */}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+                      gap: '10px',
+                    }}
+                  >
+                    <div style={{ padding: '10px 14px', borderRadius: '10px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
+                        Total School Fee
+                      </div>
+                      <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', marginTop: '2px' }}>
+                        ₹{Math.round(effTotalFee).toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                    <div style={{ padding: '10px 14px', borderRadius: '10px', background: '#F0FDF4', border: '1px solid #BBF7D0' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: '#15803D', textTransform: 'uppercase' }}>
+                        Amount Paid
+                      </div>
+                      <div style={{ fontSize: '16px', fontWeight: 800, color: '#15803D', marginTop: '2px' }}>
+                        ₹{Math.round(effTotalPaid).toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                    <div
                       style={{
-                        display: 'inline-block',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        background: '#DCFCE7',
-                        color: '#166534',
-                        padding: '4px 12px',
-                        borderRadius: '999px',
+                        padding: '10px 14px',
+                        borderRadius: '10px',
+                        background: effBalance === 0 ? '#F0FDF4' : '#FFFBEB',
+                        border: effBalance === 0 ? '1px solid #BBF7D0' : '1px solid #FDE68A',
                       }}
                     >
-                      Paid - Confirmed
-                    </span>
+                      <div
+                        style={{
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          color: effBalance === 0 ? '#15803D' : '#B45309',
+                          textTransform: 'uppercase',
+                        }}
+                      >
+                        Remaining Balance
+                      </div>
+                      <div
+                        style={{
+                          fontSize: '16px',
+                          fontWeight: 800,
+                          color: effBalance === 0 ? '#15803D' : '#B45309',
+                          marginTop: '2px',
+                        }}
+                      >
+                        ₹{Math.round(effBalance).toLocaleString('en-IN')}
+                      </div>
+                    </div>
                   </div>
+
+                  {/* Detailed Installment / Milestone Rows */}
+                  {instRows.length > 0 ? (
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      {instRows.map((ins: any, idx: number) => {
+                        const targetAmt = Number(ins.amount || 0);
+                        const isPaid = String(ins.status || '').toUpperCase() === 'PAID' || Boolean(ins.paidAt);
+                        const paidAmt = Number(ins.paidAmount || (isPaid ? targetAmt : 0) || 0);
+                        const remAmt = Math.max(0, targetAmt - paidAmt);
+                        return (
+                          <div
+                            key={ins.id || idx}
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: 'minmax(180px, 1.3fr) minmax(170px, 1.1fr) minmax(160px, 1fr) minmax(140px, 0.9fr)',
+                              gap: '10px',
+                              alignItems: 'center',
+                              padding: '10px 4px',
+                              borderTop: idx > 0 ? '1px solid #F1F5F9' : 'none',
+                              fontSize: '12.5px',
+                            }}
+                          >
+                            <div>
+                              <strong style={{ color: '#0F172A' }}>
+                                {ins.title || ins.label || `Installment ${ins.installmentNo || idx + 1}`}
+                              </strong>
+                              {ins.paymentMode && (
+                                <span style={{ color: '#64748B', fontSize: '11.5px', display: 'block' }}>
+                                  Mode: {ins.paymentMode}
+                                  {ins.transactionRef ? ` • Ref: ${ins.transactionRef}` : ''}
+                                </span>
+                              )}
+                            </div>
+                            <div>
+                              <span style={{ color: '#64748B' }}>Amount: </span>
+                              <strong style={{ color: '#0F172A' }}>₹{Math.round(targetAmt).toLocaleString('en-IN')}</strong>
+                              {paidAmt > 0 && remAmt > 0 && (
+                                <span style={{ display: 'block', fontSize: '11.5px', color: '#B45309' }}>
+                                  Paid ₹{Math.round(paidAmt).toLocaleString('en-IN')} • Due ₹{Math.round(remAmt).toLocaleString('en-IN')}
+                                </span>
+                              )}
+                            </div>
+                            <div>
+                              <span style={{ color: '#64748B' }}>{isPaid ? 'Paid Date: ' : 'Due Date: '}</span>
+                              <strong style={{ color: '#0F172A' }}>
+                                {formatIstDateOnly(isPaid ? ins.paidAt || ins.updatedAt : ins.dueDate)}
+                              </strong>
+                            </div>
+                            <div>
+                              <span
+                                style={{
+                                  display: 'inline-block',
+                                  fontSize: '11.5px',
+                                  fontWeight: 700,
+                                  padding: '3px 10px',
+                                  borderRadius: '6px',
+                                  background: isPaid ? '#DCFCE7' : '#FEF3C7',
+                                  color: isPaid ? '#166534' : '#92400E',
+                                }}
+                              >
+                                {isPaid ? 'Paid - Confirmed' : `Pending (₹${Math.round(remAmt).toLocaleString('en-IN')})`}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : selectedRecord.feePayments.length > 0 ? (
+                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                      {selectedRecord.feePayments.map((fp: any, idx: number) => (
+                        <div
+                          key={fp.id}
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: 'minmax(200px, 1.2fr) minmax(240px, 1.5fr) minmax(160px, 1fr)',
+                            gap: '12px',
+                            alignItems: 'center',
+                            padding: '10px 4px',
+                            borderTop: idx > 0 ? '1px solid #F1F5F9' : 'none',
+                            fontSize: '13px',
+                          }}
+                        >
+                          <div>
+                            <span style={{ color: '#64748B' }}>Fee Paid Date: </span>
+                            <strong style={{ color: '#0F172A' }}>{formatIstDateOnly(fp.paidDate)}</strong>
+                          </div>
+                          <div>
+                            <span style={{ color: '#64748B' }}>Amount: </span>
+                            <strong style={{ color: '#0F172A' }}>
+                              ₹{Number(fp.amount || 0).toLocaleString('en-IN')} ({fp.title})
+                            </strong>
+                          </div>
+                          <div>
+                            <span
+                              style={{
+                                display: 'inline-block',
+                                fontSize: '12px',
+                                fontWeight: 700,
+                                background: '#DCFCE7',
+                                color: '#166534',
+                                padding: '4px 12px',
+                                borderRadius: '999px',
+                              }}
+                            >
+                              Paid - Confirmed
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
-              ))}
+              )}
             </div>
-          )}
-        </div>
+          );
+        })()}
       </div>
     );
   }
