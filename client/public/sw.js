@@ -1,5 +1,5 @@
-﻿// BoardingEdu Enterprise CRM - Progressive Web App Service Worker (v12.0)
-const CACHE_NAME = 'boardingedu-crm-shell-v12';
+﻿// BoardingEdu Enterprise CRM - Progressive Web App Service Worker (v13.0)
+const CACHE_NAME = 'boardingedu-crm-shell-v13';
 const APP_SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -32,7 +32,7 @@ function buildReconnectingResponse() {
   <div class="card">
     <div class="spinner"></div>
     <h1>BoardingEdu CRM Server Waking Up</h1>
-    <p>Server temporarily restart ya wake up ho raha hai. Page automatically load ho jayega — kuch second wait karein.</p>
+    <p>The server is temporarily restarting or waking up. This page will load automatically in a few seconds — please wait.</p>
     <div class="status" id="st">Checking server connection...</div>
     <button onclick="window.location.reload()">Retry Now</button>
   </div>
