@@ -45,8 +45,10 @@ export function UserProfileView({
   // Edit Profile State
   const [isEditing, setIsEditing] = useState(false);
   const [editFullName, setEditFullName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editUpiId, setEditUpiId] = useState('');
+  const [editBankAccount, setEditBankAccount] = useState('');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
   // Change Password State
@@ -66,7 +68,8 @@ export function UserProfileView({
       if (data) {
         setProfile(data);
         setEditFullName(data.fullName || user?.fullName || '');
-        setEditPhone(data.phone || user?.phone || '');
+        setEditEmail(data.email || user?.email || '');
+        setEditPhone(String(data.phone || user?.phone || '').replace(/\D/g, '').slice(-10));
         setEditUpiId(data.upiId || '');
 
         // Sync back with authStore
@@ -92,7 +95,8 @@ export function UserProfileView({
           lastLoginAt: user.lastLoginAt,
         });
         setEditFullName(user.fullName || '');
-        setEditPhone(user.phone || '');
+        setEditEmail(user.email || '');
+        setEditPhone(String(user.phone || '').replace(/\D/g, '').slice(-10));
       }
     } finally {
       setIsLoading(false);
@@ -103,7 +107,7 @@ export function UserProfileView({
     fetchProfile();
   }, []);
 
-  // Save profile updates (Name, Phone, UPI)
+  // Save profile updates (Name, Email, Phone, UPI) + optional Password update in one click
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editFullName.trim()) {
@@ -115,28 +119,74 @@ export function UserProfileView({
       return;
     }
 
+    const wantsPasswordChange = Boolean(newPassword.trim() || confirmPassword.trim());
+    if (wantsPasswordChange) {
+      if (!currentPassword) {
+        onShowToast('Please enter your Current Password to set a new password.', 'warning');
+        return;
+      }
+      if (newPassword.length < 8) {
+        onShowToast('New password must be at least 8 characters long.', 'warning');
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        onShowToast('New password and confirm password do not match.', 'danger');
+        return;
+      }
+    }
+
     setIsSavingProfile(true);
     try {
       const cleanPhone = editPhone.trim() ? editPhone.replace(/\D/g, '').slice(-10) : '';
-      const res = await apiCall('/users/me', 'PUT', {
+      const cleanEmail = editEmail.trim().toLowerCase();
+      const payload: any = {
         fullName: editFullName.trim(),
         phone: cleanPhone,
         upiId: editUpiId.trim(),
-      });
+      };
+      if (cleanEmail) payload.email = cleanEmail;
+      if (editBankAccount.trim()) payload.bankAccount = editBankAccount.trim();
+      const res = await apiCall('/users/me', 'PUT', payload);
       const updated = res?.user || res?.data?.user || res?.data || res;
 
-      setProfile((prev) => (prev ? { ...prev, ...updated, fullName: editFullName.trim(), phone: cleanPhone } : updated));
+      if (wantsPasswordChange) {
+        await apiCall('/users/me/password', 'PUT', {
+          currentPassword,
+          newPassword,
+        });
+      }
+
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              ...updated,
+              fullName: editFullName.trim(),
+              email: cleanEmail || prev.email,
+              phone: cleanPhone,
+              upiId: editUpiId.trim(),
+            }
+          : updated
+      );
 
       if (user) {
         setUser({
           ...user,
           fullName: editFullName.trim(),
+          email: cleanEmail || user.email,
           phone: cleanPhone,
         });
       }
 
+      setEditBankAccount('');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
       setIsEditing(false);
-      onShowToast('Profile updated successfully!', 'success');
+      onShowToast(
+        wantsPasswordChange ? 'Profile & Password updated successfully!' : 'Profile updated successfully!',
+        'success'
+      );
     } catch (err: any) {
       onShowToast(err?.message || 'Failed to update profile.', 'danger');
     } finally {
@@ -326,67 +376,57 @@ export function UserProfileView({
           </div>
 
           <button
-            className={`btn ${isEditing ? 'btn-outline' : 'btn-primary'} btn-sm`}
+            className="btn btn-primary btn-sm"
             onClick={() => setIsEditing(!isEditing)}
             style={{
               padding: '8px 16px',
               fontSize: '13px',
               borderRadius: '8px',
               fontWeight: 600,
+              background: isEditing ? '#2563EB' : undefined,
             }}
           >
-            <CrmIcon name={isEditing ? 'x' : 'edit'} size={15} />
-            <span>{isEditing ? 'Cancel Edit' : 'Edit Profile'}</span>
+            <CrmIcon name="edit" size={15} />
+            <span>{isEditing ? 'Edit Profile  |  Editing Profile & Security' : 'Edit Profile'}</span>
           </button>
         </div>
       </div>
 
-      {/* Main Grid: Details + Settings */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '20px' }}>
-        {/* Card 1: Personal & Contact Information */}
-        <div className="card" style={{ padding: '20px', borderRadius: '14px' }}>
+      {/* Single Clean Centered Card (Exact Image 2 — Personal Details + Password & Security inside Edit Profile) */}
+      <style>{`
+        .up-form-row { display: grid; grid-template-columns: 185px minmax(0, 1fr); gap: 12px; align-items: center; }
+        @media (max-width: 600px) { .up-form-row { grid-template-columns: 1fr; gap: 5px; } }
+      `}</style>
+      <div style={{ width: '100%' }}>
+        <div className="card" style={{ padding: '24px 26px', borderRadius: '14px', border: '1px solid #E2E8F0' }}>
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              marginBottom: '16px',
+              marginBottom: '18px',
               borderBottom: '1px solid #E2E8F0',
               paddingBottom: '12px',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div
-                style={{
-                  background: '#EFF6FF',
-                  color: '#2563EB',
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <CrmIcon name="user" size={17} />
-              </div>
-              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#1E293B' }}>
-                Personal Details
-              </h3>
-            </div>
+            <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: '#0F172A' }}>
+              {isEditing ? 'Edit Profile' : 'Personal Details'}
+            </h3>
             {isEditing && (
-              <span style={{ fontSize: '11px', color: '#3B82F6', fontWeight: 600 }}>
-                Editing Mode Active
+              <span style={{ fontSize: '11.5px', color: '#2563EB', fontWeight: 700, background: '#EFF6FF', padding: '3px 10px', borderRadius: '999px' }}>
+                Profile &amp; Security
               </span>
             )}
           </div>
 
           {isEditing ? (
             <form onSubmit={handleSaveProfile} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
-                  Full Name *
-                </label>
+              <div style={{ fontSize: '14px', fontWeight: 800, color: '#1E293B', marginBottom: '2px' }}>
+                Personal Details
+              </div>
+
+              <div className="up-form-row">
+                <label style={{ fontSize: '13px', fontWeight: 600, color: '#64748B', margin: 0 }}>Full Name</label>
                 <input
                   type="text"
                   className="form-control"
@@ -397,81 +437,178 @@ export function UserProfileView({
                 />
               </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
-                  Mobile / Phone Number *
-                </label>
+              <div className="up-form-row">
+                <label style={{ fontSize: '13px', fontWeight: 600, color: '#64748B', margin: 0 }}>Email Address</label>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type="email"
+                    className="form-control"
+                    style={{ paddingRight: '74px' }}
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    placeholder="Enter email address"
+                    required
+                  />
+                  <span
+                    style={{
+                      position: 'absolute',
+                      right: '8px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      color: '#16A34A',
+                      fontSize: '11px',
+                      background: '#DCFCE7',
+                      padding: '2px 7px',
+                      borderRadius: '5px',
+                      fontWeight: 700,
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    Verified
+                  </span>
+                </div>
+              </div>
+
+              <div className="up-form-row">
+                <label style={{ fontSize: '13px', fontWeight: 600, color: '#64748B', margin: 0 }}>Mobile Number</label>
                 <input
                   type="tel"
                   className="form-control"
                   value={editPhone}
                   onChange={(e) => setEditPhone(e.target.value)}
                   placeholder="e.g. 9876543210"
-                  maxLength={13}
+                  maxLength={14}
                 />
-                <span style={{ fontSize: '11px', color: '#64748B', marginTop: '4px', display: 'block' }}>
-                  Used for OTP verification, WhatsApp alerts, and team communication.
+              </div>
+
+              <div className="up-form-row">
+                <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748B' }}>Employee ID</span>
+                <span style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>{displayEmpId}</span>
+              </div>
+
+              <div className="up-form-row">
+                <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748B' }}>Official Role</span>
+                <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>{displayRole}</span>
+              </div>
+
+              <div className="up-form-row">
+                <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748B' }}>Assigned Team</span>
+                <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>{displayTeam}</span>
+              </div>
+
+              <div className="up-form-row">
+                <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748B' }}>Reporting Manager</span>
+                <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>
+                  {profile?.managerName || user?.managerName || 'Unassigned'}
+                  {(profile?.managerEmail || user?.managerEmail) && (
+                    <span style={{ color: '#64748B', fontSize: '12px', fontWeight: 500 }}>
+                      {' '}({profile?.managerEmail || user?.managerEmail})
+                    </span>
+                  )}
                 </span>
               </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
-                  Email Address (Primary Login ID)
-                </label>
-                <input
-                  type="text"
-                  className="form-control"
-                  value={displayEmail}
-                  disabled
-                  style={{ background: '#F1F5F9', color: '#64748B', cursor: 'not-allowed' }}
-                />
-                <span style={{ fontSize: '11px', color: '#64748B', marginTop: '4px', display: 'block' }}>
-                  Primary email is locked for security. Contact admin to change email.
-                </span>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
-                  UPI ID (For Commission Payouts)
-                </label>
+              <div className="up-form-row">
+                <label style={{ fontSize: '13px', fontWeight: 600, color: '#64748B', margin: 0 }}>UPI ID (Payouts)</label>
                 <input
                   type="text"
                   className="form-control"
                   value={editUpiId}
                   onChange={(e) => setEditUpiId(e.target.value)}
-                  placeholder="e.g. suman@okhdfcbank"
+                  placeholder="Not registered (e.g. name@okhdfcbank)"
                 />
               </div>
 
-              <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>
+              {/* Password & Security Section inside Edit Profile (Exact Image 2) */}
+              <div style={{ borderTop: '1px solid #E2E8F0', marginTop: '8px', paddingTop: '16px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div style={{ fontSize: '14px', fontWeight: 800, color: '#1E293B' }}>
+                  Password &amp; Security
+                </div>
+
+                <div className="up-form-row">
+                  <label style={{ fontSize: '13px', fontWeight: 600, color: '#64748B', margin: 0 }}>Current Password</label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      type={showCurrentPass ? 'text' : 'password'}
+                      className="form-control"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="Enter current password (required only if changing password)"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrentPass(!showCurrentPass)}
+                      style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}
+                    >
+                      <CrmIcon name={showCurrentPass ? 'eye-off' : 'eye'} size={15} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="up-form-row">
+                  <label style={{ fontSize: '13px', fontWeight: 600, color: '#64748B', margin: 0 }}>New Password</label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      type={showNewPass ? 'text' : 'password'}
+                      className="form-control"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Min 8 characters with Uppercase, Lowercase & Number"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPass(!showNewPass)}
+                      style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}
+                    >
+                      <CrmIcon name={showNewPass ? 'eye-off' : 'eye'} size={15} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="up-form-row">
+                  <label style={{ fontSize: '13px', fontWeight: 600, color: '#64748B', margin: 0 }}>Confirm New Password</label>
+                  <input
+                    type="password"
+                    className="form-control"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Confirm new password"
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '10px', paddingTop: '14px', borderTop: '1px solid #F1F5F9' }}>
                 <button
                   type="submit"
                   className="btn btn-primary btn-sm"
                   disabled={isSavingProfile}
-                  style={{ flex: 1 }}
+                  style={{ padding: '8px 20px', fontWeight: 700, borderRadius: '8px' }}
                 >
-                  <CrmIcon name="check" size={15} />
-                  <span>{isSavingProfile ? 'Saving Changes...' : 'Save Profile Changes'}</span>
+                  <span>{isSavingProfile ? 'Saving...' : 'Save Changes'}</span>
                 </button>
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
-                  onClick={() => setIsEditing(false)}
+                  onClick={() => {
+                    setIsEditing(false);
+                    setCurrentPassword('');
+                    setNewPassword('');
+                    setConfirmPassword('');
+                  }}
+                  style={{ padding: '8px 18px', fontWeight: 600, borderRadius: '8px' }}
                 >
                   Cancel
                 </button>
               </div>
             </form>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              {/* Full Name */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: '#F8FAFC', borderRadius: '8px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: '#F8FAFC', borderRadius: '8px' }}>
                 <span style={{ fontSize: '12.5px', color: '#64748B', fontWeight: 600 }}>Full Name</span>
                 <span style={{ fontSize: '13.5px', color: '#0F172A', fontWeight: 700 }}>{displayName}</span>
               </div>
 
-              {/* Email Address */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: '#F8FAFC', borderRadius: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: '#F8FAFC', borderRadius: '8px' }}>
                 <span style={{ fontSize: '12.5px', color: '#64748B', fontWeight: 600 }}>Email Address</span>
                 <span style={{ fontSize: '13px', color: '#0F172A', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
                   {displayEmail}
@@ -481,34 +618,29 @@ export function UserProfileView({
                 </span>
               </div>
 
-              {/* Mobile Number */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: '#F8FAFC', borderRadius: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: '#F8FAFC', borderRadius: '8px' }}>
                 <span style={{ fontSize: '12.5px', color: '#64748B', fontWeight: 600 }}>Mobile Number</span>
                 <span style={{ fontSize: '13.5px', color: '#0F172A', fontWeight: 700 }}>
-                  {displayPhone ? `+91 ${displayPhone}` : '—'}
+                  {displayPhone ? `+91 ${String(displayPhone).replace(/\D/g, '').slice(-10)}` : '—'}
                 </span>
               </div>
 
-              {/* Employee ID */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: '#F8FAFC', borderRadius: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: '#F8FAFC', borderRadius: '8px' }}>
                 <span style={{ fontSize: '12.5px', color: '#64748B', fontWeight: 600 }}>Employee ID</span>
                 <span style={{ fontSize: '13.5px', color: '#2563EB', fontWeight: 800 }}>{displayEmpId}</span>
               </div>
 
-              {/* Official Role */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: '#F8FAFC', borderRadius: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: '#F8FAFC', borderRadius: '8px' }}>
                 <span style={{ fontSize: '12.5px', color: '#64748B', fontWeight: 600 }}>Official Role</span>
                 <span style={{ fontSize: '13px', color: '#0F172A', fontWeight: 700 }}>{displayRole}</span>
               </div>
 
-              {/* Assigned Team */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: '#F8FAFC', borderRadius: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: '#F8FAFC', borderRadius: '8px' }}>
                 <span style={{ fontSize: '12.5px', color: '#64748B', fontWeight: 600 }}>Assigned Team</span>
                 <span style={{ fontSize: '13px', color: '#0F172A', fontWeight: 700 }}>{displayTeam}</span>
               </div>
 
-              {/* Reporting Manager */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: '#F8FAFC', borderRadius: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: '#F8FAFC', borderRadius: '8px' }}>
                 <span style={{ fontSize: '12.5px', color: '#64748B', fontWeight: 600 }}>Reporting Manager</span>
                 <span style={{ fontSize: '13px', color: '#0F172A', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}>
                   {profile?.managerName || user?.managerName || 'Unassigned'}
@@ -520,8 +652,7 @@ export function UserProfileView({
                 </span>
               </div>
 
-              {/* UPI ID */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', background: '#F8FAFC', borderRadius: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: '#F8FAFC', borderRadius: '8px' }}>
                 <span style={{ fontSize: '12.5px', color: '#64748B', fontWeight: 600 }}>UPI ID (Payouts)</span>
                 <span style={{ fontSize: '13px', color: '#0F172A', fontWeight: 700 }}>
                   {profile?.upiId || 'Not registered'}
@@ -530,154 +661,15 @@ export function UserProfileView({
 
               <button
                 type="button"
-                className="btn btn-outline btn-sm"
+                className="btn btn-primary btn-sm"
                 onClick={() => setIsEditing(true)}
-                style={{ marginTop: '6px', width: '100%' }}
+                style={{ marginTop: '8px', width: '100%', padding: '9px 14px', fontWeight: 700, borderRadius: '8px' }}
               >
                 <CrmIcon name="edit" size={14} />
-                <span>Update Mobile No. / Name</span>
+                <span>Edit Profile &amp; Password</span>
               </button>
             </div>
           )}
-        </div>
-
-        {/* Card 2: Security & Password Settings */}
-        <div className="card" style={{ padding: '20px', borderRadius: '14px' }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              marginBottom: '16px',
-              borderBottom: '1px solid #E2E8F0',
-              paddingBottom: '12px',
-            }}
-          >
-            <div
-              style={{
-                background: '#FEF2F2',
-                color: '#DC2626',
-                width: '32px',
-                height: '32px',
-                borderRadius: '8px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <CrmIcon name="lock" size={17} />
-            </div>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#1E293B' }}>
-                Password &amp; Security
-              </h3>
-            </div>
-          </div>
-
-          <form onSubmit={handleChangePassword} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
-                Current Password *
-              </label>
-              <div style={{ position: 'relative' }}>
-                <input
-                  type={showCurrentPass ? 'text' : 'password'}
-                  className="form-control"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="Enter current password"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowCurrentPass(!showCurrentPass)}
-                  style={{
-                    position: 'absolute',
-                    right: '10px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: '#64748B',
-                  }}
-                >
-                  <CrmIcon name={showCurrentPass ? 'eye-off' : 'eye'} size={15} />
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
-                New Password *
-              </label>
-              <div style={{ position: 'relative' }}>
-                <input
-                  type={showNewPass ? 'text' : 'password'}
-                  className="form-control"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Min 8 characters with Uppercase, Lowercase & Number"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowNewPass(!showNewPass)}
-                  style={{
-                    position: 'absolute',
-                    right: '10px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: '#64748B',
-                  }}
-                >
-                  <CrmIcon name={showNewPass ? 'eye-off' : 'eye'} size={15} />
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
-                Confirm New Password *
-              </label>
-              <input
-                type="password"
-                className="form-control"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Confirm new password"
-                required
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="btn btn-primary btn-sm"
-              disabled={isChangingPass}
-              style={{ marginTop: '8px' }}
-            >
-              <CrmIcon name="key" size={15} />
-              <span>{isChangingPass ? 'Updating Password...' : 'Update Password'}</span>
-            </button>
-          </form>
-
-          <div
-            style={{
-              marginTop: '16px',
-              padding: '10px 12px',
-              background: '#F8FAFC',
-              borderRadius: '8px',
-              border: '1px solid #E2E8F0',
-              fontSize: '11.5px',
-              color: '#64748B',
-              lineHeight: 1.5,
-            }}
-          >
-            <CrmIcon name="lock" size={13} color="#475569" /> <strong>Account Security Tip:</strong> Never share your password or OTP with anyone. Your session will remain valid on this device for 7 days.
-          </div>
         </div>
       </div>
     </div>

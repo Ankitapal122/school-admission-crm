@@ -206,6 +206,22 @@ export class CrmCoreService implements OnModuleInit {
 
     const data: any = { version: { increment: 1 } };
     if (body.fullName || body.name) data.fullName = String(body.fullName || body.name).trim();
+    if (body.email !== undefined) {
+      const nextEmail = String(body.email || '').trim().toLowerCase();
+      if (nextEmail && nextEmail !== String(user.email || '').toLowerCase()) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail)) {
+          throw new BadRequestException('Please enter a valid email address.');
+        }
+        const existing = await this.prisma.user.findFirst({
+          where: { email: { equals: nextEmail, mode: 'insensitive' }, id: { not: userId } },
+          select: { id: true },
+        });
+        if (existing) {
+          throw new ConflictException('This email address is already registered with another account.');
+        }
+        data.email = nextEmail;
+      }
+    }
     if (body.phone !== undefined || body.mobile !== undefined) {
       data.phone = normalizeIndianPhone(String(body.phone || body.mobile || '')) || user.phone;
     }
