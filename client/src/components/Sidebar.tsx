@@ -1285,6 +1285,13 @@ export default function Sidebar({
               <span>Calls &amp; Messages</span>
             </a>
             <a
+              className={`nav-item ${currentTab === 'parent-communication' ? 'active' : ''}`}
+              onClick={() => handleNavClick('parent-communication')}
+            >
+              <span className="nav-icon"><CrmIcon name="message-square" size={17} /></span>
+              <span>Parent Communication</span>
+            </a>
+            <a
               className={`nav-item ${currentTab === 'schools' || currentTab === 'schools-partner' || currentTab === 'schools-all' ? 'active' : ''}`}
               onClick={() => handleNavClick('schools')}
             >

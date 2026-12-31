@@ -447,8 +447,12 @@ export class CommunicationsService {
       const lead = await this.resolveLead(leadRef);
       where.leadId = lead.id;
     } else if (!isAdminOrManager) {
-      // Counsellors cannot view all-staff parent chat records
-      where.sentBy = actor.id;
+      // Counsellors view WhatsApp messages for their own submitted/assigned leads & sent messages
+      where.OR = [
+        { sentBy: actor.id },
+        { lead: { assignedCounsellorId: actor.id } },
+        { lead: { createdById: actor.id } },
+      ];
     }
 
     if (isAdminOrManager && staffId && staffId !== 'ALL') {
@@ -499,11 +503,15 @@ export class CommunicationsService {
    */
   async getLifetimeLeadChat(actor: any, leadRef: string) {
     const canon = normalizeCanonicalRole(actor.role);
-    if (canon !== 'SUPER_ADMIN' && canon !== 'SENIOR_MANAGER') {
-      throw new ForbiddenException('Only Admin and Manager can view full lifetime parent chat records.');
-    }
-
     const lead = await this.resolveLead(leadRef);
+    if (canon !== 'SUPER_ADMIN' && canon !== 'SENIOR_MANAGER') {
+      const isOwnLead =
+        (lead as any).assignedCounsellorId === actor.id ||
+        (lead as any).createdById === actor.id;
+      if (!isOwnLead) {
+        throw new ForbiddenException('Counsellors can only view WhatsApp chat records for their own leads.');
+      }
+    }
     const cleanPhone = String(lead.parentPhone || lead.whatsappNumber || '')
       .replace(/\D/g, '')
       .slice(-10);
